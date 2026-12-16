@@ -21,6 +21,8 @@ export type ApiImportProgress = {
   databases: number;
   rows: number;
   attachments: number;
+  /** Databases placed inside their page, as in Notion. */
+  inlineDatabases?: number;
   warnings: string[];
   rootId: string | null;
   /** Per database: what each Notion property became here. */
@@ -87,6 +89,7 @@ export class NotionApiImporter {
   private ids = new Map<string, string>(); // notion id (no dashes) -> new id
   private created = new Set<string>(); // new ids that will exist
   private seen = new Set<string>(); // notion ids already read
+  private inline = new Set<string>(); // databases Notion shows inside their page
   private shared = new Map<string, Any>(); // what search returned: notion id -> page or data source
   private dsToDb = new Map<string, string>(); // data source id -> new database page id
   private dsTitles = new Map<string, Map<string, string>>(); // data source -> row notion id -> title (for relation fallbacks)
@@ -244,6 +247,7 @@ export class NotionApiImporter {
       try {
         db = await this.client.databases.retrieve({ database_id: databaseId });
         sources = db.data_sources ?? [];
+        if (db.is_inline) this.inline.add(k);
       } catch (e) {
         this.warn(`Couldn't open a database (${explain(e)}). Linked views of databases from elsewhere can't be read through Notion's API.`);
         return;
@@ -579,6 +583,11 @@ export class NotionApiImporter {
         return mentionLine(b.id, d.title ?? '');
       case 'child_database':
         await this.readDatabase(b.id, page.id);
+        if (this.seen.has(norm(b.id)) && this.created.has(this.idFor(b.id)) && this.inline.has(norm(b.id))) {
+          // Inline in Notion: show the table right here, as Notion did.
+          this.progress.inlineDatabases = (this.progress.inlineDatabases ?? 0) + 1;
+          return [{ type: 'database', props: { dbId: this.idFor(b.id), viewId: '' }, children: [] } as never];
+        }
         return this.seen.has(norm(b.id)) && this.created.has(this.idFor(b.id)) ? mentionLine(b.id, d.title ?? '') : [{ type: 'paragraph', content: [{ type: 'text', text: `Linked view of a database: ${d.title ?? ''} (not imported)`, styles: { italic: true } }] as never, children: [] }];
       case 'link_to_page': {
         const target = d.page_id ?? d.database_id ?? d.comment_id;

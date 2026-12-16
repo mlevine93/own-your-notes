@@ -53,6 +53,8 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     expect(c[4].props).toEqual({ icon: '💡', tone: 'yellow' });
     expect(c[4].content[0].text).toBe('Ask in #help');
     expect(c[5].props.language).toBe('python');
+    // Projects is inline in Notion (is_inline), so it shows inside the wiki page here too.
+    expect(c.filter((b) => b.type === 'database').map((b) => b.props)).toEqual([{ dbId: byTitle(store, 'Projects')!.id, viewId: '' }]);
     const img = c.find((b) => b.type === 'image');
     expect(img.props.url).toMatch(/^\/files\/[0-9a-f-]+\/team\.png$/);
     expect(img.props.caption).toBe('The team');
