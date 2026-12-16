@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Own Your Notes</title>
+  <link rel="icon" href="icon.svg" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main>
+    <header><img src="icon.svg" alt="" width="40" height="40" /><span>Own Your Notes</span></header>
+
+    <section id="starting" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <p id="starting-text">Opening your notes…</p>
+    </section>
+
+    <section id="chooser" hidden>
+      <h1>Where should your notes live?</h1>
+      <p class="muted">You can change this any time from the menu: <b>Change Where Notes Live…</b></p>
+      <div class="cards">
+        <div class="card" id="card-local">
+          <h2>On this computer</h2>
+          <p>Notes are saved in a folder on this computer, with version history and a plain Markdown copy. Works offline. No account.</p>
+          <p class="path">Folder: <code id="local-path"></code></p>
+          <button id="use-local" class="primary">Keep notes on this computer</button>
+          <span class="current" id="current-local" hidden>In use now</span>
+        </div>
+        <form class="card" id="card-remote">
+          <h2>Connect to my server</h2>
+          <p>Already run Own Your Notes on your own server? Type its address.</p>
+          <label for="remote-url">Server address</label>
+          <input id="remote-url" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://notes.example.com" />
+          <button id="use-remote" type="submit">Connect</button>
+          <span class="current" id="current-remote" hidden>In use now</span>
+          <p class="error" id="remote-error" role="alert" hidden></p>
+        </form>
+      </div>
+    </section>
+
+    <section id="error" hidden>
+      <h1 id="error-title">Your notes couldn’t be opened</h1>
+      <p id="error-message"></p>
+      <p class="safe" id="error-safe">Your notes are safe. They are in this folder: <code id="error-path"></code></p>
+      <div class="buttons">
+        <button id="retry" class="primary">Try again</button>
+        <button id="error-open-folder">Open data folder</button>
+        <button id="error-choose">Change where notes live</button>
+      </div>
+      <details id="error-log-box"><summary>Server log</summary><pre id="error-log"></pre></details>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

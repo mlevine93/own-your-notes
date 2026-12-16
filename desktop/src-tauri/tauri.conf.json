@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Own Your Notes",
+  "version": "1.0.0",
+  "identifier": "app.ownyournotes.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb",
+      "appimage",
+      "rpm",
+      "dmg",
+      "app",
+      "nsis"
+    ],
+    "category": "Productivity",
+    "shortDescription": "Notes you own. An open-source Notion replacement.",
+    "longDescription": "Own Your Notes keeps your notes on your computer (or your own server), with version history, a plain Markdown copy and Notion import.",
+    "copyright": "AGPL-3.0-only",
+    "license": "AGPL-3.0-only",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "externalBin": [
+      "binaries/own-your-notes-node"
+    ],
+    "resources": {
+      "server/": "server/"
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "entitlements": "Entitlements.plist"
+    }
+  }
+}

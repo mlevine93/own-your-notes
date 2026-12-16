@@ -1,0 +1,17 @@
+{
+  "name": "own-your-notes-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "description": "Desktop app (Tauri v2) for Own Your Notes. Runs the same server as self-hosting, on this computer.",
+  "scripts": {
+    "prepare-sidecar": "node scripts/prepare-sidecar.mjs",
+    "icons": "node scripts/make-icons.mjs",
+    "dev": "node scripts/prepare-sidecar.mjs && tauri dev",
+    "build": "node scripts/prepare-sidecar.mjs && tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}
