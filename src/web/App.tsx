@@ -5,6 +5,7 @@ import { DEMO } from './demo';
 import { setTheme, useThemeChoice } from './theme';
 import { PageView } from './PageView';
 import { when } from './HistoryPanel';
+import { InstallApp, NewPageRoute, OfflineAllCard, ShareScreen, StandaloneBack, UpdateBanner } from './Pwa';
 
 export function App() {
   const [session, setSession] = useState<{ needsPassword: boolean; signedIn: boolean } | null>(null);
@@ -99,6 +100,8 @@ function Shell() {
     main = <PageView key={id} id={id} tree={tree} onTreeChange={refresh} onSaveState={(s, info) => setSave({ s, info })} />;
   } else if (path === '/trash') main = <Trash onChange={refresh} />;
   else if (path === '/templates') main = <Templates onChange={refresh} />;
+  else if (path === '/share' && !DEMO) main = <ShareScreen tree={tree} onSaved={refresh} />;
+  else if (path === '/new' && !DEMO) main = <NewPageRoute onCreated={refresh} />;
   else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
   else if (path === '/safety' && !DEMO) main = <Safety />;
   else main = <Home tree={tree} onNew={() => newPage()} />;
@@ -123,15 +126,18 @@ function Shell() {
           <SideLink to="/trash">Trash</SideLink>
           {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
           <ThemePick />
+          {!DEMO && <InstallApp />}
           {DEMO && <DemoNote />}
         </nav>
       </aside>
       <div className="scrim" onClick={() => setNavOpen(false)} />
       <main className="main">
         <header className="topbar">
+          {!DEMO && <StandaloneBack />}
           <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages"><span className="logo" aria-hidden="true"><i /><i /><i /></span> Pages</button>
           <SaveBadge s={save.s} info={save.info} />
         </header>
+        {!DEMO && <UpdateBanner />}
         {main}
       </main>
       {searchOpen && <Search onClose={() => setSearchOpen(false)} />}
@@ -665,6 +671,7 @@ function Safety() {
           <button className="btn-secondary" onClick={async () => { await api.snapshot(); await load(); }}>Take a snapshot now</button>
         </li>
       </ul>
+      <OfflineAllCard />
       <div className="card closing">
         <h2>Take everything with you</h2>
         <p className="muted">One .zip with every page as Markdown, databases as CSV, all files, and the full database.</p>

@@ -16,6 +16,7 @@ import { DEMO } from './demo';
 import { schema, setTitles } from './mention';
 import { EmojiGrid } from './EmojiGrid';
 import { useTheme } from './theme';
+import { OfflineCopy } from './OfflineCopy';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -45,6 +46,13 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           setNotice('Recovered an edit from this browser that had not reached the server yet. Saving it now.');
         } else if (left) {
           setNotice('An older unsaved edit from this browser was found. It has been added to this page’s History.');
+        }
+        // A title, icon or cover change still waiting to reach the server (e.g. the tab reloaded right after typing).
+        try {
+          const meta = JSON.parse(localStorage.getItem('oyn:meta:' + id) || 'null');
+          if (meta) for (const k of ['title', 'icon', 'cover'] as const) if (meta[k] !== undefined) (p as any)[k] = meta[k];
+        } catch {
+          /* unreadable: the server's copy stands */
         }
         setPage(p);
       })
@@ -514,7 +522,7 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
       ) : live && ready ? (
         <LiveEditor key={page.id + page.gen} page={page} tree={tree} live={live} onTreeChange={onTreeChange} />
       ) : offlineEmpty ? (
-        <div className="notice">Can’t reach the server and this page isn’t saved on this device yet. It will open as soon as the connection is back.</div>
+        <OfflineCopy page={page} />
       ) : (
         <div className="loading">Opening…</div>
       )}

@@ -5,8 +5,10 @@ import '@blocknote/mantine/style.css';
 import './styles.css';
 import { App } from './App';
 import { initTheme } from './theme';
+import { startPwa } from './pwa';
 
 initTheme();
+startPwa();
 
 createRoot(document.getElementById('root')!).render(
   <MantineProvider>
