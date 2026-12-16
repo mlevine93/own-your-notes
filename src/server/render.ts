@@ -2,6 +2,7 @@
 // Used by the live Markdown mirror and by "Export everything".
 import path from 'node:path';
 import type { Store, PageRow, Column, PropValue } from './store.js';
+import { Computer, cellText } from '../shared/dbcore.js';
 import { blocksToMarkdown, rewriteUrls, mentionsToLinks, type Block } from './convert.js';
 
 export function safeName(title: string): string {
@@ -49,29 +50,36 @@ function yamlStr(v: string) {
 
 export function propToText(v: PropValue | undefined): string {
   if (v === null || v === undefined) return '';
-  if (Array.isArray(v)) return v.join(', ');
+  if (Array.isArray(v)) return v.map((x) => (typeof x === 'string' ? x : x.name)).join(', ');
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   return String(v);
 }
 
-/** Text for one database value; relations show the linked rows' titles. */
-export function colText(store: Store, col: Column, v: PropValue | undefined): string {
-  if (col.type === 'relation' && Array.isArray(v)) return v.map((id) => store.row(id)?.title ?? '').filter(Boolean).join(', ');
-  return propToText(v);
+/** Text for one database value: relations show linked titles, computed columns show their result. */
+export function colText(store: Store, col: Column, v: unknown, comp?: Computer): string {
+  if (col.type === 'relation' && Array.isArray(v)) return v.map((id) => store.row(id as string)?.title ?? '').filter(Boolean).join(', ');
+  if (col.type === 'files' && Array.isArray(v)) return v.map((f: any) => (typeof f === 'string' ? f : f.url?.startsWith('/files/') ? f.name : `${f.name} (${f.url})`)).join(', ');
+  return cellText(col, v);
 }
 
 function csvCell(s: string) {
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
+/** The engine with every database a database's relations reach. */
+export function computerFor(store: Store, dbId: string): Computer {
+  return new Computer(store.dbBundle(dbId));
+}
+
 export function databaseCsv(store: Store, dbId: string): string {
   const { page, rows } = store.database(dbId);
   const cols = page.schema as Column[];
+  const comp = computerFor(store, dbId);
   const lines = [cols.map((c) => csvCell(c.name)).join(',')];
   for (const r of rows) {
-    lines.push(cols.map((c) => csvCell(c.type === 'title' ? r.title : colText(store, c, r.props[c.id]))).join(','));
+    lines.push(cols.map((c) => csvCell(c.type === 'title' ? r.title : colText(store, c, comp.value(r.id, c), comp))).join(','));
   }
-  return '﻿' + lines.join('\r\n') + '\r\n';
+  return '\ufeff' + lines.join('\r\n') + '\r\n';
 }
 
 /**
@@ -111,8 +119,9 @@ export async function pageMarkdown(
   if (parent?.kind === 'database' && page.props) {
     const cols = (JSON.parse(parent.schema || '[]') as Column[]).filter((c) => c.type !== 'title');
     if (cols.length) {
+      const comp = computerFor(store, parent.id);
       fm.push('properties:');
-      for (const c of cols) fm.push(`  ${yamlStr(c.name)}: ${yamlStr(colText(store, c, page.props[c.id]))}`);
+      for (const c of cols) fm.push(`  ${yamlStr(c.name)}: ${yamlStr(colText(store, c, comp.value(page.id, c), comp))}`);
     }
   }
   fm.push('---', '');

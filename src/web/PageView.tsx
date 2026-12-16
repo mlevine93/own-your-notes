@@ -9,7 +9,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import { api, pending, clientId, MetaSaver, flushMeta, type Page, type SaveState, type TreeItem } from './api';
 
 const FRAGMENT = 'document-store';
-import { DatabaseView } from './DatabaseView';
+import { DatabaseView } from './db/DatabaseView';
 import { HistoryPanel } from './HistoryPanel';
 import { navigate } from './router';
 import { DEMO } from './demo';

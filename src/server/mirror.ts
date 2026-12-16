@@ -86,9 +86,25 @@ export class Mirror {
       return encodeURI(path.posix.relative(fromDir, `_files/${fname}`));
     };
 
+    // A database's CSV (and its rows' front matter) shows formulas and rollups that depend on rows
+    // of linked databases, so they are rewritten whenever anything in those databases changes.
+    const dataSig = new Map<string, string>();
+    const sigOf = (dbId: string) => {
+      if (!dataSig.has(dbId)) {
+        const ids = this.store.dbBundle(dbId).map((d) => d.id);
+        const q = ids.map(() => '?').join(',');
+        const r = db
+          .prepare(`SELECT MAX(updated_at) m, COUNT(*) n FROM pages WHERE deleted_at IS NULL AND (id IN (${q}) OR parent_id IN (${q}))`)
+          .get(...ids, ...ids) as { m: number; n: number };
+        dataSig.set(dbId, `${r.m}.${r.n}`);
+      }
+      return dataSig.get(dbId)!;
+    };
     for (const [id, rel] of paths) {
       const row = this.store.row(id)!;
-      const sig = `${row.updated_at}:${layoutSig}`;
+      const parent = row.parent_id ? this.store.row(row.parent_id) : undefined;
+      const dbSig = row.kind === 'database' ? sigOf(id) : parent?.kind === 'database' ? sigOf(parent.id) : '';
+      const sig = `${row.updated_at}:${layoutSig}${dbSig ? ':' + dbSig : ''}`;
       const prev = known.get(id);
       const ext = row.kind === 'database' ? '.csv' : '.md';
       if (prev && prev.path === rel + ext && prev.rev === row.head_rev && prev.sig === sig) continue;

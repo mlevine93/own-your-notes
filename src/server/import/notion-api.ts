@@ -610,7 +610,7 @@ export class NotionApiImporter {
       for (const col of colsOf.get(n.parentId) ?? []) {
         const v = n.props[col.id];
         if (!Array.isArray(v) || col.type === 'multi_select') continue;
-        if (col.type === 'relation') n.props[col.id] = v.map((x) => this.ids.get(norm(x))).filter((x): x is string => !!x && this.created.has(x));
+        if (col.type === 'relation') n.props[col.id] = v.map((x) => this.ids.get(norm(x as string))).filter((x): x is string => !!x && this.created.has(x));
         else n.props[col.id] = `${v.length} linked page${v.length === 1 ? '' : 's'}`;
       }
     }

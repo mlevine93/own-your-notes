@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-const port = 3917;
+// E2E_PORT lets several checkouts run their browser tests at the same time.
+const port = Number(process.env.E2E_PORT || 3917);
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
@@ -19,7 +20,7 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: `rm -rf .data-e2e && OYN_DATA_DIR=.data-e2e PORT=${port} OYN_NOTION_API_URL=http://127.0.0.1:${port + 1} node dist/server.js`,
+      command: `rm -rf .data-e2e-${port} && OYN_DATA_DIR=.data-e2e-${port} PORT=${port} OYN_NOTION_API_URL=http://127.0.0.1:${port + 1} node dist/server.js`,
       url: `http://127.0.0.1:${port}/api/health`,
       reuseExistingServer: false,
     },
