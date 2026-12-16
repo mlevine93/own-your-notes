@@ -25,7 +25,7 @@ import { currentPresenceUser, getSessionMe, type PresenceUser } from './presence
 import { WhosHere } from './WhosHere';
 import { ShareButton } from './Team';
 import { setSyncedView } from './synced';
-import { useEditorAi } from './EditorAi';
+import { useEditorAi, AiButton } from './EditorAi';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -873,7 +873,7 @@ function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page;
       <BlockNoteView editor={editor} theme={theme} slashMenu={false} formattingToolbar={false} editable={canEdit(page)}>
         <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
         <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
-        <Toolbar page={page} onComment={onComment} ai={ai.button} />
+        <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
       </BlockNoteView>
       {ai.dialog}
     </>
@@ -1197,7 +1197,7 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
     >
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
-      <Toolbar page={page} onComment={onComment} ai={ai.button} />
+      <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
     </BlockNoteView>
     {ai.dialog}
     </>
@@ -1210,12 +1210,12 @@ const canEdit = (page: Page) => !page.role || RANK[page.role] >= RANK.edit;
 const canComment = (page: Page) => !page.role || RANK[page.role] >= RANK.comment;
 
 /** BlockNote's formatting toolbar, plus Comment on the selected text (also for people who can only comment). */
-function Toolbar({ page, onComment, ai }: { page: Page; onComment: () => void; ai?: React.ReactNode }) {
+function Toolbar({ page, onComment, onAskAi }: { page: Page; onComment: () => void; onAskAi?: () => void }) {
   return (
     <FormattingToolbarController
       formattingToolbar={() => (
         <FormattingToolbar>
-          {canEdit(page) && ai}
+          {onAskAi && canEdit(page) && <AiButton onClick={onAskAi} />}
           {getFormattingToolbarItems()}
           {canComment(page) && !page.template && <CommentButton onComment={onComment} />}
         </FormattingToolbar>

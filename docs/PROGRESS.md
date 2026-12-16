@@ -8,11 +8,6 @@ Read this first in every new session. Newest session on top.
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
-## Database features thread, part 2 — 2026-12-16
-- PR #6 (merged): Notion import puts inline databases inside their page (zip: a line with only a link to the page's own database; API: `is_inline`). Renaming a select/multi/status option updates rows (each a version) and saved filters.
-- Big databases: measured 10,000 rows. The table took 35 s to show and could crash the tab; now views draw 100 rows at a time with "Load more" (src/web/db/MoreRows.tsx) and it opens in 0.3 s. Two O(n²) spots fixed: person suggestions per cell, and the Markdown mirror building computed values once per row page (now cached per mirror run, cleared on any change: render.ts withComputerCache). A row page is only rewritten on sibling changes if its database has relations/rollups. First full mirror of 10,000 rows: minutes before, 7 s now.
-- Phone board "Move to" picker now has a browser test.
-- Left: Person linked to workspace accounts (after the teams PR), calendar drag on phones, offline databases.
 ## Teams, sharing and comments thread — 2026-12-16
 Mack: "Implement all missing features" and "Do everything concurrently". Branch claude/project-thread-oykwd6.
 
@@ -36,6 +31,7 @@ Added after PR 3 opened (same branch):
 - Tested: vitest (4 new: restricted, admin reset link, forgot without and with a stand-in SMTP server), browser (restricted toggle, reset link page, live downgrade without reload, offline copy gone after sign-out).
 
 - Sign in with Google or any OpenID Connect provider (src/server/oidc.ts: discovery, PKCE, state bound to a cookie, nonce, ID token checked with jose). Matches existing accounts by verified email and remembers the link (user_identities); new people need an invite (Join with ... on the invite page) or an allowed email domain (OYN_OIDC_DOMAINS). Accounts made this way have no password until they set one. Tested against test/fake-oidc.ts, a local stand-in provider; never against Google itself.
+- AI (merged from the apps thread) only reads pages the person asking can open and only changes pages they can edit; only the server admin sets the Claude key.
 - No page is stranded: when nobody in the workspace has full access to a page (its people left), the workspace owners and admins get full access.
 
 Not done / gaps:
@@ -43,6 +39,12 @@ Not done / gaps:
 - API tokens should belong to a person and go through Access.role (foundation thread owns this).
 - The Markdown mirror and backups hold every workspace in one folder (server admin only).
 - No access requests, link-sharing to the whole workspace, or teamspaces inside a workspace.
+
+## Database features thread, part 2 — 2026-12-16
+- PR #6 (merged): Notion import puts inline databases inside their page (zip: a line with only a link to the page's own database; API: `is_inline`). Renaming a select/multi/status option updates rows (each a version) and saved filters.
+- Big databases: measured 10,000 rows. The table took 35 s to show and could crash the tab; now views draw 100 rows at a time with "Load more" (src/web/db/MoreRows.tsx) and it opens in 0.3 s. Two O(n²) spots fixed: person suggestions per cell, and the Markdown mirror building computed values once per row page (now cached per mirror run, cleared on any change: render.ts withComputerCache). A row page is only rewritten on sibling changes if its database has relations/rollups. First full mirror of 10,000 rows: minutes before, 7 s now.
+- Phone board "Move to" picker now has a browser test.
+- Left: Person linked to workspace accounts (after the teams PR), calendar drag on phones, offline databases.
 
 ## Database features thread — 2026-12-16
 Branch `claude/project-thread-mquwyg`, merged with main at 2a8996e. Verified: tsc clean, vitest 179/179, Playwright 48/48, slop check clean.

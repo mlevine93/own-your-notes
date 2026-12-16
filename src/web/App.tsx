@@ -8,9 +8,9 @@ import { PageView } from './PageView';
 import { Inbox, useUnread } from './Inbox';
 import { when } from './HistoryPanel';
 import { ConnectApps } from './ConnectApps';
-import { AiSettingsPage, AskPage } from './Ai';
 import { AccountLogin, InvitePage, People, ResetPage, WorkspaceSwitcher } from './Team';
 import { currentWs } from './api';
+import { AiSettingsPage, AskPage } from './Ai';
 import { keepAll, keepTree, keptTree, unreachable } from './offline';
 import { InstallApp, NewPageRoute, ShareScreen, StandaloneBack, UpdateBanner } from './Pwa';
 
@@ -197,8 +197,8 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
         <button className="search-btn" onClick={() => setSearchOpen(true)}>
           Search <kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
-        <button className="search-btn ask-btn" onClick={() => navigate('/ask')}>✦ Ask your notes</button>
         <InboxLink />
+        <button className="search-btn ask-btn" onClick={() => navigate('/ask')}>✦ Ask your notes</button>
         <div className="side-new">
           <button className="btn-primary" onClick={() => newPage()}>New page</button>
           <button className="btn-secondary" onClick={() => newPage(null, 'database')} title="New database">New database</button>
@@ -219,7 +219,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
           <SideLink to="/trash">Trash</SideLink>
           {!DEMO && session.isAdmin && <SideLink to="/safety">Backups and export</SideLink>}
           {!DEMO && session.isAdmin && <SideLink to="/connect">Connect apps</SideLink>}
-          {(DEMO || session.isAdmin) && <SideLink to="/ai">AI settings</SideLink>}
+          {(DEMO || !session.accounts || session.isAdmin) && <SideLink to="/ai">AI settings</SideLink>}
           <ThemePick />
           {!DEMO && <InstallApp />}
           {DEMO && <DemoNote />}

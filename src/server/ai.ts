@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Context, Hono } from 'hono';
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { Forbidden } from './access.js';
 import { Store, BadRequest, NotFound, type Column } from './store.js';
 import { ASK_SYSTEM, WRITE_SYSTEM, FILL_SYSTEM, REFUSED, keywords, rankPages, writeRequest, fillMessage, isEmptyValue, valueSchema, WRITE_ACTIONS } from '../shared/ai.js';
 
@@ -26,10 +26,8 @@ export type AiDeps = {
   dataDir: string;
   refresh: (id: string) => unknown;
   flush: (id: string) => unknown;
-  /** Who may read / change which page, and who runs the server (sets the key). Everything, without accounts. */
-  canView?: (id: string, c: Context) => boolean;
-  canEdit?: (id: string, c: Context) => boolean;
-  isAdmin?: (c: Context) => boolean;
+  /** Who may read which page. Everything, until accounts arrive. */
+  canView?: (id: string) => boolean;
   /** Tests only: a stand-in for api.anthropic.com. */
   baseURL?: string;
 };
@@ -119,18 +117,8 @@ export class Ai {
   flush(id: string) {
     return this.deps.flush(id);
   }
-  // The request being answered, so every check below is for the person asking.
-  readonly req = new AsyncLocalStorage<Context>();
   viewable(id: string) {
-    const c = this.req.getStore();
-    return this.deps.canView && c ? this.deps.canView(id, c) : !this.deps.canView;
-  }
-  editable(id: string) {
-    const c = this.req.getStore();
-    return this.deps.canEdit && c ? this.deps.canEdit(id, c) : !this.deps.canEdit;
-  }
-  admin(c: Context) {
-    return this.deps.isAdmin ? this.deps.isAdmin(c) : true;
+    return this.deps.canView ? this.deps.canView(id) : true;
   }
 }
 
@@ -196,16 +184,23 @@ export function retrieve(store: Store, question: string, viewable: (id: string) 
 const PER_PAGE = 24_000; // characters of one page given to Claude
 const TOTAL = 160_000; // characters of notes per question
 
-export function aiRoutes(app: Hono, ai: Ai) {
-  app.use('/api/ai/*', (c, next) => ai.req.run(c, next));
+/**
+ * `access` (when accounts exist) limits AI to what the person asking can open: notes they can't see
+ * are never sent to Claude, and AI only changes pages they can edit. The key is the server admin's to set.
+ */
+export type AiAccess = { can: (c: Context, pageId: string, need: 'view' | 'edit') => boolean; admin: (c: Context) => boolean };
+
+export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
+  const can = (c: Context, id: string, need: 'view' | 'edit' = 'view') => ai.viewable(id) && (!access || access.can(c, id, need));
+  const adminOnly = (c: Context) => {
+    if (access && !access.admin(c)) throw new Forbidden('Only the person who runs this server can change the AI key.');
+  };
   app.get('/api/ai/settings', (c) => c.json(ai.settings()));
-  app.put('/api/ai/settings', async (c) => {
-    if (!ai.admin(c)) return c.json({ error: 'Only the person who runs this server can change the AI key or model.' }, 403);
-    return c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown }));
-  });
+  app.put('/api/ai/settings', async (c) => (adminOnly(c), c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown }))));
 
   // A tiny request, so the person knows the key works before relying on it.
   app.post('/api/ai/test', async (c) => {
+    adminOnly(c);
     try {
       const r = await ai.client().beta.messages.create({ ...ai.base('low'), max_tokens: 200, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] });
       return c.json({ ok: true, model: r.model });
@@ -218,8 +213,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
   app.post('/api/ai/checkpoint', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as { pageId?: unknown };
     const id = typeof b.pageId === 'string' ? b.pageId : '';
-    if (!ai.store.row(id) || !ai.viewable(id)) throw new NotFound('Page not found');
-    if (!ai.editable(id)) return c.json({ error: 'You can read this page but not change it.' }, 403);
+    if (!ai.store.row(id) || !can(c, id, 'edit')) throw new NotFound('Page not found');
     await ai.flush(id);
     ai.store.checkpoint(id);
     return c.json({ ok: true });
@@ -241,7 +235,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
       const sources: { n: number; id: string; title: string }[] = [];
       let budget = TOTAL;
       const add = async (id: string): Promise<string | null> => {
-        if (!ai.viewable(id)) return null;
+        if (!can(c, id)) return null;
         const have = sources.find((s) => s.id === id);
         if (have) return `(Already given as note ${have.n}.)`;
         let p: Record<string, unknown>;
@@ -261,7 +255,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
         return `<note n="${n}" title="${title.replace(/"/g, '“')}">\n${text}\n</note>`;
       };
 
-      const ids = [...(pageId ? [pageId] : []), ...retrieve(ai.store, question + ' ' + history.map((h) => h.q).join(' '), (id) => ai.viewable(id))];
+      const ids = [...(pageId ? [pageId] : []), ...retrieve(ai.store, question + ' ' + history.map((h) => h.q).join(' '), (id) => can(c, id))];
       const blocks: string[] = [];
       for (const id of [...new Set(ids)]) {
         if (budget <= 0) break;
@@ -306,7 +300,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
           if (block.type !== 'tool_use') continue;
           const q = String((block.input as { query?: unknown })?.query ?? '').slice(0, 200);
           send({ type: 'status', text: `Searching your notes for “${q}”` });
-          const found = retrieve(ai.store, q, (id) => ai.viewable(id), 5);
+          const found = retrieve(ai.store, q, (id) => can(c, id), 5);
           const parts: string[] = [];
           for (const id of found) {
             if (budget <= 0) break;
@@ -324,7 +318,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
   app.post('/api/ai/write', async (c) => {
     const b = (await c.req.json().catch(() => ({}))) as { action?: unknown; text?: unknown; instruction?: unknown; lang?: unknown; pageId?: unknown };
     let pageTitle = '';
-    if (typeof b.pageId === 'string' && ai.viewable(b.pageId)) pageTitle = ai.store.row(b.pageId)?.title ?? '';
+    if (typeof b.pageId === 'string' && can(c, b.pageId)) pageTitle = ai.store.row(b.pageId)?.title ?? '';
     let content: string;
     try {
       content = writeRequest(b, pageTitle);
@@ -350,8 +344,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
     const b = (await c.req.json().catch(() => ({}))) as { databaseId?: unknown; columnId?: unknown; instruction?: unknown; onlyEmpty?: unknown; rowIds?: unknown };
     const dbId = typeof b.databaseId === 'string' ? b.databaseId : '';
     const dbRow = ai.store.row(dbId);
-    if (!dbRow || dbRow.kind !== 'database' || dbRow.deleted_at || !ai.viewable(dbId)) throw new NotFound('Database not found');
-    if (!ai.editable(dbId)) return c.json({ error: 'You can read this database but not change it.' }, 403);
+    if (!dbRow || dbRow.kind !== 'database' || dbRow.deleted_at || !can(c, dbId)) throw new NotFound('Database not found');
     const cols: Column[] = dbRow.schema ? JSON.parse(dbRow.schema) : [];
     const col = cols.find((x) => x.id === b.columnId);
     if (!col) throw new BadRequest('Pick a column');
@@ -364,7 +357,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
     const onlyEmpty = b.onlyEmpty !== false;
     const wanted = Array.isArray(b.rowIds) ? new Set(b.rowIds.filter((x): x is string => typeof x === 'string')) : null;
     const all = ai.store.database(dbId).rows as { id: string; title: string; props: Record<string, unknown> }[];
-    const rows = all.filter((r) => (!wanted || wanted.has(r.id)) && ai.editable(r.id) && (!onlyEmpty || isEmptyValue(r.props?.[col.id])));
+    const rows = all.filter((r) => (!wanted || wanted.has(r.id)) && can(c, r.id, 'edit') && (!onlyEmpty || isEmptyValue(r.props?.[col.id])));
     if (rows.length > 500) throw new BadRequest('That’s more than 500 rows. Filter the view or fill in parts.');
 
     return ndjson(async (send, signal) => {

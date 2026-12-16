@@ -79,8 +79,8 @@ export async function startBackend() {
   app.get('/api/session', (c) => c.json({ needsPassword: false, signedIn: true }));
   app.get('/api/health', (c) => c.json({ ok: true }));
   pageRoutes(app, store, { gen: () => undefined, refresh: () => undefined, beforeEmptyTrash: () => undefined });
-  demoAiRoutes(app, store);
   teamRoutes(app, store, () => 'owner'); // people to @-mention (the preview has one: the owner)
+  demoAiRoutes(app, store);
 
   const real = window.fetch.bind(window);
   window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {

@@ -18,6 +18,7 @@ import { NotionApiImporter, explain, type ApiImportProgress } from './import/not
 import { layout, pageMarkdown, databaseCsv } from './render.js';
 import { Collab } from './collab.js';
 import { pageRoutes, askedWorkspace } from './routes.js';
+import { Ai, aiRoutes } from './ai.js';
 import { teamRoutes } from './team-routes.js';
 import { Access, Forbidden, atLeast } from './access.js';
 import { Comments } from './comments.js';
@@ -25,7 +26,6 @@ import { createMailer } from './mail.js';
 import { Oidc, type OidcConfig } from './oidc.js';
 import { PasswordResets, RESET_HOURS, Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
 import { PublicPages, PUB_CSS, pubHeaders } from './publish-html.js';
-import { Ai, aiRoutes } from './ai.js';
 import { Tokens, parseScopes } from './api/tokens.js';
 import { apiV1 } from './api/v1.js';
 import { mcpRoutes } from './api/mcp.js';
@@ -386,13 +386,10 @@ export function createApp(opts: AppOptions) {
   teamRoutes(app, store, who);
   const apiDeps = { store, tokens, baseUrl, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
   apiV1(app, apiDeps);
-  aiRoutes(app, new Ai({
-    store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl,
-    // AI reads and changes only what the person asking may read and change; only the admin sets the key.
-    canView: (id, c) => !!access.role(who(c), id),
-    canEdit: (id, c) => atLeast(access.role(who(c), id), 'edit'),
-    isAdmin: (c) => !!access.user(who(c))?.is_admin,
-  }));
+  aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl }), {
+    can: (c, id, need) => atLeast(access.role(who(c), id), need),
+    admin: (c) => !access.accountsOn() || !!access.user(who(c))?.is_admin,
+  });
   mcpRoutes(app, apiDeps);
   oauthRoutes(app, { ...apiDeps, password: opts.password, isSignedIn: (c: Context) => {
     const id = whoFromCookies(c.req.header('cookie'));
