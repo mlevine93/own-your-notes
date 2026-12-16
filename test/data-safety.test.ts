@@ -240,3 +240,40 @@ describe('which snapshots are kept', () => {
     expect(snaps.list()).toHaveLength(3);
   });
 });
+
+describe('Empty trash', () => {
+  it('deletes pages that were opened, shared, published, favorited or commented on', () => {
+    const db = openDb(tmp());
+    const store = new Store(db);
+    const keep = store.create({ title: 'Keep' });
+    const parent = store.create({ title: 'Parent' });
+    const child = store.create({ title: 'Child', parentId: parent.id });
+    const now = Date.now();
+    for (const id of [parent.id, child.id, keep.id]) {
+      db.prepare("INSERT INTO ydocs (page_id, gen, state, rev, updated_at) VALUES (?, 'g', x'00', 1, ?)").run(id, now);
+      db.prepare("INSERT INTO page_perms (page_id, subject, role, created_at) VALUES (?, 'workspace', 'edit', ?)").run(id, now);
+      db.prepare("INSERT INTO favorites (user_id, page_id, position) VALUES ('u1', ?, 1)").run(id);
+      db.prepare("INSERT INTO comment_threads (id, page_id, created_by, created_at) VALUES (?, ?, 'u1', ?)").run('t' + id, id, now);
+      db.prepare("INSERT INTO comments (id, thread_id, author_id, body, created_at) VALUES (?, ?, 'u1', 'hi', ?)").run('c' + id, 't' + id, now);
+    }
+    db.prepare("INSERT INTO published (page_id, slug, published_at) VALUES (?, 'p', ?)").run(parent.id, now);
+    store.trash(parent.id);
+    expect(store.emptyTrash()).toBe(2);
+    expect(() => store.get(parent.id)).toThrow();
+    expect(() => store.get(child.id)).toThrow();
+    expect(store.get(keep.id).title).toBe('Keep');
+    expect(db.prepare('SELECT count(*) AS n FROM ydocs').get()).toEqual({ n: 1 });
+    expect(db.prepare('SELECT count(*) AS n FROM comments').get()).toEqual({ n: 1 });
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('never deletes a live page that sits under a trashed one', () => {
+    const db = openDb(tmp());
+    const store = new Store(db);
+    const parent = store.create({ title: 'Parent' });
+    const child = store.create({ title: 'Live child', parentId: parent.id });
+    db.prepare('UPDATE pages SET deleted_at = ? WHERE id = ?').run(Date.now(), parent.id); // parent only
+    expect(store.emptyTrash()).toBe(1);
+    expect(store.get(child.id).title).toBe('Live child');
+  });
+});
