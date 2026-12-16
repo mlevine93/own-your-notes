@@ -10,7 +10,8 @@ const shots = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: path.join(shots, name), fullPage: false });
 };
-const editor = (page: Page) => page.locator('.doc .bn-editor');
+// The page's own editor, not the one inside a synced block.
+const editor = (page: Page) => page.locator('.doc .bn-editor:not(.synced .bn-editor)');
 const waitSaved = (page: Page) => expect(page.locator('.save')).toHaveText('Saved', { timeout: 10_000 });
 
 test.describe.configure({ mode: 'serial' });

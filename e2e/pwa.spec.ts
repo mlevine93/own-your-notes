@@ -8,7 +8,8 @@ const shots = process.env.PWA_SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: path.join(shots, name) });
 };
-const editor = (page: Page) => page.locator('.doc .bn-editor');
+// The page's own editor, not the one inside a synced block.
+const editor = (page: Page) => page.locator('.doc .bn-editor:not(.synced .bn-editor)');
 const para = (t: string) => ({ type: 'paragraph', content: [{ type: 'text', text: t, styles: {} }], children: [] });
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGP4X+GJFTEMLQkA8M1wAXemTHwAAAAASUVORK5CYII=', 'base64');
 
