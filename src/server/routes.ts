@@ -79,7 +79,18 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     // A page made in a teamspace's section is shared with that teamspace.
     const team = !parentId && typeof b.section === 'string' && b.section.startsWith('team:') ? b.section : null;
     if (team && !access.myTeams(userId, wsId).has(team.slice(5))) throw new Forbidden('Join this teamspace to add pages to it.');
+    // A row added with no connection comes with the id the browser gave it. Sending it twice (the answer
+    // was lost) returns the row already made instead of a second one.
+    const ownId = parentId && typeof b.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(b.id) && store.row(parentId)?.kind === 'database' ? b.id : undefined;
+    if (ownId) {
+      const had = store.row(ownId);
+      if (had) {
+        if (had.parent_id !== parentId || had.created_by !== userId) throw new BadRequest('That id is taken');
+        return c.json(store.get(ownId), 200);
+      }
+    }
     const page = store.create({
+      id: ownId,
       parentId,
       template,
       title: typeof b.title === 'string' ? b.title : '',

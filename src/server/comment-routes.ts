@@ -45,6 +45,13 @@ export function commentRoutes(app: Hono, store: Store, access: Access, me: (c: C
 
   // ----- inbox -----
   app.get('/api/inbox', (c) => c.json(comments.inbox(me(c))));
+  // A button's "notify" action. The message and the people come from the button's own settings, so a
+  // click can't send anything else. Needs edit access (checked in routes.ts), like any button click.
+  app.post('/api/pages/:id/notify', async (c) => {
+    const b = await body(c);
+    if (typeof b.button !== 'string' || !Number.isInteger(b.action)) throw new BadRequest('button and action are required');
+    return c.json({ told: comments.buttonNotify(c.req.param('id'), b.button, b.action, me(c)).length });
+  });
   app.post('/api/inbox/read', async (c) => {
     const b = await body(c);
     const read = b.read !== false;

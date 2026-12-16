@@ -554,3 +554,30 @@ test('phone: teamspaces, the request screen and the Share menu fit', async ({ br
   expect(await m.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await m.ctx.close();
 });
+
+test('a button that notifies the people in a row: they get it in their inbox', async ({ browser }) => {
+  const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
+  const m = await signIn(browser, 'maya@example.com', 'maya-password-2');
+  const mayaId = (await (await m.page.request.get('/api/session')).json()).me.id;
+  const db = await (await o.page.request.post('/api/pages', { data: { kind: 'database', title: 'Deal reviews', section: 'workspace' } })).json();
+  await o.page.request.put(`/api/databases/${db.id}/schema`, { data: { schema: [{ id: 'title', name: 'Deal', type: 'title' }, { id: 'rev', name: 'Reviewer', type: 'person' }] } });
+  await o.page.request.post('/api/pages', { data: { parentId: db.id, title: 'Austin portfolio', props: { rev: [`user:${mayaId}`] } } });
+  await o.page.goto(`/p/${db.id}`);
+  await o.page.getByRole('button', { name: 'Add column' }).click();
+  await o.page.getByLabel('Name', { exact: true }).fill('Ask');
+  await o.page.getByLabel('Type').selectOption('button');
+  await o.page.getByLabel('Button text').fill('Ask for review');
+  const first = o.page.getByRole('group', { name: 'Action 1' });
+  await first.getByLabel('What to do').selectOption('notify');
+  await expect(first.getByLabel('People to notify')).toHaveValue('rev');
+  await first.getByLabel('Message').fill('Please review the rent roll');
+  await o.page.getByRole('button', { name: 'Save' }).click();
+  await o.page.locator('.db-table tbody tr').first().getByRole('button', { name: 'Ask for review' }).click();
+
+  await m.page.getByRole('link', { name: /Inbox/ }).click();
+  const item = m.page.locator('.inbox-item', { hasText: 'Please review the rent roll' });
+  await expect(item).toContainText('Olive Owner sent you a note about');
+  await expect(item).toContainText('Austin portfolio');
+  await o.ctx.close();
+  await m.ctx.close();
+});

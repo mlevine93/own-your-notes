@@ -8,7 +8,7 @@ import '../toolbar.css';
 
 /* ---------- table ---------- */
 
-export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp, fresh }: ViewProps) {
+export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp, fresh, reload }: ViewProps) {
   const [limit, more] = useRowLimit(view.id);
   // Names already used in each person column, worked out once per change rather than once per
   // cell (per cell made a 10,000-row table take 40 seconds to show).
@@ -61,7 +61,7 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
               <a className="open" href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>Open</a>
             </div>
           ) : (
-            <Cell col={c} value={comp.value(r.id, c)} onCommit={(v) => saveRow(r.id, { props: { [c.id]: v } })} tree={tree} onAddOption={onAddOption} rowId={r.id} comp={comp} allValues={people.get(c.id)} onSetProps={(props) => saveRow(r.id, { props })} />
+            <Cell col={c} value={comp.value(r.id, c)} onCommit={(v) => saveRow(r.id, { props: { [c.id]: v } })} tree={tree} onAddOption={onAddOption} rowId={r.id} comp={comp} allValues={people.get(c.id)} onSetProps={(props) => saveRow(r.id, { props })} onRefresh={reload} />
           )}
         </td>
       ))}

@@ -6,7 +6,7 @@
 import { Store, NotFound, BadRequest, type Column, type ColumnType, type PageRow, type PropValue } from '../store.js';
 import { markdownToBlocks, blocksToMarkdown, mentionsToLinks, type Block } from '../convert.js';
 import type { Caller } from './tokens.js';
-import { Computer, isComputed, asList, isUserRef, uniqueIdText, USER_PREFIX } from '../../shared/dbcore.js';
+import { Computer, isComputed, asList, isUserRef, uniqueIdText, verificationText, verificationState, isPlace, isVerification, USER_PREFIX } from '../../shared/dbcore.js';
 
 export { NotFound, BadRequest };
 export class Forbidden extends Error {}
@@ -33,7 +33,7 @@ const CAN_EDIT = new Set(['edit', 'full']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_LIMIT = 100;
-const COLUMN_TYPES: ColumnType[] = ['text', 'number', 'checkbox', 'date', 'select', 'multi_select', 'url', 'relation'];
+const COLUMN_TYPES: ColumnType[] = ['text', 'number', 'checkbox', 'date', 'select', 'multi_select', 'url', 'relation', 'verification', 'place'];
 
 export type ContentInput = { markdown?: unknown; blocks?: unknown };
 
@@ -321,6 +321,10 @@ export class Notes {
       if (c.type === 'title') out[c.name] = title;
       else if (c.type === 'button') continue;
       else if (c.type === 'unique_id') out[c.name] = uniqueIdText(c, props[c.id]) || null;
+      else if (c.type === 'verification') {
+        const names = this.store.peopleNames();
+        out[c.name] = verificationText(props[c.id], (x) => (isUserRef(x) ? names.get(x.slice(USER_PREFIX.length)) ?? 'Removed person' : x), new Date()) || null;
+      }
       else if (c.type === 'created_by' || c.type === 'edited_by') {
         const v = rowId && comp ? comp.display(c, comp.value(rowId, c)) : [];
         out[c.name] = Array.isArray(v) && v.length ? v : null;
@@ -351,7 +355,7 @@ export class Notes {
     }
     if (typeof o.search === 'string' && o.search.trim()) {
       const needle = o.search.trim().toLowerCase();
-      rows = rows.filter(({ row, props }) => (row.title + ' ' + Object.values(props).map((v) => (Array.isArray(v) ? v.join(' ') : String(v ?? ''))).join(' ')).toLowerCase().includes(needle));
+      rows = rows.filter(({ row, props }) => (row.title + ' ' + Object.values(props).map((v) => (Array.isArray(v) ? v.join(' ') : isPlace(v) ? v.address : isVerification(v) ? '' : String(v ?? ''))).join(' ')).toLowerCase().includes(needle));
     }
     if (o.sort !== undefined && o.sort !== null) {
       const s = o.sort as { column?: unknown; direction?: unknown };
@@ -474,6 +478,25 @@ export class Notes {
           throw bad(`no row "${String(target)}" in the linked database`);
         });
       }
+      case 'verification': {
+        // true verifies as the caller with no end; { until: "YYYY-MM-DD" } sets an end; false clears.
+        if (v === false || v === 'false' || v === 'no') return null;
+        const until = typeof v === 'object' && v && 'until' in v ? (v as { until: unknown }).until : null;
+        if (until !== null && (typeof until !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(until))) throw bad('until must be a date like 2026-12-31');
+        if (v !== true && v !== 'true' && v !== 'yes' && !(typeof v === 'object' && v)) throw bad('give true, false, or { "until": "YYYY-MM-DD" }');
+        const d = new Date();
+        const p2 = (n: number) => String(n).padStart(2, '0');
+        return { by: USER_PREFIX + this.caller.userId, at: `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`, until: until as string | null };
+      }
+      case 'place': {
+        if (typeof v === 'string') return { address: v.trim() };
+        if (typeof v === 'object' && v && typeof (v as { address?: unknown }).address === 'string') {
+          const o = v as { address: string; lat?: unknown; lon?: unknown };
+          const ok = (n: unknown, max: number) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= max;
+          return { address: o.address.trim(), ...(ok(o.lat, 90) && ok(o.lon, 180) ? { lat: o.lat as number, lon: o.lon as number } : {}) };
+        }
+        throw bad('give an address, or { "address": "...", "lat": 0, "lon": 0 }');
+      }
     }
     return null;
   }
@@ -558,6 +581,8 @@ function compare(a: unknown, b: unknown) {
   if (empty(b)) return -1;
   if (typeof a === 'number' && typeof b === 'number') return a - b;
   if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b);
+  if (isPlace(a) && isPlace(b)) return a.address.localeCompare(b.address, undefined, { numeric: true, sensitivity: 'base' });
+  if (isVerification(a) && isVerification(b)) return (a.until ?? '9999').localeCompare(b.until ?? '9999');
   return String(Array.isArray(a) ? a.join(', ') : a).localeCompare(String(Array.isArray(b) ? b.join(', ') : b), undefined, { numeric: true, sensitivity: 'base' });
 }
 
@@ -577,6 +602,10 @@ function matches(c: Column, have: unknown, want: unknown, titleOf: (id: string) 
     case 'title':
     case 'url':
       return typeof have === 'string' && have.toLowerCase().includes(lc(want));
+    case 'verification':
+      return lc(verificationState(have, new Date()) ?? 'unverified') === lc(want);
+    case 'place':
+      return isPlace(have) && have.address.toLowerCase().includes(lc(want));
     default:
       return have !== undefined && have !== null && lc(have) === lc(want);
   }

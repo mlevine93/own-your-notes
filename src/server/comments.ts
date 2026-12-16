@@ -279,6 +279,29 @@ export class Comments {
     return told;
   }
 
+  /** A button's "notify" action on a row: an Inbox item for each account in its Person property, except the clicker. */
+  buttonNotify(rowId: string, buttonCol: string, index: number, actorId: string) {
+    const row = this.store.row(rowId);
+    const parent = row?.parent_id ? this.store.row(row.parent_id) : undefined;
+    if (!row || parent?.kind !== 'database') throw new BadRequest('Only database rows have buttons');
+    const schema = JSON.parse(parent.schema ?? '[]') as Column[];
+    const btn = schema.find((c) => c.id === buttonCol && c.type === 'button');
+    const action = btn?.button?.actions?.[index];
+    if (!action || action.kind !== 'notify') throw new BadRequest('That button has no such action');
+    const col = schema.find((c) => c.id === action.col && c.type === 'person');
+    if (!col) throw new BadRequest('The Person property this button tells is gone');
+    const props = row.props ? JSON.parse(row.props) : {};
+    const told: string[] = [];
+    for (const x of Array.isArray(props[col.id]) ? props[col.id] : []) {
+      if (typeof x !== 'string' || !x.startsWith(USER_PREFIX)) continue;
+      const uid = x.slice(USER_PREFIX.length);
+      if (uid === actorId || told.includes(uid) || !this.canSee(uid, rowId)) continue;
+      this.add(uid, { kind: 'button', pageId: rowId, actorId, snippet: action.message || `${btn!.button!.label || btn!.name}` });
+      told.push(uid);
+    }
+    return told;
+  }
+
   /**
    * After a page's content was saved: tell people newly @-mentioned in it. Compared with the
    * content before this save, so saving again never tells anyone twice.

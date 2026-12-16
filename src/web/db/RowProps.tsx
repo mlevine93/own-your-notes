@@ -93,6 +93,7 @@ export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange }: {
               rowId={rowId}
               comp={comp}
               onSetProps={(props) => saveMany(props)}
+              onRefresh={() => { void load(); loadTree(); onTreeChange?.(); }}
             />
           </div>
         </div>

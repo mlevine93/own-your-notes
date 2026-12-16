@@ -192,11 +192,12 @@ function ValueInput({ col, kind, rule, onChange }: { col: Column; kind: Kind; ru
       </select>
     );
   }
-  if (kind === 'select' && col.options?.length) {
+  const options = col.type === 'verification' ? ['Verified', 'Expired'] : col.options;
+  if (kind === 'select' && options?.length) {
     return (
       <select className="field" aria-label="Filter value" value={String(v)} onChange={(e) => set(e.target.value || null)}>
         <option value="">Choose an option</option>
-        {col.options.map((o) => <option key={o} value={o}>{o}</option>)}
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}
       </select>
     );
   }

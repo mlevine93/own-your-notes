@@ -389,8 +389,12 @@ export class NotionApiImporter {
         return { id, name, type: 'formula', formula: c.expression ?? '' };
       case 'rollup':
         return { id, name, type: 'rollup' }; // config is filled in once every database is read
+      case 'verification':
+        return { id, name, type: 'verification' };
+      case 'place':
+        return { id, name, type: 'place' };
       default:
-        // text, unique id, verification, place...: kept as text
+        // anything we don't have yet is kept as text
         return { id, name, type: 'text' };
     }
   }
@@ -484,15 +488,23 @@ export class NotionApiImporter {
       case 'rollup':
         return computedText(v.rollup);
       case 'verification': {
+        // Notion: { state: 'verified' | 'unverified', verified_by, date: { start, end } }
         const x = v.verification;
-        if (!x?.state) return null;
-        const d = dateValue(x.date);
-        return `${x.state[0].toUpperCase()}${x.state.slice(1)}${d ? ` (${d.replace('/', ' → ')})` : ''}`;
+        if (!x?.state || x.state === 'unverified') return null;
+        const u = x.verified_by;
+        const ref = typeof u?.person?.email === 'string' ? this.store.personRef(u.person.email) : null;
+        const by = ref && isUserRef(ref) ? ref : u ? await this.personName(u) : null;
+        const day = (d: unknown) => (typeof d === 'string' && d.length >= 10 ? d.slice(0, 10) : null);
+        return { by, at: day(x.date?.start) ?? new Date().toISOString().slice(0, 10), until: day(x.date?.end) };
       }
       case 'place': {
+        // Notion: { name, address, lat, lon, google_place_id }
         const x = v.place;
         if (!x) return null;
-        return [x.name, x.address].filter(Boolean).join(', ') || `${x.lat}, ${x.lon}`;
+        const hasPoint = typeof x.lat === 'number' && typeof x.lon === 'number';
+        const address = [x.name, x.address].filter(Boolean).join(', ') || (hasPoint ? `${x.lat}, ${x.lon}` : '');
+        if (!address) return null;
+        return hasPoint ? { address, lat: x.lat, lon: x.lon } : { address };
       }
       default:
         return simpleText(v) || null;

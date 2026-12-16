@@ -36,6 +36,7 @@ const WHAT: Record<InboxItem['kind'], string> = {
   access_request: 'asked for access to',
   access_granted: 'gave you access to',
   assigned: 'added you to',
+  button: 'sent you a note about',
 };
 
 export function Inbox() {

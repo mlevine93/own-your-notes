@@ -20,7 +20,7 @@ import { PropertiesMenu, GroupControl } from './PropertiesMenu';
 import { kindOf } from '../../shared/dbcore';
 import { DEMO } from '../demo';
 import { keepDatabase, keptDatabase, unreachable, type DbCopy } from '../offline';
-import { queueRowEdit, sendRowEdit, waitingRows, dropRowEdit } from './rowqueue';
+import { queueRowEdit, sendRowEdit, waitingRows, dropRowEdit, queueRowAdd, waitingAdds } from './rowqueue';
 
 const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -59,20 +59,27 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
     setViewIdState((cur) => (vs.some((v) => v.id === cur) ? cur : vs[0].id));
     // Edits made on this device that the server hasn't confirmed yet stay on screen.
     const waiting = waitingRows(id);
-    setRows(d.rows.map((r) => {
+    const overlay = (r: Row): Row => {
       const w = waiting.get(r.id);
       return w ? { ...r, ...(w.title !== undefined ? { title: w.title } : {}), props: { ...r.props, ...w.props } } : r;
-    }));
+    };
+    // Rows added on this device with no connection, not on the server yet.
+    const added = waitingAdds(id).filter((a) => !d.rows.some((r) => r.id === a.id));
+    setRows([
+      ...d.rows.map(overlay),
+      ...added.map((a) => overlay({ id: a.id, title: '', props: a.add.props, head_rev: 0, position: 0, created_at: a.add.at, updated_at: a.add.at, created_by: me, edited_by: me })),
+    ]);
     setRelated(d.related ?? []);
     setTitle(d.page.title);
-    return waiting;
+    return { waiting, added };
   };
   const load = () =>
     api.database(id).then((d) => {
       setOffline(null);
-      const waiting = show(d);
+      const { waiting, added } = show(d);
       if (!DEMO) void keepDatabase(id, d);
       for (const rowId of waiting.keys()) if (d.rows.some((r) => r.id === rowId)) sendRow(rowId);
+      for (const a of added) sendRow(a.id, true);
     }).catch(async (e) => {
       // No connection: open the copy kept on this device.
       const k = !DEMO && unreachable(e) ? await keptDatabase(id) : undefined;
@@ -185,6 +192,21 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
 
   const fresh = useRef(new Set<string>());
   const addRow: AddRow = async (props = {}) => {
+    // With no connection the row is made here first and sent when the connection is back.
+    const offlineAdd = () => {
+      const rowId = crypto.randomUUID();
+      try {
+        queueRowAdd(id, rowId, props);
+      } catch {
+        setErr('Can’t reach the server, and this browser has no room to keep a new row.');
+        return;
+      }
+      fresh.current.add(rowId);
+      const t = Date.now();
+      setRows((rs) => [...rs, { id: rowId, title: '', props, head_rev: 0, position: 0, created_at: t, updated_at: t, created_by: me, edited_by: me }]);
+      setOffline((o) => o ?? 'Can’t reach the server. Your changes are kept on this device and sent when the connection is back.');
+    };
+    if (offline && !DEMO) return offlineAdd();
     try {
       const p = await api.create({ parentId: id, title: '', props });
       fresh.current.add(p.id);
@@ -193,7 +215,8 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
       if (Object.keys(props).length) void load();
       onTreeChange();
     } catch (e) {
-      fail(e);
+      if (!DEMO && unreachable(e)) offlineAdd();
+      else fail(e);
     }
   };
 
@@ -243,6 +266,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
     onAddOption: addOption,
     tree,
     fresh: fresh.current,
+    reload: () => { void load(); onTreeChange(); },
   });
 
   return (

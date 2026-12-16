@@ -6,7 +6,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { api, clientId, pending } from './api';
 import { closeOfflineCopy } from './offline';
-import { sendRowEdit } from './db/rowqueue';
+import { sendRowEdit, allWaiting } from './db/rowqueue';
 
 const del = (name: string) =>
   new Promise<void>((ok) => {
@@ -59,9 +59,8 @@ export async function forgetThisDevice(): Promise<{ removed: number; kept: numbe
     } else kept++;
   }
   // Database values changed on this device: send them; any that can't be sent stay.
-  for (const k of Object.keys(localStorage)) {
-    if (!k.startsWith('oyn:rowq:')) continue;
-    const ok = await sendRowEdit(k.slice('oyn:rowq:'.length)).then(() => true, () => false);
+  for (const rowId of allWaiting()) {
+    const ok = await sendRowEdit(rowId).then(() => true, () => false);
     if (!ok) kept++;
   }
   // The reading copy only holds what the server already has.

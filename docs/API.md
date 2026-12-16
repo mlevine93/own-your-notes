@@ -136,7 +136,7 @@ A row is a page inside a database; read and change it with the page endpoints (`
 | `POST /databases/:id/rows` | `{ values, markdown? }` | the row, 201 |
 
 Every database has a title column (called Name unless you name a column of type `title`).
-Column types: `text`, `number`, `checkbox`, `date`, `select`, `multi_select`, `url`, `relation`.
+Column types: `text`, `number`, `checkbox`, `date`, `select`, `multi_select`, `url`, `relation`, `verification`, `place`.
 
 Values are keyed by column name (any case) or column id:
 
@@ -149,8 +149,10 @@ Values are keyed by column name (any case) or column id:
 | select | one option; a new option is added to the column | `"Done"` |
 | multi_select | list of options | `["writing", "q1"]` |
 | relation | list of row ids, or exact titles of rows in the linked database | `["Ann"]` |
+| verification | `true` (verified by you, no end), `{ "until": "YYYY-MM-DD" }`, or `false` to clear | `{ "until": "2026-12-31" }` |
+| place | an address, or `{ address, lat, lon }` | `"1 Ferry Building, San Francisco"` |
 
-`null` clears a value. Rows come back with relation values as `[{ id, title }]`.
+`null` clears a value. Rows come back with relation values as `[{ id, title }]`, verification as text ("Verified by Ann until 2026-12-31") and place as `{ address, lat?, lon? }`.
 
 Filters: text columns match if they contain the value; select, date and numbers match exactly (select ignores case); multi-select matches if it has every given option; relation matches a linked row's id or title; `null` matches empty.
 
