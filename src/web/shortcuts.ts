@@ -86,7 +86,7 @@ export function handleKey(editor: Ed, e: KeyboardEvent): boolean {
   }
   if (e.key === 'Escape' && !mod && !e.altKey && !e.shiftKey) {
     // Menus and dialogs handle Esc themselves first.
-    if (menuOpen()) return false;
+    if (menuOpen(editor)) return false;
     return toggleBlockSelect(editor);
   }
   if (e.key === ' ' && !mod && !e.altKey && !e.shiftKey) {
@@ -147,9 +147,13 @@ function strikeTilde(editor: Ed): boolean {
 }
 
 /** Esc: select the whole block (Notion's block selection), or go back to the text if it already is. */
-/** A menu, link box or dialog that is on screen. Closed BlockNote menus stay in the page at opacity 0. */
-function menuOpen(): boolean {
-  return [...document.querySelectorAll<HTMLElement>('.bn-suggestion-menu, [role="dialog"], .bn-link-toolbar')].some((el) => {
+/**
+ * A suggestion menu, link box or dialog that is open. The menu's own state is asked first: a closed
+ * BlockNote menu stays in the page while it fades out, so its DOM can't tell.
+ */
+function menuOpen(editor: Ed): boolean {
+  if (editor.getExtension?.('suggestionMenu')?.shown?.()) return true;
+  return [...document.querySelectorAll<HTMLElement>('[role="dialog"], .bn-link-toolbar')].some((el) => {
     if (typeof el.checkVisibility === 'function') return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
     for (let n: HTMLElement | null = el; n; n = n.parentElement) {
       const cs = getComputedStyle(n);
