@@ -12,6 +12,7 @@ import { ASK_SYSTEM, WRITE_SYSTEM, FILL_SYSTEM, REFUSED, keywords, rankPages, wr
 
 export { keywords, valueSchema, WRITE_ACTIONS };
 import { Notes } from './api/notes.js';
+import { AiKeys } from './aikeys.js';
 import { pageText } from './api/mcp.js';
 
 export const MODELS = [
@@ -32,12 +33,29 @@ export type AiDeps = {
   baseURL?: string;
 };
 
-type Settings = { apiKey?: string; model?: string };
+/** Server-wide AI settings (data/ai.json). `shared: false` = people without their own key can't use the server's. */
+type Settings = { apiKey?: string; model?: string; shared?: boolean };
+
+const KEY_RE = /^[\x21-\x7e]{20,300}$/;
+const checkKey = (k: unknown): string => {
+  if (typeof k !== 'string' || !KEY_RE.test(k.trim())) throw new BadRequest('That doesn’t look like a Claude API key. It starts with sk-ant-.');
+  return k.trim();
+};
+const checkModel = (m: unknown): string => {
+  if (!MODELS.some((x) => x.id === m)) throw new BadRequest('Pick one of the listed models');
+  return m as string;
+};
+
+/** Who is asking: their user id (null before accounts), whether accounts are on, and whether they run the server. */
+export type AiCaller = { userId: string | null; accounts: boolean; admin: boolean };
+const NOBODY: AiCaller = { userId: null, accounts: false, admin: true };
 
 export class Ai {
   private file: string;
+  readonly keys: AiKeys;
   constructor(private deps: AiDeps) {
     this.file = path.join(deps.dataDir, 'ai.json');
+    this.keys = new AiKeys(deps.store, deps.dataDir);
   }
 
   private read(): Settings {
@@ -47,6 +65,12 @@ export class Ai {
       return {};
     }
   }
+  private write(cur: Settings) {
+    const tmp = this.file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(cur, null, 2), { mode: 0o600 });
+    fs.renameSync(tmp, this.file);
+  }
+  /** The server's own key (the admin's), from AI settings or OYN_ANTHROPIC_API_KEY. */
   key() {
     return this.read().apiKey || process.env.OYN_ANTHROPIC_API_KEY || '';
   }
@@ -54,44 +78,87 @@ export class Ai {
     const m = this.read().model;
     return MODELS.some((x) => x.id === m) ? (m as string) : DEFAULT_MODEL;
   }
-  settings() {
+  shared() {
+    return this.read().shared !== false;
+  }
+
+  /** Which key and model a request from this person uses: their own key first, then the server's if it's shared. */
+  pick(who: AiCaller = NOBODY): { apiKey: string; model: string; source: 'yours' | 'server' } | null {
+    const mine = who.accounts && who.userId ? this.keys.get(who.userId) : null;
+    if (mine) return { apiKey: mine.apiKey, model: MODELS.some((x) => x.id === mine.model) ? (mine.model as string) : this.model(), source: 'yours' };
+    const server = this.key();
+    if (server && (!who.accounts || who.admin || this.shared())) return { apiKey: server, model: this.model(), source: 'server' };
+    return null;
+  }
+
+  settings(who: AiCaller = NOBODY) {
     const k = this.key();
+    const use = this.pick(who);
+    const mine = who.accounts && who.userId ? this.keys.info(who.userId) : null;
+    const seeServer = !who.accounts || who.admin;
     return {
-      configured: !!k,
-      fromEnv: !this.read().apiKey && !!process.env.OYN_ANTHROPIC_API_KEY,
-      keyHint: k ? `…${k.slice(-4)}` : null,
-      model: this.model(),
+      configured: !!use,
+      source: use?.source ?? null,
+      model: use?.model ?? this.model(),
       models: MODELS,
+      accounts: who.accounts,
+      admin: seeServer,
+      // The server's key: its last 4 characters only for the person who runs the server.
+      server: { configured: !!k, fromEnv: !this.read().apiKey && !!process.env.OYN_ANTHROPIC_API_KEY, keyHint: seeServer && k ? `…${k.slice(-4)}` : null, model: this.model(), shared: this.shared() },
+      // This person's own key (accounts only).
+      mine: mine ? { keyHint: mine.keyHint, model: mine.model, broken: mine.broken } : null,
+      // Kept for older screens: the key a request would use, when the person may see it.
+      fromEnv: use?.source === 'server' && !this.read().apiKey && !!process.env.OYN_ANTHROPIC_API_KEY,
+      keyHint: use?.source === 'yours' ? mine?.keyHint ?? null : seeServer && k ? `…${k.slice(-4)}` : null,
     };
   }
-  save(b: { apiKey?: unknown; model?: unknown }) {
+  /** Server settings: the admin's key, the default model, and whether others may use the key. */
+  save(b: { apiKey?: unknown; model?: unknown; shared?: unknown }, who: AiCaller = NOBODY) {
     const cur = this.read();
     if (b.apiKey !== undefined) {
       if (b.apiKey === null || b.apiKey === '') delete cur.apiKey;
-      else if (typeof b.apiKey !== 'string' || !/^[\x21-\x7e]{20,300}$/.test(b.apiKey.trim())) throw new BadRequest('That doesn’t look like a Claude API key. It starts with sk-ant-.');
-      else cur.apiKey = b.apiKey.trim();
+      else cur.apiKey = checkKey(b.apiKey);
+    }
+    if (b.model !== undefined) cur.model = checkModel(b.model);
+    if (b.shared !== undefined) {
+      if (typeof b.shared !== 'boolean') throw new BadRequest('shared must be true or false');
+      cur.shared = b.shared;
+    }
+    this.write(cur);
+    return this.settings(who);
+  }
+  /** A person's own key and model. */
+  saveMine(b: { apiKey?: unknown; model?: unknown }, who: AiCaller) {
+    if (!who.accounts || !who.userId) throw new BadRequest('Personal keys are for when accounts are on. Use the server key in AI settings.');
+    if (b.apiKey !== undefined) {
+      if (b.apiKey === null || b.apiKey === '') this.keys.remove(who.userId);
+      else this.keys.set(who.userId, checkKey(b.apiKey));
     }
     if (b.model !== undefined) {
-      if (!MODELS.some((x) => x.id === b.model)) throw new BadRequest('Pick one of the listed models');
-      cur.model = b.model as string;
+      if (!this.keys.info(who.userId)) throw new BadRequest('Add your own key first, then pick its model.');
+      this.keys.setModel(who.userId, checkModel(b.model));
     }
-    const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(cur, null, 2), { mode: 0o600 });
-    fs.renameSync(tmp, this.file);
-    return this.settings();
+    return this.settings(who);
   }
 
-  client() {
-    const apiKey = this.key();
-    if (!apiKey) throw new BadRequest('Add your Claude API key in AI settings first.');
+  /** A Claude client and request fields for this person. */
+  session(who: AiCaller = NOBODY) {
+    const use = this.pick(who);
+    if (!use) {
+      throw new BadRequest(
+        who.accounts && !who.admin && this.key()
+          ? 'Add your own Claude API key in AI settings. This server doesn’t share its key.'
+          : 'Add your Claude API key in AI settings first.',
+      );
+    }
     // This runs on the server, never in a browser. The Markdown converter loads jsdom, which puts a fake
     // `window` on the server's globals; the SDK sees it and would refuse to start without this flag.
-    return new Anthropic({ apiKey, baseURL: this.deps.baseURL, maxRetries: 2, dangerouslyAllowBrowser: true });
+    const client = new Anthropic({ apiKey: use.apiKey, baseURL: this.deps.baseURL, maxRetries: 2, dangerouslyAllowBrowser: true });
+    return { client, base: (effort: 'low' | 'medium' | 'high') => this.base(effort, use.model), source: use.source };
   }
 
   /** Request fields shared by every call: model, effort, and server-side fallback where the model has it. */
-  base(effort: 'low' | 'medium' | 'high') {
-    const model = this.model();
+  base(effort: 'low' | 'medium' | 'high', model = this.model()) {
     const fallback = model !== 'claude-haiku-5-5';
     return {
       model,
@@ -189,22 +256,34 @@ const TOTAL = 160_000; // characters of notes per question
  * `access` (when accounts exist) limits AI to what the person asking can open: notes they can't see
  * are never sent to Claude, and AI only changes pages they can edit. The key is the server admin's to set.
  */
-export type AiAccess = { can: (c: Context, pageId: string, need: 'view' | 'edit') => boolean; admin: (c: Context) => boolean };
+export type AiAccess = {
+  can: (c: Context, pageId: string, need: 'view' | 'edit') => boolean;
+  admin: (c: Context) => boolean;
+  /** The signed-in person (their own key is used first), and whether accounts are on. */
+  user?: (c: Context) => string | null;
+  accounts?: () => boolean;
+};
 
 export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
   const can = (c: Context, id: string, need: 'view' | 'edit' = 'view') => ai.viewable(id) && (!access || access.can(c, id, need));
-  const adminOnly = (c: Context) => {
-    if (access && !access.admin(c)) throw new Forbidden('Only the person who runs this server can change the AI key.');
+  const caller = (c: Context): AiCaller => {
+    const accounts = !!access?.accounts?.();
+    return { userId: access?.user?.(c) ?? null, accounts, admin: !access || access.admin(c) };
   };
-  app.get('/api/ai/settings', (c) => c.json(ai.settings()));
-  app.put('/api/ai/settings', async (c) => (adminOnly(c), c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown }))));
+  const adminOnly = (c: Context) => {
+    if (access && !access.admin(c)) throw new Forbidden('Only the person who runs this server can change the server’s AI key. Add your own key instead.');
+  };
+  app.get('/api/ai/settings', (c) => c.json(ai.settings(caller(c))));
+  app.put('/api/ai/settings', async (c) => (adminOnly(c), c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown; shared?: unknown }, caller(c)))));
+  // Anyone signed in: their own key and model.
+  app.put('/api/ai/my-key', async (c) => c.json(ai.saveMine((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown }, caller(c))));
 
-  // A tiny request, so the person knows the key works before relying on it.
+  // A tiny request, so the person knows the key works before relying on it. Tests the key their requests use.
   app.post('/api/ai/test', async (c) => {
-    adminOnly(c);
     try {
-      const r = await ai.client().beta.messages.create({ ...ai.base('low'), max_tokens: 200, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] });
-      return c.json({ ok: true, model: r.model });
+      const s = ai.session(caller(c));
+      const r = await s.client.beta.messages.create({ ...s.base('low'), max_tokens: 200, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] });
+      return c.json({ ok: true, model: r.model, source: s.source });
     } catch (e) {
       return c.json({ ok: false, error: explainAi(e) }, 200);
     }
@@ -225,7 +304,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     const b = (await c.req.json().catch(() => ({}))) as { question?: unknown; pageId?: unknown; history?: unknown };
     const question = typeof b.question === 'string' ? b.question.trim() : '';
     if (!question || question.length > 4000) throw new BadRequest('Ask a question (up to 4,000 characters).');
-    const client = ai.client();
+    const { client, base } = ai.session(caller(c));
     const notes = ai.notes();
     const pageId = typeof b.pageId === 'string' ? b.pageId : null;
     const history = Array.isArray(b.history)
@@ -285,7 +364,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
 
       for (let turn = 0; turn < 5; turn++) {
         const stream = client.beta.messages.stream(
-          { ...ai.base('medium'), max_tokens: 32000, system: ASK_SYSTEM, messages, tools },
+          { ...base('medium'), max_tokens: 32000, system: ASK_SYSTEM, messages, tools },
           { signal },
         );
         stream.on('text', (t) => send({ type: 'text', text: t }));
@@ -326,11 +405,11 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     } catch (e) {
       throw new BadRequest((e as Error).message);
     }
-    const client = ai.client();
+    const { client, base } = ai.session(caller(c));
 
     return ndjson(async (send, signal) => {
       const stream = client.beta.messages.stream(
-        { ...ai.base('low'), max_tokens: 32000, system: WRITE_SYSTEM, messages: [{ role: 'user', content }] },
+        { ...base('low'), max_tokens: 32000, system: WRITE_SYSTEM, messages: [{ role: 'user', content }] },
         { signal },
       );
       stream.on('text', (t) => send({ type: 'text', text: t }));
@@ -353,7 +432,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     if (!schema) throw new BadRequest('AI can fill text, number, checkbox, date, select, status, multi-select, link, email and phone columns.');
     const instruction = typeof b.instruction === 'string' ? b.instruction.trim().slice(0, 2000) : '';
     if (!instruction) throw new BadRequest('Say what AI should put in this column, for example “One-line summary of the page”.');
-    const client = ai.client();
+    const { client, base } = ai.session(caller(c));
     const notes = ai.notes();
     const onlyEmpty = b.onlyEmpty !== false;
     const wanted = Array.isArray(b.rowIds) ? new Set(b.rowIds.filter((x): x is string => typeof x === 'string')) : null;
@@ -373,11 +452,11 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
             const page = pageText(await notes.get(row.id, { rowLimit: 0 }));
             const msg = await client.beta.messages.create(
               {
-                ...ai.base('low'),
+                ...base('low'),
                 max_tokens: 4000,
                 system: FILL_SYSTEM,
                 messages: [{ role: 'user', content: fillMessage(dbRow.title, col, instruction, page) }],
-                output_config: { ...ai.base('low').output_config, format: { type: 'json_schema', schema } },
+                output_config: { ...base('low').output_config, format: { type: 'json_schema', schema } },
               },
               { signal },
             );

@@ -56,6 +56,8 @@ Everything lives in `./data` next to `docker-compose.yml`:
 | `backups/` | A full copy of the database once a day, last 14 kept |
 | `files/` | Images and attachments |
 | `imports/` | The original Notion .zip files |
+| `ai.json` | The server's Claude API key and AI settings (readable by the server's user only) |
+| `ai-keys.secret` | Unlocks the Claude keys people saved for themselves. They're stored encrypted in `notes.db`; without this file they can't be read, so a copy of the database alone never exposes them. Keep it with your backups, or people re-enter their keys after a restore |
 
 To back up, copy the `data` folder anywhere (another disk, Dropbox, Backblaze, a USB stick). For a copy that is
 guaranteed consistent while the app is running, use the newest file in `data/backups/`, or "Backups and export"
@@ -134,6 +136,8 @@ button. Nothing reloads by itself, so an edit in progress is never cut off.
 | `OYN_OIDC_CLIENT_ID` / `OYN_OIDC_CLIENT_SECRET` | none | The client you made on the provider's side (see below) |
 | `OYN_OIDC_NAME` | `Google` for Google, else `single sign-on` | The button says "Continue with ..." |
 | `OYN_OIDC_DOMAINS` | none | Comma-separated email domains, e.g. `acme.com`. People with a verified email there can join your first workspace as members without an invite. Leave empty to require an invite |
+| `OYN_ANTHROPIC_API_KEY` | none | The server's Claude API key for AI, instead of saving it in AI settings |
+| `OYN_SECRET_KEY` | none | Optional. Any long random text; used instead of `data/ai-keys.secret` to encrypt people's own Claude keys. Changing it makes saved personal keys unreadable (people paste them again) |
 | `OYN_ALLOW_NO_PASSWORD` | off | Set to `1` only if something in front of the app already handles sign-in |
 
 ## Sign in with Google (or another provider)

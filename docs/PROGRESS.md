@@ -8,6 +8,23 @@ Read this first in every new session. Newest session on top.
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
+## Session 6 — 2026-12-16 (foundation thread, integrator)
+Main at ac2e6f7. Verified: tsc clean, vitest 286/286, Playwright 88/88, slop clean, build OK.
+
+Merged into main today: PR 2 (API + MCP connector), PR 4, 6, 7 (databases, inline databases from import, 10,000-row databases), PR 5 (phone app, desktop app, AI with your own Claude key), PR 3 (teams, sharing, comments, inbox, publish, presence, Google-style sign-in), PR 8 (per-person Claude keys). PR 1 (website) stays with its own thread, not deployed.
+
+Built here:
+- Synced blocks (`/synced block`, live in every copy, unsync keeps a plain copy); Notion API import keeps them synced. HTML-export import of synced blocks still missing (no real export with one to check the markup).
+- HTML export import keeps emoji icons and covers.
+- Offline copy saves the newest pages first.
+- API tokens and Claude/ChatGPT sign-ins act as their person (commit 1a27816): api_tokens.user_id (old tokens = owner), every REST/MCP call goes through Access.role(), new top-level pages from the API are private to the maker, moving a page to the top level via the API is refused while accounts are on (the app asks who can see it), a turned-off person's tokens reach nothing, OAuth consent needs a signed-in person when accounts are on. /api/tokens and Connect apps are now per person instead of admin only. Tests: test/token-access.test.ts.
+
+Next:
+- Merge the QA thread's fix PRs as they come green.
+- Writing feel: keyboard and Markdown shortcuts, speed on long pages.
+- Browser tests for table and file blocks; offline databases.
+- Real-account checks (Notion API import, claude.ai/ChatGPT connector, a real Claude key) need a public server: waits on Mack's go.
+
 ## Teams, sharing and comments thread — 2026-12-16
 Mack: "Implement all missing features" and "Do everything concurrently". Branch claude/project-thread-oykwd6.
 
@@ -19,7 +36,7 @@ Built:
 - Comments on selected text and on the whole page, @-mentions of people, Inbox (side branch by a helper, merged).
 - Live presence: who's-here avatars and named cursors (merged).
 - Publish to the web: /pub/<slug>, read-only, no scripts, optional pages inside (merged).
-- Server tools (backups, export, import, API tokens and app connections) are limited to the server admin, because API tokens don't carry a person yet.
+- Server tools (backups, export, import) are limited to the server admin. (API tokens were too until session 6 gave each token a person.)
 
 Tested: 154 unit tests (16 new in test/access.test.ts incl. upgrade from a pre-accounts database), 42 browser tests (6 new in e2e/team.spec.ts on their own server), preview check, slop check.
 
@@ -36,7 +53,6 @@ Added after PR 3 opened (same branch):
 
 Not done / gaps:
 - No SAML or SCIM. Email reset and Google-style sign-in tested only against local stand-ins.
-- API tokens should belong to a person and go through Access.role (foundation thread owns this).
 - The Markdown mirror and backups hold every workspace in one folder (server admin only).
 
 ## Teams thread, part 2: teamspaces, link sharing, access requests — 2026-12-16

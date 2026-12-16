@@ -1241,3 +1241,51 @@ test('connect apps on a phone has no sideways scrolling', async ({ browser }) =>
   await expect(page.getByText('No API tokens yet.')).toBeVisible();
   await ctx.close();
 });
+
+test("Notion's keyboard shortcuts: block types, check a to-do, duplicate, toggle, link, comment", async ({ page }) => {
+  // Windows/Linux keys (Ctrl+Shift+number); Mac uses Cmd+Option+number through the same code.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Shortcut practice');
+  await expect(editor(page)).toBeVisible();
+  await page.keyboard.press('Enter');
+  const types = () => editor(page).evaluate((el) => [...el.querySelectorAll('.bn-block-content')].map((n) => `${n.getAttribute('data-content-type')}${n.getAttribute('data-level') ?? ''}:${n.textContent}`));
+  const expected: Record<string, string> = { '1': 'heading', '2': 'heading2', '3': 'heading3', '4': 'checkListItem', '5': 'bulletListItem', '6': 'numberedListItem', '7': 'toggleListItem', '8': 'codeBlock', '0': 'paragraph' };
+  await page.keyboard.type('Underwriting');
+  for (const [d, type] of Object.entries(expected)) {
+    await page.keyboard.press(`Control+Shift+${d}`);
+    await expect.poll(types).toEqual([`${type}:Underwriting`]);
+  }
+  // Cmd/Ctrl+Enter checks a to-do.
+  await page.keyboard.press('Control+Shift+4');
+  await page.keyboard.press('Control+Enter');
+  await expect(editor(page).locator('.bn-block-content[data-content-type="checkListItem"] input[type=checkbox]')).toBeChecked();
+  await page.keyboard.press('Control+Shift+0');
+  // Cmd/Ctrl+D duplicates the block and moves to the copy.
+  await page.keyboard.press('Control+d');
+  await page.keyboard.type(' copy');
+  await expect.poll(types).toEqual(['paragraph:Underwriting', 'paragraph:Underwriting copy']);
+  // "> " starts a toggle, '" ' a quote, like Notion.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('> Assumptions');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter'); // Enter on an empty toggle turns it back into text, as in Notion
+  await page.keyboard.type('" Buy low');
+  await expect.poll(async () => (await types()).slice(2)).toEqual(['toggleListItem:Assumptions', 'quote:Buy low']);
+  // With text selected, Ctrl+K edits a link instead of opening search.
+  await editor(page).locator('.bn-inline-content', { hasText: 'Buy low' }).dblclick();
+  await page.keyboard.press('Control+k');
+  const url = page.getByPlaceholder('Edit URL');
+  await expect(url).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /search/i })).toHaveCount(0);
+  await url.fill('https://example.com/');
+  await url.press('Enter');
+  await expect(editor(page).locator('a[href="https://example.com/"]')).toBeVisible();
+  // Ctrl+Shift+M comments on the selection.
+  await editor(page).locator('.bn-inline-content', { hasText: 'Underwriting copy' }).dblclick();
+  await page.keyboard.press('Control+Shift+m');
+  await expect(page.locator('.comments-panel, aside').getByPlaceholder(/Add a comment/).first()).toBeVisible();
+  await waitSaved(page);
+  await page.reload();
+  await expect.poll(async () => (await types()).slice(0, 4)).toEqual(['paragraph:Underwriting', 'paragraph:Underwriting copy', 'toggleListItem:Assumptions', 'quote:Buy low']);
+});

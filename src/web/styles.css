@@ -734,6 +734,8 @@ button.rel-cell:hover { background: var(--accent-tint); }
 }
 
 /* ---- AI ---- */
+.ai-share { display: flex; gap: 10px; align-items: center; margin: 4px 0 12px; min-height: 44px; }
+.ai-share input { width: 20px; height: 20px; flex: none; accent-color: var(--teal); }
 .ask-btn { margin-top: 6px; }
 .ai-settings .card { margin: 16px 0; display: grid; gap: 10px; }
 .ai-settings .card h2 { margin: 0; font-size: 20px; }

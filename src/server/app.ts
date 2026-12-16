@@ -399,6 +399,8 @@ export function createApp(opts: AppOptions) {
   aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl }), {
     can: (c, id, need) => atLeast(access.role(who(c), id), need),
     admin: (c) => !access.accountsOn() || !!access.user(who(c))?.is_admin,
+    user: (c) => who(c),
+    accounts: () => access.accountsOn(),
   });
   mcpRoutes(app, apiDeps);
   oauthRoutes(app, { ...apiDeps, password: opts.password, signedInUser: (c: Context) => whoFromCookies(c.req.header('cookie')),

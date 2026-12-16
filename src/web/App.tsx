@@ -157,7 +157,8 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      // In the editor with text selected, Cmd/Ctrl+K makes a link (the editor handles it and says so).
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.defaultPrevented) {
         e.preventDefault();
         setSearchOpen(true);
       }

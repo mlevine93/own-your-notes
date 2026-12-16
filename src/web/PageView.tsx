@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNotionKeys } from './shortcuts';
 import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems, FormattingToolbarController, FormattingToolbar, getFormattingToolbarItems, useComponentsContext } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
@@ -876,6 +877,7 @@ function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page;
     ],
   });
 
+  useNotionKeys(editor);
   const ai = useEditorAi(editor, page.id);
   const slashItems = makeSlashItems(editor, page, tree, onTreeChange, ai.slashItem);
 
@@ -1190,6 +1192,7 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
     }
   };
   useEffect(() => () => { if (timer.current) void save(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useNotionKeys(editor);
   const ai = useEditorAi(editor, page.id);
   const slashItems = makeSlashItems(editor, page, tree, onTreeChange, ai.slashItem);
   return (
