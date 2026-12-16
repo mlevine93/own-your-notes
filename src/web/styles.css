@@ -432,3 +432,11 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .fav span { color: var(--ink-2); }
 .fav.on span { color: var(--ink); }
 .menu button:disabled { color: var(--ink-2); opacity: .5; cursor: default; }
+
+/* Templates */
+.tpl-list { list-style: none; padding: 0; margin: 0 0 22px; display: grid; gap: 12px; }
+.tpl-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 18px; }
+.tpl-row a { color: var(--ink); }
+.tpl-actions { display: flex; gap: 8px; }
+.tpl-choose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 860px; margin: 14px auto 0; padding: 0 22px; }
+.tpl-note { border-color: var(--teal); }

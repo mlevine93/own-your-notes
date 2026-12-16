@@ -80,6 +80,9 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE pages ADD COLUMN favorite REAL; -- place in the Favorites list, or NULL when not a favorite
   `,
+  `
+  ALTER TABLE pages ADD COLUMN template INTEGER NOT NULL DEFAULT 0; -- 1 = kept in Templates, not in the sidebar
+  `,
 ];
 
 export function migrate(db: Migratable) {

@@ -101,10 +101,12 @@ export function createApp(opts: AppOptions) {
   pageRoutes(app, store, {
     gen: (id) => collab.gen(id),
     refresh: (id) => collab.refresh(id),
+    flush: (id) => collab.flush(id),
     beforeEmptyTrash: () => snapshots.take(),
   });
   app.get('/api/pages/:id/markdown', async (c) => {
     const id = c.req.param('id');
+    collab.flush(id);
     const paths = layout(store);
     const md = await pageMarkdown(store, id, paths, (fid, name) => `/files/${fid}/${encodeURIComponent(name)}`);
     return c.text(md);

@@ -98,6 +98,7 @@ function Shell() {
     const id = path.slice(3);
     main = <PageView key={id} id={id} tree={tree} onTreeChange={refresh} onSaveState={(s, info) => setSave({ s, info })} />;
   } else if (path === '/trash') main = <Trash onChange={refresh} />;
+  else if (path === '/templates') main = <Templates onChange={refresh} />;
   else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
   else if (path === '/safety' && !DEMO) main = <Safety />;
   else main = <Home tree={tree} onNew={() => newPage()} />;
@@ -118,6 +119,7 @@ function Shell() {
         <Tree tree={tree} current={path.startsWith('/p/') ? path.slice(3) : null} onNewChild={(id) => newPage(id)} onMoved={refresh} />
         <nav className="side-foot">
           {!DEMO && <SideLink to="/import">Import from Notion</SideLink>}
+          <SideLink to="/templates">Templates</SideLink>
           <SideLink to="/trash">Trash</SideLink>
           {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
           <ThemePick />
@@ -296,6 +298,70 @@ function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; curren
 }
 
 type Zone = 'before' | 'after' | 'inside';
+
+function Templates({ onChange }: { onChange: () => void }) {
+  const [list, setList] = useState<{ id: string; title: string; icon: string | null; updated_at: number }[] | null>(null);
+  const load = () => api.templates().then(setList).catch(() => setList([]));
+  useEffect(() => { void load(); }, []);
+  return (
+    <div className="screen">
+      <h1>Templates</h1>
+      <p className="lede">A template is a page you copy to start new ones, like meeting notes or a weekly review. On a new empty page, pick one to fill it in.</p>
+      {list === null ? (
+        <p className="muted">Loading…</p>
+      ) : !list.length ? (
+        <div className="card">
+          <p><strong>No templates yet.</strong></p>
+          <p className="muted">Open any page, choose More, then Save as template. Or start one here.</p>
+        </div>
+      ) : (
+        <ul className="tpl-list">
+          {list.map((t) => (
+            <li key={t.id} className="card tpl-row">
+              <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
+                {t.icon && <span aria-hidden="true">{t.icon} </span>}
+                <strong>{t.title || 'Untitled'}</strong>
+              </a>
+              <span className="tpl-actions">
+                <button
+                  className="btn-primary btn-small"
+                  onClick={async () => {
+                    const p = await api.duplicate(t.id);
+                    onChange();
+                    navigate(`/p/${p.id}`);
+                  }}
+                >
+                  Use
+                </button>
+                <button
+                  className="btn-secondary btn-small"
+                  aria-label={`Move template ${t.title || 'Untitled'} to trash`}
+                  onClick={async () => {
+                    await api.trash(t.id);
+                    void load();
+                  }}
+                >
+                  Move to trash
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>
+        <button
+          className="btn-secondary"
+          onClick={async () => {
+            const tpl = await api.create({ title: '', template: true });
+            navigate(`/p/${tpl.id}`);
+          }}
+        >
+          New template
+        </button>
+      </p>
+    </div>
+  );
+}
 
 function Search({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('');
