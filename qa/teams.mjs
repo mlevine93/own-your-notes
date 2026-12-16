@@ -196,6 +196,27 @@ for (const who of [maya, gus]) {
   const ks = await maya.call('GET', '/api/ai/settings');
   R.ok('nobody but the server admin can see the server’s Claude key', !ks.text.includes('sk-ant-api03-qa-fake-key-000000000000qqqq'));
 }
+{ // "Anyone in the workspace with the link": only people who have the link get in. Search, the sidebar,
+  // the REST API, MCP and AI must not hand the page to someone who never got the link.
+  const LSECRET = 'narwhallink';
+  const lp = (await owner.call('POST', '/api/pages', { title: 'Link-only memo', content: [para(`term sheet ${LSECRET}`)] })).b;
+  const share = await owner.call('PUT', `/api/pages/${lp.id}/sharing`, { subject: 'wslink', role: 'view' });
+  const opened = await maya.call('GET', `/api/pages/${lp.id}`);
+  R.ok('a member with the link can open a link-shared page (control)', share.s === 200 && opened.s === 200, `share ${share.s}, open ${opened.s}`);
+  const where = [];
+  for (const u of ['/api/tree', `/api/search?q=${LSECRET}`]) if ((await maya.call('GET', u)).text.includes(LSECRET) || (await maya.call('GET', u)).text.includes('Link-only memo')) where.push(u);
+  const tok = (await maya.call('POST', '/api/tokens', { name: 'qa-link', scopes: ['read'] })).b;
+  const bearer = { authorization: `Bearer ${tok.token}` };
+  if ((await anon.call('GET', `/api/v1/search?q=${LSECRET}`, undefined, bearer)).text.includes(LSECRET)) where.push('REST API search');
+  if ((await anon.call('GET', '/api/v1/pages', undefined, bearer)).text.includes('Link-only memo')) where.push('REST API page list');
+  const mcp = (method, params) => anon.call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method, params }, { ...bearer, accept: 'application/json, text/event-stream' });
+  await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'qa', version: '1' } });
+  if ((await mcp('tools/call', { name: 'search', arguments: { query: LSECRET } })).text.includes('term sheet')) where.push('MCP search');
+  const before = (await (await fetch(`http://127.0.0.1:${AIPORT}/__seen`)).json()).length;
+  await maya.call('POST', '/api/ai/ask', { question: `what does the memo say about ${LSECRET}?` });
+  if (JSON.stringify((await (await fetch(`http://127.0.0.1:${AIPORT}/__seen`)).json()).slice(before)).includes('term sheet')) where.push('AI question');
+  R.ok('a link-shared page is never found by search, sidebar, API, MCP or AI', where.length === 0, where.join(', '));
+}
 { // Published pages: the public link shows only what was published.
   await owner.call('POST', `/api/pages/${team.id}/publish`, { subpages: true });
   const slug = (await owner.call('GET', `/api/pages/${team.id}/publish`)).b.slug;

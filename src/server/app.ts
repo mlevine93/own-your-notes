@@ -410,6 +410,11 @@ export function createApp(opts: AppOptions) {
       if (access.accountsOn() && (!u || u.disabled_at)) return null;
       return access.role(userId, pageId);
     },
+    listed: (userId: string, pageId: string) => {
+      const u = access.user(userId);
+      if (access.accountsOn() && (!u || u.disabled_at)) return null;
+      return access.role(userId, pageId, false);
+    },
     pickWorkspace: (userId: string) => access.pickWorkspace(userId),
     placeNewPage: (pageId: string, userId: string, section: 'workspace' | 'private') => access.placeNewPage(pageId, userId, section),
     accountsOn: () => access.accountsOn(),
@@ -418,6 +423,7 @@ export function createApp(opts: AppOptions) {
   apiV1(app, apiDeps);
   aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl }), {
     can: (c, id, need) => atLeast(access.role(who(c), id), need),
+    listed: (c, id) => !!access.role(who(c), id, false),
     admin: (c) => !access.accountsOn() || !!access.user(who(c))?.is_admin,
     user: (c) => who(c),
     accounts: () => access.accountsOn(),
