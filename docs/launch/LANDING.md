@@ -1,7 +1,7 @@
 # Landing page copy (draft, not published)
 
-Status: prepared for Mack's review. Nothing here is live. Every claim below is either tested in the repo or linked to a source.
-Design: flat Own Your look (see own-your-style). Accent color for Notes is still Mack's call.
+Status: text approved by Mack 2026-12-16. Nothing here is live; publishing needs his go-ahead. Every claim below is either tested in the repo or linked to a source.
+Design: flat Own Your look (see own-your-style). Accent: coral #ff7849 (approved).
 
 ---
 

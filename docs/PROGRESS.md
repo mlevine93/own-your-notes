@@ -9,7 +9,7 @@ Read this first in every new session. Newest session on top.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
 ## Session 2 — 2026-12-16 (later)
-Mack's go-aheads this session: AGPL-3.0 + paid commercial license ("Yes."); Notes gets its own accent color (coral #ff7849 proposed with screenshots, NOT applied until he picks); "KEEP COOKIN" with priority board view, then Docker + self-host guide, then prepared (not published) launch materials.
+Mack's go-aheads this session: AGPL-3.0 + paid commercial license ("Yes."); Notes gets its own accent color: coral #ff7849, approved by Mack ("Yes - go!", 15:49 UTC) and applied (CSS variables --accent/--accent-dark/--accent-tint, favicon); "KEEP COOKIN" with priority board view, then Docker + self-host guide, then prepared (not published) launch materials.
 
 Built:
 - Live editing: page bodies are Yjs documents synced over Hocuspocus (/collab), with an IndexedDB copy in the browser. Merged state is saved as normal revisions, so history, search and the Markdown mirror are unchanged.
@@ -36,7 +36,7 @@ Not tested / gaps:
 - Hosted version, sign-up and billing: not built.
 
 Next, in order:
-1. Mack: accent color, approve launch copy, OK a small server for a private beta (spending needs his approval).
+1. Launch copy approved as text by Mack ("Yes - go!"); posting still needs his go-ahead. No paid beta server for now (Mack: "no need to pay for anything yet").
 2. Notion API importer; map Notion relations to the relation type.
 3. Page mentions with live titles, backlinks, sibling reorder.
 4. Measure a 10,000-page workspace.

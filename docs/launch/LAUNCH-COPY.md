@@ -1,4 +1,4 @@
-# Launch copy (draft, not posted)
+# Launch copy (text approved by Mack 2026-12-16, not posted)
 
 Hook (one line):
 The notes app that can't lose your notes. Free Notion import.
@@ -26,7 +26,7 @@ Building something like this for your business? DM me.
 Built an open-source Notion replacement with AI. The promise: it can't lose your notes. Every version kept forever, a live Markdown copy on your own disk, and Notion import in one upload. Free to self-host. [link]
 
 ## Before any of this goes out
-- Mack approves the copy and the repo goes public (his call).
+- Mack says when to post and makes the repo public (his call).
 - GIF recorded for the README and the first post.
 - Private beta with a few people from Mack's network first.
 - Fill every [X] / [link]. Never invent a number.

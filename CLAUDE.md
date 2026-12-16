@@ -30,6 +30,8 @@ Run `.claude/skills/verify/SKILL.md` before every commit. Progress and next step
 - **Hocuspocus v4 handleConnection does not attach socket listeners**: collab.ts forwards message/close/pong itself. Don't add onAuthenticate (the provider sends no token, so sync would hang); auth is the cookie check at upgrade.
 - **License: AGPL-3.0, plus a commercial license** (Mack approved 2026-12-16). Needs a CLA before outside contributions.
 
+- **Accent color: coral #ff7849** (Mack approved 2026-12-16). Teal #006778 stays the brand color; ink text on coral passes contrast (6.85:1). Variables are --accent, --accent-dark, --accent-tint.
+
 ## Layout
 - src/server: db.ts (schema), store.ts (all writes), mirror.ts (Markdown mirror + snapshots), render.ts, convert.ts, files.ts, import/ (Notion), app.ts (HTTP API), index.ts (entry + `import` CLI)
 - src/server/collab.ts: live editing (Hocuspocus/Yjs over /collab WebSocket). Saves merged state as normal revisions.
