@@ -5,6 +5,7 @@ import { DEMO } from './demo';
 import { setTheme, useThemeChoice } from './theme';
 import { PageView } from './PageView';
 import { when } from './HistoryPanel';
+import { ConnectApps } from './ConnectApps';
 
 export function App() {
   const [session, setSession] = useState<{ needsPassword: boolean; signedIn: boolean } | null>(null);
@@ -100,6 +101,7 @@ function Shell() {
   } else if (path === '/trash') main = <Trash onChange={refresh} />;
   else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
   else if (path === '/safety' && !DEMO) main = <Safety />;
+  else if (path === '/connect' && !DEMO) main = <ConnectApps />;
   else main = <Home tree={tree} onNew={() => newPage()} />;
 
   return (
@@ -120,6 +122,7 @@ function Shell() {
           {!DEMO && <SideLink to="/import">Import from Notion</SideLink>}
           <SideLink to="/trash">Trash</SideLink>
           {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
+          {!DEMO && <SideLink to="/connect">Connect apps</SideLink>}
           <ThemePick />
           {DEMO && <DemoNote />}
         </nav>

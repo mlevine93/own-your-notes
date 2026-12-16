@@ -526,3 +526,70 @@ test('relation and multi-select columns: link a row from another database, tag i
   await r2.locator('.link-pill').click();
   await expect(page.getByLabel('Page title')).toHaveValue('Oak Ridge');
 });
+
+test('connect apps: connector address, copy, create and revoke an API token', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  await page.locator('.side-foot a', { hasText: 'Connect apps' }).click();
+  await expect(page).toHaveURL(/\/connect$/);
+  await expect(page.getByRole('heading', { name: 'Connect apps', level: 1 })).toBeVisible();
+  const addr = page.getByRole('textbox', { name: 'Connector address' });
+  await expect(addr).toHaveValue(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+  // no public address set, and this one is on this computer only
+  await expect(page.getByText(/needs a public https address/)).toBeVisible();
+  await expect(page.getByText(/on the web can’t reach this address/)).toBeVisible();
+  await page.getByRole('button', { name: 'Copy connector address' }).click();
+  await expect(page.locator('.copy-btn', { hasText: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await addr.inputValue());
+  await expect(page.getByLabel('Claude Code command', { exact: true })).toHaveText(`claude mcp add --transport http own-your-notes ${await addr.inputValue()}`);
+  await expect(page.getByText('No apps connected yet.')).toBeVisible();
+
+  // create a Read and write token
+  const form = page.getByRole('form', { name: 'New API token' });
+  await form.getByLabel('Name').fill('Sync script');
+  await form.getByLabel('Access').selectOption({ label: 'Read and write' });
+  await form.getByLabel('Expires').selectOption({ label: 'In 30 days' });
+  await form.getByRole('button', { name: 'Create token' }).click();
+  const shown = page.locator('code[aria-label="New API token"]');
+  await expect(shown).toHaveText(/^oyn_\S{20,}$/);
+  const token = (await shown.textContent())!;
+  await expect(page.getByText(/Copy it now\. It won.t be shown again\./)).toBeVisible();
+  await page.getByRole('button', { name: 'Copy API token' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(token);
+  const row = page.getByRole('list', { name: 'API tokens' }).getByRole('listitem').filter({ hasText: 'Sync script' });
+  await expect(row).toContainText(`…${token.slice(-4)}`);
+  await expect(row).toContainText('Read and write');
+  await expect(row).toContainText('Never used');
+  await expect(row).toContainText('Expires');
+  await shot(page, '15-connect-apps.png');
+
+  // the token is shown once: gone after a reload, still listed
+  await page.reload();
+  await expect(page.getByText(token)).toHaveCount(0);
+  await expect(row).toBeVisible();
+  page.once('dialog', (d) => d.accept());
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await expect(row).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'API tokens' })).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
+test('connect apps on a phone has no sideways scrolling', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto('/connect');
+  await expect(page.getByRole('heading', { name: 'Connect apps', level: 1 })).toBeVisible();
+  const form = page.getByRole('form', { name: 'New API token' });
+  await form.getByLabel('Name').fill('Phone check');
+  await form.getByRole('button', { name: 'Create token' }).click();
+  await expect(page.locator('code[aria-label="New API token"]')).toHaveText(/^oyn_/);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await shot(page, '16-connect-apps-phone.png');
+  // tidy up so later runs start clean
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('list', { name: 'API tokens' }).getByRole('listitem').filter({ hasText: 'Phone check' }).getByRole('button', { name: 'Revoke' }).click();
+  await expect(page.getByText('No API tokens yet.')).toBeVisible();
+  await ctx.close();
+});
