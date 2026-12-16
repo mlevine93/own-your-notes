@@ -18,6 +18,8 @@ export type PageRow = {
   template: number;
   workspace_id: string;
   created_by: string | null;
+  /** who saved it last (user id), when known */
+  edited_by: string | null;
   restricted: number;
   position: number;
   head_rev: number;
@@ -45,6 +47,10 @@ export type SaveInput = {
   icon?: string | null;
   cover?: string | null;
   clientId?: string;
+  /** who is saving (user id), kept as the row's "Edited by" */
+  userId?: string | null;
+  /** server-internal: may set unique ID values (numbering a new Unique ID column) */
+  setsIds?: boolean;
 };
 
 export type SaveResult =
@@ -125,6 +131,8 @@ export class Store extends EventEmitter {
         props: c.props ? JSON.parse(c.props) : {},
         created_at: c.created_at,
         updated_at: c.updated_at,
+        created_by: c.created_by,
+        edited_by: c.edited_by,
       })),
     };
   }
@@ -156,6 +164,8 @@ export class Store extends EventEmitter {
       position: r.position,
       created_at: r.created_at,
       updated_at: r.updated_at,
+      created_by: r.created_by,
+      edited_by: r.edited_by,
     }));
     return { page, rows, related: dbs.filter((d) => d.id !== id) };
   }
@@ -179,6 +189,10 @@ export class Store extends EventEmitter {
     /** Top-level pages only; pages inside another page always join its workspace. */
     workspaceId?: string;
     createdBy?: string | null;
+    /** Who changed it last, when not the person who made it (import). */
+    editedBy?: string | null;
+    /** Import only: keep the unique ID numbers given in props instead of numbering the row. */
+    keepIds?: boolean;
     /** Keep another app's timestamps (ms) on import, e.g. Notion's created_time / last_edited_time. */
     createdAt?: number;
     updatedAt?: number;
@@ -203,10 +217,17 @@ export class Store extends EventEmitter {
     const title = input.title ?? '';
     const content = input.content ?? [];
     this.db.transaction(() => {
+      // A row of a database with Unique ID columns gets the next number of each.
+      const parentSchema: Column[] = parentId ? JSON.parse(this.row(parentId)?.schema ?? '[]') : [];
+      for (const c of parentSchema) {
+        if (c.type !== 'unique_id') continue;
+        if (input.keepIds && typeof input.props?.[c.id] === 'number') continue;
+        input.props = { ...(input.props ?? {}), [c.id]: this.nextId(parentId!, c.id) };
+      }
       this.db
         .prepare(
-          `INSERT INTO pages (id, parent_id, kind, title, icon, cover, position, head_rev, props, schema, source_ref, created_at, updated_at, template, workspace_id, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO pages (id, parent_id, kind, title, icon, cover, position, head_rev, props, schema, source_ref, created_at, updated_at, template, workspace_id, created_by, edited_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -224,14 +245,27 @@ export class Store extends EventEmitter {
           input.template ? 1 : 0,
           workspaceId,
           input.createdBy ?? null,
+          input.editedBy !== undefined ? input.editedBy : input.createdBy ?? null,
         );
       this.insertRevision(id, 1, title, content, input.props ?? null, input.source ?? 'create', null);
       this.index(id, title, content);
-      if (input.props) this.afterPropsChange(id, parentId, null, input.props);
+      if (input.props) {
+        this.afterPropsChange(id, parentId, null, input.props);
+        // Imports don't notify anyone: nobody just assigned them.
+        if (input.source !== 'import') this.emit('props', { id, parentId, before: null, after: input.props, userId: input.createdBy ?? null });
+      }
     })();
     this.emit('created', id, parentId);
     this.changed();
     return this.get(id);
+  }
+
+  /** The next Unique ID number in a database: one more than any row ever had, trashed rows included. */
+  private nextId(dbId: string, colId: string): number {
+    const m = this.db
+      .prepare(`SELECT MAX(CAST(json_extract(props, ?) AS INTEGER)) m FROM pages WHERE parent_id = ? AND props IS NOT NULL`)
+      .get(`$."${colId.replace(/["\\]/g, '')}"`, dbId) as { m: number | null };
+    return (m.m ?? 0) + 1;
   }
 
   private insertRevision(
@@ -278,7 +312,19 @@ export class Store extends EventEmitter {
         .get(id, r.head_rev) as any;
       const title = input.title ?? r.title;
       const content: Block[] = input.content ?? (head ? JSON.parse(head.content) : []);
-      const props = input.props !== undefined ? input.props : r.props ? JSON.parse(r.props) : null;
+      let props = input.props !== undefined ? input.props : r.props ? JSON.parse(r.props) : null;
+      // Unique IDs are given by the server and never change.
+      if (input.props !== undefined && !input.setsIds && r.parent_id) {
+        const ids = (JSON.parse(this.row(r.parent_id)?.schema ?? '[]') as Column[]).filter((c) => c.type === 'unique_id');
+        if (ids.length) {
+          const old = r.props ? JSON.parse(r.props) : {};
+          props = { ...(props ?? {}) };
+          for (const c of ids) {
+            if (old[c.id] === undefined) delete props[c.id];
+            else props[c.id] = old[c.id];
+          }
+        }
+      }
       const t = this.now();
 
       if (input.baseRev !== r.head_rev) {
@@ -312,10 +358,15 @@ export class Store extends EventEmitter {
         this.insertRevision(id, rev, title, content, props, 'edit', input.clientId ?? null);
       }
       this.db
-        .prepare('UPDATE pages SET title = ?, props = ?, icon = ?, cover = ?, head_rev = ?, updated_at = ? WHERE id = ?')
-        .run(title, props ? JSON.stringify(props) : null, input.icon !== undefined ? input.icon : r.icon, input.cover !== undefined ? input.cover : r.cover, rev, t, id);
+        .prepare('UPDATE pages SET title = ?, props = ?, icon = ?, cover = ?, head_rev = ?, updated_at = ?, edited_by = COALESCE(?, edited_by) WHERE id = ?')
+        .run(title, props ? JSON.stringify(props) : null, input.icon !== undefined ? input.icon : r.icon, input.cover !== undefined ? input.cover : r.cover, rev, t, input.userId ?? null, id);
       this.index(id, title, content);
-      if (sync && input.props !== undefined) this.afterPropsChange(id, r.parent_id, r.props ? JSON.parse(r.props) : null, props);
+      if (sync && input.props !== undefined) {
+        const before = r.props ? JSON.parse(r.props) : null;
+        this.afterPropsChange(id, r.parent_id, before, props);
+        // Listeners (e.g. the inbox) see who changed which values.
+        this.emit('props', { id, parentId: r.parent_id, before, after: props, userId: input.userId ?? null });
+      }
       return { ok: true, rev };
     })();
   }
@@ -411,6 +462,16 @@ export class Store extends EventEmitter {
         };
         for (const v of views) if (v.where) fix(v.where);
         if (touched) this.db.prepare('UPDATE pages SET views = ? WHERE id = ?').run(JSON.stringify(views), id);
+      }
+      // A new Unique ID column numbers the rows that are already there, oldest first (trashed rows too, so restoring never repeats a number).
+      for (const c of schema) {
+        if (c.type !== 'unique_id' || old.some((o) => o.id === c.id && o.type === 'unique_id')) continue;
+        const all = this.db.prepare('SELECT * FROM pages WHERE parent_id = ? ORDER BY created_at, position').all(id) as PageRow[];
+        for (const row of all) {
+          const props = row.props ? JSON.parse(row.props) : {};
+          if (typeof props[c.id] === 'number') continue;
+          this.saveInner(row.id, { baseRev: row.head_rev, props: { ...props, [c.id]: this.nextId(id, c.id) }, clientId: 'unique-id', setsIds: true }, false);
+        }
       }
       // A new two-way relation shows the links that already exist on the other side.
       for (const c of backfill) for (const row of this.children(id)) {

@@ -5,6 +5,7 @@
 import {
   OPS, STATUS_OPS, RELATIVE_DAYS, ME, WITHIN, STATUS_GROUP_LABEL, ROLLUP_FNS, isPercentFn, cellText,
   type Column, type FilterGroup, type FilterRule, type FilterOp, type Kind, type RollupFn, type StatusGroup,
+  isPersonCol,
 } from '../../shared/dbcore';
 import './toolbar.css';
 
@@ -40,7 +41,7 @@ function valueLabel(col: Column, rule: FilterRule, kind: Kind): string {
   const v = rule.value;
   if (v === null || v === undefined || v === '') return '…';
   if (rule.op === 'group_is') return STATUS_GROUP_LABEL[v as StatusGroup] ?? String(v);
-  if (col.type === 'person' && v === ME) return 'Me';
+  if (isPersonCol(col) && v === ME) return 'Me';
   if (kind === 'date') {
     if (rule.op === 'within' || RELATIVE_DAYS[String(v)]) return keyLabel(String(v));
     return cellText({ ...col, type: 'date' }, String(v));
@@ -222,7 +223,7 @@ function ValueInput({ col, kind, rule, onChange }: { col: Column; kind: Kind; ru
       </>
     );
   }
-  if (col.type === 'person') {
+  if (isPersonCol(col)) {
     // "Me" (whoever is looking) or a name.
     const isMe = v === ME;
     return (

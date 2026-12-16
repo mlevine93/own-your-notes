@@ -62,6 +62,12 @@ Not done / gaps:
 - Fixed: History crashed the whole app when a version held our own blocks (mentions, databases, columns); the preview now uses the editor's schema and a bad version shows a note instead.
 - Gaps: no SAML/SCIM; teamspace icons are settable through the API only; access requests aren't emailed (no email anywhere unless SMTP is set, and these don't use it yet).
 
+## Database features thread, part 5 — 2026-12-16
+- New property types: `unique_id` (server numbers rows in store.create via nextId = max ever + 1, trashed rows included; a new ID column numbers existing rows oldest first through saveInner with `setsIds`; saves never change a number; optional `prefix`), `created_by` / `edited_by` (computed from pages.created_by and the new pages.edited_by column, migration after ai_usage; every save path passes `userId`), and `button` (Column.button = label + actions; dbcore `buttonPatch` turns "@me"/"@now" into the clicker and the click time; only text, number, checkbox, date, select, multi-select, status, person, URL, email and phone can be set).
+- Assignment notifications: Store emits `props` (before/after/userId) on every synced props save and on create (not on import); comment-routes listens and Comments.propsSaved adds an inbox item of kind `assigned` for each newly added account, never the person who made the change, once while unread.
+- Notion API import: unique_id keeps Notion's numbers and prefix (prefixes with other characters stay text); created_by / last_edited_by become those column types, linked to an account by email, else Notion's name is kept in the row's props. Buttons are still skipped and reported (the API doesn't say what they do).
+- Left: Notion button actions beyond setting values; verification and place properties.
+
 ## Database features thread, part 4 — 2026-12-16
 - "Me" filter on Person properties: the filter value `@me` (dbcore ME) matches the viewer's own account (Computer.me, set from /api/session; before accounts are on everyone is the 'owner' account).
 - Calendar on phones: tapping an entry on a touch screen opens a dialog to move it to another day (time kept) or open the page. The click must stop propagating, because the page's own link handler (PageView .doc onClick) opens any /p/ link.

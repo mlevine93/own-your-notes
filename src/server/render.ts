@@ -2,7 +2,7 @@
 // Used by the live Markdown mirror and by "Export everything".
 import path from 'node:path';
 import type { Store, PageRow, Column, PropValue } from './store.js';
-import { Computer, cellText, asList, isUserRef, USER_PREFIX } from '../shared/dbcore.js';
+import { Computer, cellText, asList, isUserRef, isPersonCol, USER_PREFIX } from '../shared/dbcore.js';
 import { blocksToMarkdown, rewriteUrls, mentionsToLinks, currentPersonNames, type Block } from './convert.js';
 import { MD_COLUMNS, MD_ROWS } from '../shared/dbblock.js';
 
@@ -83,7 +83,7 @@ export function propToText(v: PropValue | undefined): string {
 export function colText(store: Store, col: Column, v: unknown, comp?: Computer): string {
   if (col.type === 'relation' && Array.isArray(v)) return v.map((id) => store.row(id as string)?.title ?? '').filter(Boolean).join(', ');
   if (col.type === 'files' && Array.isArray(v)) return v.map((f: any) => (typeof f === 'string' ? f : f.url?.startsWith('/files/') ? f.name : `${f.name} (${f.url})`)).join(', ');
-  if (col.type === 'person') return cellText(col, comp ? comp.display(col, v) : personNames(store, v));
+  if (isPersonCol(col)) return cellText(col, comp ? comp.display(col, v) : personNames(store, v));
   return cellText(col, v);
 }
 

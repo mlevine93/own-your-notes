@@ -13,6 +13,7 @@ import type { Store } from './store.js';
 import { BadRequest, NotFound } from './store.js';
 import { Access, Forbidden, atLeast, type Role } from './access.js';
 import { eachInline, mentionedPeople } from '../shared/mention.js';
+import { USER_PREFIX, type Column } from '../shared/dbcore.js';
 
 export type CommentRow = { id: string; thread_id: string; author_id: string; body: string; created_at: number; edited_at: number | null; deleted_at: number | null };
 export type ThreadRow = {
@@ -252,6 +253,30 @@ export class Comments {
       told.add(id);
       this.add(id, { kind: 'reply', pageId, threadId, commentId, actorId, snippet });
     }
+  }
+
+  /**
+   * After a database row's values changed: tell people newly put in one of its Person properties
+   * ("assigned you to"). Never the person who made the change, never someone who can't open the row.
+   */
+  propsSaved(e: { id: string; parentId: string | null; before: Record<string, unknown> | null; after: Record<string, unknown> | null; userId: string | null }) {
+    if (!e.parentId) return [];
+    const parent = this.store.row(e.parentId);
+    if (parent?.kind !== 'database') return [];
+    const people = (JSON.parse(parent.schema ?? '[]') as Column[]).filter((c) => c.type === 'person');
+    const told: string[] = [];
+    const refs = (v: unknown) => new Set((Array.isArray(v) ? v : typeof v === 'string' ? [v] : []).filter((x): x is string => typeof x === 'string' && x.startsWith(USER_PREFIX)).map((x) => x.slice(USER_PREFIX.length)));
+    for (const col of people) {
+      const had = refs(e.before?.[col.id]);
+      for (const uid of refs(e.after?.[col.id])) {
+        if (had.has(uid) || uid === e.userId || told.includes(uid) || !this.canSee(uid, e.id)) continue;
+        // Still unread from last time: don't pile up a second one.
+        if (this.db.prepare("SELECT 1 FROM inbox WHERE user_id = ? AND page_id = ? AND kind = 'assigned' AND read_at IS NULL").get(uid, e.id)) continue;
+        this.add(uid, { kind: 'assigned', pageId: e.id, actorId: e.userId, snippet: `In “${col.name}”` });
+        told.push(uid);
+      }
+    }
+    return told;
   }
 
   /**

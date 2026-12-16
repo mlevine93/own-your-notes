@@ -115,6 +115,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
       ...(b.cover !== undefined ? { cover: checkCover(b.cover) } : {}),
       ...(b.props && typeof b.props === 'object' ? { props: { ...(row.props ? JSON.parse(row.props) : {}), ...b.props } } : {}),
       clientId: typeof b.clientId === 'string' ? `meta:${b.clientId}` : undefined,
+      userId: me(c),
     });
     return c.json(r);
   });
@@ -126,7 +127,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     if (b.cover !== undefined) b.cover = checkCover(b.cover);
     const id = c.req.param('id');
     const before = Array.isArray(b.content) ? store.get(id).content : null;
-    const r = store.save(id, b);
+    const r = store.save(id, { ...b, userId: me(c), setsIds: false });
     if (r.ok) {
       // People newly @-mentioned get an inbox item (compared with the content before this save).
       if (before) comments.pageSaved(id, me(c), before, b.content);
@@ -204,6 +205,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
       icon: page.icon ?? tpl.icon,
       cover: page.cover ?? tpl.cover,
       clientId: 'template',
+      userId: me(c),
     });
     await hooks.refresh(id);
     return c.json(r);
