@@ -1,0 +1,19 @@
+name: Feature request
+description: Something you'd like Own Your Notes to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you're trying to do
+      description: The job, not the solution. For example "I keep meeting notes in a database and want to see this week's at a glance".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How you'd like it to work
+  - type: textarea
+    id: notion
+    attributes:
+      label: How Notion does it, if it does
