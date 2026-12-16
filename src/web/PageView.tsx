@@ -495,7 +495,7 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
         <div className="head-actions">
           {!icon && <button type="button" className="btn-quiet" onClick={() => setPicker('icon')}>Add icon</button>}
           {!cover && <button type="button" className="btn-quiet" onClick={() => setPicker('cover')}>Add cover</button>}
-          {!DEMO && <button type="button" className="btn-quiet" onClick={() => navigate(`/ask/${page.id}`)}>Ask AI about this page</button>}
+          <button type="button" className="btn-quiet" onClick={() => navigate(`/ask/${page.id}`)}>Ask AI about this page</button>
         </div>
         {picker === 'icon' && (
           <EmojiGrid

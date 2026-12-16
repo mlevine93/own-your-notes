@@ -146,9 +146,9 @@ function Shell() {
   else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
   else if (path === '/safety' && !DEMO) main = <Safety />;
   else if (path === '/connect' && !DEMO) main = <ConnectApps />;
-  else if (path === '/ai' && !DEMO) main = <AiSettingsPage />;
-  else if (path === '/ask' && !DEMO) main = <AskPage />;
-  else if (path.startsWith('/ask/') && !DEMO) {
+  else if (path === '/ai') main = <AiSettingsPage />;
+  else if (path === '/ask') main = <AskPage />;
+  else if (path.startsWith('/ask/')) {
     const pid = path.slice(5);
     main = <AskPage key={pid} pageId={pid} pageTitle={tree.find((t) => t.id === pid)?.title} />;
   } else main = <Home tree={tree} onNew={() => newPage()} />;
@@ -162,7 +162,7 @@ function Shell() {
         <button className="search-btn" onClick={() => setSearchOpen(true)}>
           Search <kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
-        {!DEMO && <button className="search-btn ask-btn" onClick={() => navigate('/ask')}>✦ Ask your notes</button>}
+        <button className="search-btn ask-btn" onClick={() => navigate('/ask')}>✦ Ask your notes</button>
         <div className="side-new">
           <button className="btn-primary" onClick={() => newPage()}>New page</button>
           <button className="btn-secondary" onClick={() => newPage(null, 'database')} title="New database">New database</button>
@@ -174,7 +174,7 @@ function Shell() {
           <SideLink to="/trash">Trash</SideLink>
           {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
           {!DEMO && <SideLink to="/connect">Connect apps</SideLink>}
-          {!DEMO && <SideLink to="/ai">AI settings</SideLink>}
+          <SideLink to="/ai">AI settings</SideLink>
           <ThemePick />
           {!DEMO && <InstallApp />}
           {DEMO && <DemoNote />}

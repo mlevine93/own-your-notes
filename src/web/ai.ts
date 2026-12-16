@@ -2,9 +2,10 @@
 import { ApiError } from './api';
 
 export type AiModel = { id: string; name: string; note: string };
-export type AiSettings = { configured: boolean; fromEnv: boolean; keyHint: string | null; model: string; models: AiModel[] };
+/** `preview`: the in-browser preview, where AI runs on the viewer's claude.ai account instead of a key. */
+export type AiSettings = { configured: boolean; fromEnv: boolean; keyHint: string | null; model: string; models: AiModel[]; preview?: boolean };
 export type AiLine =
-  | { type: 'text'; text: string }
+  | { type: 'text'; text: string; replace?: boolean }
   | { type: 'status'; text: string }
   | { type: 'sources'; sources: { n: number; id: string; title: string }[] }
   | { type: 'start'; total: number }

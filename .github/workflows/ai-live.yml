@@ -1,0 +1,37 @@
+# Checks AI against the real Claude API with your own key. Manual only, and it spends a few cents of
+# that key's credit (about ten small requests). Set it up once:
+#   repo Settings -> Secrets and variables -> Actions -> New repository secret
+#   name: ANTHROPIC_API_KEY, value: your Claude API key (sk-ant-...)
+# Then: Actions tab -> "AI live check" -> Run workflow. The key never appears in the log.
+name: AI live check
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: 'Model (leave empty for the default, Claude Opus 5.5)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Run the checks against api.anthropic.com
+        env:
+          OYN_ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_MODEL: ${{ inputs.model }}
+        run: |
+          if [ -z "$OYN_ANTHROPIC_API_KEY" ]; then echo "Add the ANTHROPIC_API_KEY repository secret first."; exit 1; fi
+          node scripts/ai-live.mjs

@@ -26,6 +26,8 @@ export function AiSettingsPage() {
     setBusy(false);
   };
 
+  if (s.preview) return <PreviewAi s={s} run={run} busy={busy} msg={msg} setMsg={setMsg} />;
+
   return (
     <div className="screen ai-settings">
       <h1>AI</h1>
@@ -109,6 +111,42 @@ export function AiSettingsPage() {
   );
 }
 
+/** AI settings in the in-browser preview: no key, Claude runs on the viewer's own claude.ai account. */
+function PreviewAi({ s, run, busy, msg, setMsg }: { s: AiSettings; run: (f: () => Promise<void>) => Promise<void>; busy: boolean; msg: { ok: boolean; text: string } | null; setMsg: (m: { ok: boolean; text: string }) => void }) {
+  return (
+    <div className="screen ai-settings">
+      <h1>AI</h1>
+      <section className="card">
+        <h2>AI in this preview</h2>
+        <p>
+          This preview can’t connect to Claude with an API key, so here AI uses your own Claude account instead. claude.ai asks you once before the first request. The real app uses your Claude API key, kept on your server.
+        </p>
+        {s.configured ? (
+          <div className="row-btns">
+            <button
+              type="button"
+              className="btn-secondary"
+              disabled={busy}
+              onClick={() =>
+                void run(async () => {
+                  const r = await aiApi.test();
+                  setMsg(r.ok ? { ok: true, text: 'It works. Claude answered.' } : { ok: false, text: r.error ?? 'That didn’t work.' });
+                })
+              }
+            >
+              Test Claude
+            </button>
+          </div>
+        ) : (
+          <p className="bad">Claude isn’t available here. Open this preview on claude.ai to use AI.</p>
+        )}
+      </section>
+      <p className="small muted">Nothing is sent until you ask. Changes AI makes to your pages are saved as versions you can undo in History.</p>
+      {msg && <p className={msg.ok ? 'good' : 'bad'} role="status">{msg.text}</p>}
+    </div>
+  );
+}
+
 function NeedsKey() {
   return (
     <p className="muted">
@@ -144,7 +182,7 @@ export function AskPage({ pageId, pageTitle }: { pageId?: string; pageTitle?: st
     abort.current = new AbortController();
     try {
       await aiStream('/api/ai/ask', { question, pageId, history }, (l) => {
-        if (l.type === 'text') upd((t) => ({ ...t, a: t.a + l.text, status: undefined }));
+        if (l.type === 'text') upd((t) => ({ ...t, a: l.replace ? l.text : t.a + l.text, status: undefined }));
         else if (l.type === 'status') upd((t) => ({ ...t, status: l.text }));
         else if (l.type === 'sources') upd((t) => ({ ...t, sources: l.sources }));
       }, abort.current.signal);
@@ -269,7 +307,7 @@ export function AiWriteDialog({ target, onReplace, onInsert, onClose }: { target
     setBusy(true);
     abort.current = new AbortController();
     try {
-      await aiStream('/api/ai/write', { action, text: target.text, pageId: target.pageId, ...extra }, (l) => l.type === 'text' && setOut((o) => o + l.text), abort.current.signal);
+      await aiStream('/api/ai/write', { action, text: target.text, pageId: target.pageId, ...extra }, (l) => l.type === 'text' && setOut((o) => (l.replace ? l.text : o + l.text)), abort.current.signal);
     } catch (e) {
       setErr((e as Error).name === 'AbortError' ? 'Stopped.' : (e as Error).message);
     }

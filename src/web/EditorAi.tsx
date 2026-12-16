@@ -2,7 +2,6 @@
 import { useState } from 'react';
 import { FormattingToolbar, FormattingToolbarController, getFormattingToolbarItems, useComponentsContext } from '@blocknote/react';
 import { AiWriteDialog, type WriteTarget } from './Ai';
-import { DEMO } from './demo';
 import { aiApi } from './ai';
 
 type Held = WriteTarget & { blockIds: string[] };
@@ -65,7 +64,7 @@ export function useEditorAi(editor: any, pageId: string) {
     onItemClick: () => open(false),
   };
 
-  const toolbar = DEMO ? null : (
+  const toolbar = (
     <FormattingToolbarController
       formattingToolbar={() => (
         <FormattingToolbar>
@@ -76,7 +75,7 @@ export function useEditorAi(editor: any, pageId: string) {
     />
   );
 
-  return { dialog, slashItem: DEMO ? null : slashItem, toolbar };
+  return { dialog, slashItem, toolbar };
 }
 
 function AiButton({ onClick }: { onClick: () => void }) {
