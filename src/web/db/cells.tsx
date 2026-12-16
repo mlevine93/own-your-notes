@@ -1,8 +1,9 @@
 import { flushSync } from 'react-dom';
+import { usePeople } from './people';
 // Database cells (one editor per property type) and the column editor.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Computer, cellText, kindOf, ROLLUP_FNS, STATUS_DEFAULT, STATUS_GROUP_LABEL, splitRange, dateText, optionRenames,
+  Computer, cellText, kindOf, ROLLUP_FNS, STATUS_DEFAULT, STATUS_GROUP_LABEL, splitRange, dateText, optionRenames, isUserRef, USER_PREFIX,
   type Column, type DbInfo, type FileRef, type NumberFormat, type RollupFn, type StatusGroup,
 } from '../../shared/dbcore';
 import { parseFormula, FUNCTION_NAMES } from '../../shared/formula';
@@ -333,17 +334,34 @@ function StatusCell({ col, value, onCommit }: { col: Column; value: any; onCommi
 function PersonCell({ col, value, onCommit, allValues = [] }: { col: Column; value: any; onCommit: (v: any) => void; allValues?: unknown[] }) {
   const [openPick, setOpenPick] = useState(false);
   const [q, setQ] = useState('');
+  const people = usePeople();
   const cur = asList(value);
+  const nameOf = (x: string) => (isUserRef(x) ? people.find((p) => USER_PREFIX + p.id === x)?.name ?? (people.length ? 'Removed person' : '…') : x);
   // Only needed while the picker is open; a big table has thousands of these cells.
-  const known = openPick ? [...new Set([...allValues.flatMap((v) => asList(v)), ...cur])].sort((a, b) => a.localeCompare(b)) : [];
+  // The workspace's people first, then names typed in before (not accounts).
+  const choices: { v: string; label: string; color?: string }[] = openPick
+    ? [
+        ...people.map((p) => ({ v: USER_PREFIX + p.id, label: p.name, color: p.color })),
+        ...[...new Set([...allValues.flatMap((v) => asList(v)), ...cur])].filter((x) => !isUserRef(x)).sort((a, b) => a.localeCompare(b)).map((x) => ({ v: x, label: x })),
+      ]
+    : [];
   const toggle = (o: string) => {
     const next = cur.includes(o) ? cur.filter((x) => x !== o) : [...cur, o];
     onCommit(next.length ? next : null);
   };
+  const names = cur.map(nameOf);
   return (
     <>
-      <button type="button" className="rel-cell" onClick={() => setOpenPick(true)} aria-label={`${col.name}: ${cur.join(', ') || 'empty'}`}>
-        {cur.length ? cur.map((o) => <span key={o} className="person-pill"><span className="avatar" aria-hidden="true">{o.trim().charAt(0).toUpperCase()}</span>{o}</span>) : <span className="muted">Empty</span>}
+      <button type="button" className="rel-cell" onClick={() => setOpenPick(true)} aria-label={`${col.name}: ${names.join(', ') || 'empty'}`}>
+        {cur.length ? cur.map((o, i) => {
+          const p = isUserRef(o) ? people.find((x) => USER_PREFIX + x.id === o) : undefined;
+          return (
+            <span key={o} className="person-pill">
+              <span className="avatar" aria-hidden="true" style={p?.color ? { background: p.color } : undefined}>{names[i].trim().charAt(0).toUpperCase()}</span>
+              {names[i]}
+            </span>
+          );
+        }) : <span className="muted">Empty</span>}
       </button>
       {openPick && (
         <div className="modal-back" onClick={() => setOpenPick(false)}>
@@ -352,8 +370,11 @@ function PersonCell({ col, value, onCommit, allValues = [] }: { col: Column; val
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                const o = q.trim();
-                if (!o) return;
+                const typed = q.trim();
+                if (!typed) return;
+                // A name that matches someone in the workspace links to their account.
+                const match = people.filter((p) => p.name.toLowerCase() === typed.toLowerCase());
+                const o = match.length === 1 ? USER_PREFIX + match[0].id : typed;
                 if (!cur.includes(o)) onCommit([...cur, o]);
                 setQ('');
               }}
@@ -361,10 +382,15 @@ function PersonCell({ col, value, onCommit, allValues = [] }: { col: Column; val
               <input className="field slim" autoFocus placeholder="Find or add a person" aria-label="Find or add a person" value={q} onChange={(e) => setQ(e.target.value)} />
             </form>
             <div className="pick-list">
-              {known.filter((o) => o.toLowerCase().includes(q.toLowerCase())).map((o) => (
-                <label key={o} className="inline-lbl"><input type="checkbox" checked={cur.includes(o)} onChange={() => toggle(o)} /> {o}</label>
+              {choices.filter((o) => o.label.toLowerCase().includes(q.toLowerCase())).map((o) => (
+                <label key={o.v} className="inline-lbl">
+                  <input type="checkbox" checked={cur.includes(o.v)} onChange={() => toggle(o.v)} />{' '}
+                  {isUserRef(o.v) && <span className="avatar small" aria-hidden="true" style={o.color ? { background: o.color } : undefined}>{o.label.charAt(0).toUpperCase()}</span>}
+                  {o.label}
+                  {!isUserRef(o.v) && <span className="muted small"> (name only)</span>}
+                </label>
               ))}
-              {!known.length && <p className="muted small">Type a name and press Enter.</p>}
+              {!choices.length && <p className="muted small">Type a name and press Enter.</p>}
             </div>
             <div className="row-btns"><button type="button" className="btn-primary" onClick={() => setOpenPick(false)}>Done</button></div>
           </div>

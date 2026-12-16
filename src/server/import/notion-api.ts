@@ -10,7 +10,7 @@ import { Client, isFullBlock, isFullPage, isFullDataSource, APIResponseError } f
 import type { Store, Column, PropValue, View } from '../store.js';
 import { Files } from '../files.js';
 import type { Block } from '../convert.js';
-import { Computer, type FileRef, type RollupFn, type DbInfo, type ColumnType, type StatusGroup, type NumberFormat } from '../../shared/dbcore.js';
+import { Computer, isUserRef, type FileRef, type RollupFn, type DbInfo, type ColumnType, type StatusGroup, type NumberFormat } from '../../shared/dbcore.js';
 import { parseFormula, type FNode } from '../../shared/formula.js';
 
 export const NOTION_VERSION = '2025-09-03';
@@ -436,7 +436,11 @@ export class NotionApiImporter {
         return v.phone_number ?? null;
       case 'people': {
         const names: string[] = [];
-        for (const p of v.people ?? []) names.push(await this.personName(p));
+        for (const p of v.people ?? []) {
+          // Someone who already has an account here (same email) is linked to it.
+          const ref = typeof p?.person?.email === 'string' ? this.store.personRef(p.person.email) : null;
+          names.push(ref && isUserRef(ref) ? ref : await this.personName(p));
+        }
         return names.length ? names : null;
       }
       case 'created_by':
@@ -805,7 +809,7 @@ export class NotionApiImporter {
         schema: d.schema!,
         rows: this.rowsOf(d).map((r) => ({ id: r.id, title: r.title, props: r.props ?? {}, created_at: r.createdAt ?? Date.now(), updated_at: r.updatedAt ?? r.createdAt ?? Date.now() })),
       }));
-      const comp = new Computer(infos);
+      const comp = new Computer(infos, undefined, this.store.peopleNames());
       let changed = false;
       check: for (const db of dbs) {
         for (const col of db.schema!) {

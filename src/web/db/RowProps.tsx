@@ -1,4 +1,5 @@
 // A database row's properties, shown and edited on the row's own page (under its title).
+import { usePeople, peopleMap } from './people';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type TreeItem } from '../api';
 import { Computer, type Column, type DbInfo } from '../../shared/dbcore';
@@ -42,7 +43,8 @@ export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange }: {
   }, [rowId, dbId]);
 
   const db: DbInfo = useMemo(() => ({ id: dbId, title, schema: schema ?? [], rows }), [dbId, title, schema, rows]);
-  const comp = useMemo(() => new Computer([db, ...related.filter((r) => r.id !== dbId)]), [db, related, dbId]);
+  const people = usePeople();
+  const comp = useMemo(() => new Computer([db, ...related.filter((r) => r.id !== dbId)], undefined, peopleMap(people)), [db, related, dbId, people]);
 
   // One save at a time, in order, so quick edits never race each other.
   const queue = useRef<Promise<void>>(Promise.resolve());

@@ -56,6 +56,10 @@ Not done / gaps:
 - The Markdown mirror and backups hold every workspace in one folder (server admin only).
 - No access requests, link-sharing to the whole workspace, or teamspaces inside a workspace.
 
+## Database features thread, part 3 — 2026-12-16
+- Person properties link to accounts: a value is "user:<id>" (an account) or a plain typed name. The engine (Computer, 3rd arg = names by user id) shows current names in filters, sorting, grouping, search, formulas and rollups. The picker lists the workspace's people (src/web/db/people.ts) then typed names. Typing a name or email that matches exactly one account links it (Store.personRef), in the app, the REST API and the Notion API import (by email). Renaming a person rewrites the Markdown copies of databases with person columns.
+- Left: "Me" filter, assignment notifications, calendar drag on phones, offline databases.
+
 ## Database features thread, part 2 — 2026-12-16
 - PR #6 (merged): Notion import puts inline databases inside their page (zip: a line with only a link to the page's own database; API: `is_inline`). Renaming a select/multi/status option updates rows (each a version) and saved filters.
 - Big databases: measured 10,000 rows. The table took 35 s to show and could crash the tab; now views draw 100 rows at a time with "Load more" (src/web/db/MoreRows.tsx) and it opens in 0.3 s. Two O(n²) spots fixed: person suggestions per cell, and the Markdown mirror building computed values once per row page (now cached per mirror run, cleared on any change: render.ts withComputerCache). A row page is only rewritten on sibling changes if its database has relations/rollups. First full mirror of 10,000 rows: minutes before, 7 s now.
