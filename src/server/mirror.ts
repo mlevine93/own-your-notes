@@ -110,6 +110,13 @@ export class Mirror {
       }
       return dataSig.get(dbId)!;
     };
+    // Person properties show people's current names, so a renamed account rewrites those files.
+    const peopleSig = createHash('sha1').update(JSON.stringify([...this.store.peopleNames()].sort())).digest('hex').slice(0, 8);
+    const hasPeople = new Map<string, boolean>();
+    const usesPeople = (dbId: string) => {
+      if (!hasPeople.has(dbId)) hasPeople.set(dbId, this.store.dbBundle(dbId).some((d) => d.schema.some((c) => c.type === 'person')));
+      return hasPeople.get(dbId)!;
+    };
     for (const [id, rel] of paths) {
       const row = this.store.row(id)!;
       const parent = row.parent_id ? this.store.row(row.parent_id) : undefined;
@@ -124,6 +131,8 @@ export class Mirror {
           for (const e of embeddedDatabases(JSON.parse(head.content))) if (this.store.row(e)?.kind === 'database') dbSig += ':' + sigOf(e);
         }
       }
+      const ownDb = row.kind === 'database' ? id : parent?.kind === 'database' ? parent.id : null;
+      if (ownDb && usesPeople(ownDb)) dbSig += ':p' + peopleSig;
       if (syncedSig.has(id)) dbSig += ':' + createHash('sha1').update(syncedSig.get(id)!).digest('hex').slice(0, 8);
       const sig = `${row.updated_at}:${layoutSig}${dbSig ? ':' + dbSig : ''}`;
       const prev = known.get(id);

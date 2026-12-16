@@ -1,4 +1,5 @@
 // A database: its views as tabs, the toolbar (search, filters, sorts, columns) and the chosen view.
+import { usePeople, peopleMap } from './people';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, type TreeItem } from '../api';
 import { Computer, applyView, type Column, type View, type DbInfo, type ViewType } from '../../shared/dbcore';
@@ -91,7 +92,8 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
 
   // Rows of linked databases that point back at this one see this database's live edits too.
   const db: DbInfo = useMemo(() => ({ id, title, schema, rows }), [id, title, schema, rows]);
-  const comp = useMemo(() => new Computer([db, ...related.filter((r) => r.id !== id)]), [db, related, id]);
+  const people = usePeople();
+  const comp = useMemo(() => new Computer([db, ...related.filter((r) => r.id !== id)], undefined, peopleMap(people)), [db, related, id, people]);
   const shown = useMemo(() => (view ? (applyView(db, comp, view) as Row[]) : rows), [db, comp, view, rows]);
 
   // Latest row values, and one save at a time per row, so quick edits never race each other.

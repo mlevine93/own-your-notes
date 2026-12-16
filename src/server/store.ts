@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import type { DB } from './db.js';
 import { blocksToText, type Block } from './text.js';
 
-import { validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
+import { isUserRef, USER_PREFIX, validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
 export type { Column, ColumnType, PropValue, View, DbInfo, DbRow };
 const DEFAULT_VIEWS: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
 
@@ -773,6 +773,21 @@ export class Store extends EventEmitter {
          ORDER BY p.updated_at DESC LIMIT 200`,
       )
       .all(id, `"pageId":"${id}"`, `/p/${id}`) as { id: string; title: string; kind: string }[];
+  }
+
+  /** Every account's current name by user id (person properties show these). */
+  peopleNames(): Map<string, string> {
+    return new Map((this.db.prepare('SELECT id, name FROM users').all() as { id: string; name: string }[]).map((u) => [u.id, u.name]));
+  }
+
+  /**
+   * A typed person: the account it names ("user:<id>") when exactly one account has that email
+   * or that name, otherwise the name as typed.
+   */
+  personRef(text: string): string {
+    if (!text || isUserRef(text)) return text;
+    const users = this.db.prepare('SELECT id FROM users WHERE disabled_at IS NULL AND (email = ? COLLATE NOCASE OR name = ? COLLATE NOCASE)').all(text, text) as { id: string }[];
+    return users.length === 1 ? USER_PREFIX + users[0].id : text;
   }
 
   stats() {

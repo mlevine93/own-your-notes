@@ -293,3 +293,41 @@ test('renaming a select option renames it in the rows that use it', async ({ pag
   await expect(shown).toHaveCount(2);
   expect((await shown.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).sort()).toEqual(['Low', 'Urgent']);
 });
+
+test('a Person property offers the workspace’s people and links their account', async ({ page }) => {
+  const id = await newDatabase(page, 'Crew');
+  await addColumn(page, 'Lead', 'person');
+  const people = await (await page.request.get('/api/people')).json();
+  expect(people.length).toBeGreaterThan(0);
+  const me = people[0];
+  const r = await newRow(page, 'Fence');
+  await r.getByRole('button', { name: /^Lead:/ }).click();
+  const dlg = page.getByRole('dialog', { name: 'Lead' });
+  // An account is listed without "(name only)"; tick it.
+  const acct = dlg.locator('label', { hasText: me.name }).filter({ hasNotText: 'name only' });
+  await expect(acct).toHaveCount(1);
+  await acct.locator('input').check();
+  // A typed name with no account stays a plain name.
+  await dlg.getByLabel('Find or add a person').fill('Pat Kim');
+  await dlg.getByLabel('Find or add a person').press('Enter');
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  // Each pill is the person's initial, then their name.
+  await expect(r.locator('.person-pill')).toHaveText([new RegExp(`${me.name}$`), /Pat Kim$/]);
+  await expect.poll(async () => {
+    const d = await getDb(page, id);
+    return rowOf(d, 'Fence')?.props[colId(d, 'Lead')];
+  }).toEqual([`user:${me.id}`, 'Pat Kim']);
+  // Typing an account's exact name links the account too.
+  const r2 = await newRow(page, 'Gate');
+  await r2.getByRole('button', { name: /^Lead:/ }).click();
+  const dlg2 = page.getByRole('dialog', { name: 'Lead' });
+  await dlg2.getByLabel('Find or add a person').fill(me.name);
+  await dlg2.getByLabel('Find or add a person').press('Enter');
+  await dlg2.getByRole('button', { name: 'Done' }).click();
+  await expect.poll(async () => {
+    const d = await getDb(page, id);
+    return rowOf(d, 'Gate')?.props[colId(d, 'Lead')];
+  }).toEqual([`user:${me.id}`]);
+  await page.reload();
+  await expect(rows(page).first().locator('.person-pill').first()).toHaveText(new RegExp(`${me.name}$`));
+});

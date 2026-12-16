@@ -102,7 +102,10 @@ export class Access {
     return (this.db.prepare('SELECT id FROM workspaces ORDER BY created_at, id LIMIT 1').get() as { id: string } | undefined)?.id ?? null;
   }
   updateUser(id: string, p: { name?: string; email?: string; passwordHash?: string }) {
-    if (p.name !== undefined) this.db.prepare('UPDATE users SET name = ? WHERE id = ?').run(checkName(p.name), id);
+    if (p.name !== undefined) {
+      this.db.prepare('UPDATE users SET name = ? WHERE id = ?').run(checkName(p.name), id);
+      this.store.emit('changed'); // Person properties show this name in the Markdown copy too
+    }
     if (p.email !== undefined) {
       const email = checkEmail(p.email);
       const other = this.userByEmail(email);
