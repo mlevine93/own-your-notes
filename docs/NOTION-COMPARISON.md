@@ -72,6 +72,7 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 |---|---|---|---|
 | Multiple users, workspaces | Yes | One password, one user | Missing |
 | Real-time co-editing | Yes | Page bodies merge live between devices and after offline edits (Yjs) | Have (browser tests: two devices, offline then reconnect) |
+| Who's here, live cursors | Avatars of people on the page; colored cursors with names | Round initials avatars in the page bar for everyone else on the page ("+N" past 4, past 3 on narrow phones), same person in two tabs shown once; remote cursors and selections with a name label in that person's color. Until accounts exist, each device is named after its browser ("Chrome on Mac"). Page bodies only: titles and database cells show no cursors; no "follow" or click-to-jump | Partial (browser test: two devices see each other, cursor label, second tab, phone in dark mode, leave; unit tests: colors, names, dedupe, presence through the server) |
 | Comments, mentions | Yes | No | Missing |
 | Permissions, guests | Yes | No | Missing |
 | Publish page to web | Notion Sites | No | Missing |

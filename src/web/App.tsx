@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, pending, type SaveState, type TreeItem } from './api';
+import { api, pending, type SaveState, type Session, type TreeItem } from './api';
+import { setSessionMe } from './presence';
 import { navigate, usePath } from './router';
 import { DEMO } from './demo';
 import { setTheme, useThemeChoice } from './theme';
@@ -7,12 +8,22 @@ import { PageView } from './PageView';
 import { when } from './HistoryPanel';
 
 export function App() {
-  const [session, setSession] = useState<{ needsPassword: boolean; signedIn: boolean } | null>(null);
-  useEffect(() => {
-    api.session().then(setSession).catch(() => setSession({ needsPassword: false, signedIn: true }));
-  }, []);
+  const [session, setSession] = useState<Session | null>(null);
+  // `me` (who is signed in) names this browser to others on the same page; read it again after signing in.
+  const load = useCallback(
+    (fallback: Session) =>
+      api
+        .session()
+        .then((s) => {
+          setSessionMe(s.me);
+          setSession(s);
+        })
+        .catch(() => setSession(fallback)),
+    [],
+  );
+  useEffect(() => void load({ needsPassword: false, signedIn: true }), [load]);
   if (!session) return <div className="loading">Loading…</div>;
-  if (!session.signedIn) return <Login onDone={() => setSession({ ...session, signedIn: true })} />;
+  if (!session.signedIn) return <Login onDone={() => void load({ ...session, signedIn: true })} />;
   return <Shell />;
 }
 

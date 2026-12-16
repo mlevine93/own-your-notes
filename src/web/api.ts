@@ -50,8 +50,11 @@ async function req<T>(method: string, url: string, body?: unknown, init: Request
   return data as T;
 }
 
+/** `me` arrives with user accounts; without them it is missing and each device names itself (presence.ts). */
+export type Session = { needsPassword: boolean; signedIn: boolean; me?: { id: string; name: string; color: string } | null };
+
 export const api = {
-  session: () => req<{ needsPassword: boolean; signedIn: boolean }>('GET', '/api/session'),
+  session: () => req<Session>('GET', '/api/session'),
   login: (password: string) => req('POST', '/api/login', { password }),
   tree: () => req<TreeItem[]>('GET', '/api/tree'),
   page: (id: string) => req<Page>('GET', `/api/pages/${id}`),
