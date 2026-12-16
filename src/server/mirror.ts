@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from './store.js';
+import type { Column } from '../shared/dbcore.js';
 import type { Files } from './files.js';
-import { layout, pageMarkdown, databaseCsv, embeddedDatabases } from './render.js';
+import { layout, pageMarkdown, databaseCsv, embeddedDatabases, withComputerCache } from './render.js';
 
 export function atomicWrite(file: string, data: string | Buffer) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -43,7 +44,7 @@ export class Mirror {
       this.again = true;
       return this.running;
     }
-    this.running = this.doSync()
+    this.running = withComputerCache(this.store, () => this.doSync())
       .catch((e) => {
         this.lastRun = { at: Date.now(), written: 0, removed: 0, error: String(e?.message ?? e) };
         console.error('[mirror] failed:', e);
@@ -112,7 +113,10 @@ export class Mirror {
     for (const [id, rel] of paths) {
       const row = this.store.row(id)!;
       const parent = row.parent_id ? this.store.row(row.parent_id) : undefined;
-      let dbSig = row.kind === 'database' ? sigOf(id) : parent?.kind === 'database' ? sigOf(parent.id) : '';
+      // A row's front matter only depends on other rows through relations (and the rollups and
+      // formulas that read them); without any, editing one row doesn't rewrite all the others.
+      const linked = parent?.kind === 'database' && (JSON.parse(parent.schema || '[]') as Column[]).some((c) => c.type === 'relation' || c.type === 'rollup');
+      let dbSig = row.kind === 'database' ? sigOf(id) : linked ? sigOf(parent!.id) : '';
       // Inline databases in a page are written into its Markdown as tables, so they count too.
       if (row.kind === 'page') {
         const head = db.prepare('SELECT content FROM revisions WHERE page_id = ? AND rev_no = ?').get(id, row.head_rev) as { content: string } | undefined;

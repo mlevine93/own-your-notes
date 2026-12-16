@@ -87,3 +87,8 @@
 .chart-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .chart-legend svg { width: 12px; height: 12px; flex: none; }
 .chart-note { padding: 0 12px 10px; margin: 0; }
+
+/* "Load more" under a big database's rows */
+.more-rows { display: block; margin: 8px 0; padding: 6px 10px; font-weight: 700; color: var(--ink); }
+.tg-more td { padding: 0 8px; }
+.gallery .more-rows { grid-column: 1 / -1; }
