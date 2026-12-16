@@ -200,10 +200,12 @@ describe('who can see and change which page', () => {
     expect((await t.made.app.request('/api/files', { method: 'POST', body: fd2, headers: { Cookie: `oyn_s=${as('Gus')}` } })).status).toBe(403);
   });
 
-  it('server tools (backups, export, import, API tokens) are only for the server admin', async () => {
-    for (const [m, u] of [['GET', '/api/status'], ['POST', '/api/snapshots'], ['GET', '/api/export'], ['GET', '/api/tokens'], ['POST', '/api/import/notion']] as const)
+  it('server tools (backups, export, import) are only for the server admin; API tokens are per person', async () => {
+    for (const [m, u] of [['GET', '/api/status'], ['POST', '/api/snapshots'], ['GET', '/api/export'], ['POST', '/api/import/notion']] as const)
       expect((await t.call(as('Maya'), m, u)).status).toBe(403);
     expect((await t.call(as('owner'), 'GET', '/api/status')).status).toBe(200);
+    // Tokens act as their person (test/token-access.test.ts), so everyone may have their own.
+    expect((await t.call(as('Maya'), 'GET', '/api/tokens')).status).toBe(200);
   });
 
   it('favorites belong to each person', async () => {

@@ -172,6 +172,7 @@ export class Ai {
   }
   notes() {
     return new Notes({ store: this.deps.store, refresh: this.deps.refresh, flush: this.deps.flush }, '', {
+      userId: 'ai', // AI routes check the asking person's access themselves
       tokenId: 'ai',
       name: 'AI',
       scopes: ['read', 'write'],

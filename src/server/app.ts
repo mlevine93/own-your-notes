@@ -321,8 +321,7 @@ export function createApp(opts: AppOptions) {
     if (!access.user(who(c))?.is_admin) return c.json({ error: 'Only the person who runs this server can do that.' }, 403);
     await next();
   };
-  // API tokens and app connections can read every workspace (they don't carry a person yet), so they're server-admin only too.
-  for (const p of ['/api/import/*', '/api/export', '/api/status', '/api/snapshots', '/api/tokens', '/api/tokens/*']) app.use(p, serverAdmin as never);
+  for (const p of ['/api/import/*', '/api/export', '/api/status', '/api/snapshots']) app.use(p, serverAdmin as never);
 
   // Turn on accounts: the owner picks their email and password. From then on everyone signs in.
   app.post('/api/setup', async (c) => {
@@ -363,16 +362,16 @@ export function createApp(opts: AppOptions) {
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
-  // ----- access for other apps (Settings > Connect apps). Signed-in people only. -----
-  app.get('/api/tokens', (c) => c.json({ ...tokens.list(), baseUrl: baseUrl(c), mcpUrl: `${baseUrl(c)}/mcp`, publicUrlSet: !!opts.publicUrl }));
+  // ----- access for other apps (Settings > Connect apps). Each person sees and makes only their own; a token reaches only what its person can open. -----
+  app.get('/api/tokens', (c) => c.json({ ...tokens.list(who(c)), baseUrl: baseUrl(c), mcpUrl: `${baseUrl(c)}/mcp`, publicUrlSet: !!opts.publicUrl }));
   app.post('/api/tokens', async (c) => {
     const b: any = await c.req.json().catch(() => ({}));
     const days = Number(b.expiresInDays);
     const expiresAt = Number.isFinite(days) && days > 0 ? Date.now() + days * 86400_000 : null;
-    return c.json(tokens.createPersonal(String(b.name ?? ''), parseScopes(Array.isArray(b.scopes) ? b.scopes.join(' ') : b.scopes, ['read']), expiresAt), 201);
+    return c.json(tokens.createPersonal(String(b.name ?? ''), parseScopes(Array.isArray(b.scopes) ? b.scopes.join(' ') : b.scopes, ['read']), expiresAt, who(c)), 201);
   });
   app.delete('/api/tokens/:id', (c) => {
-    if (!tokens.revoke(c.req.param('id')) && !tokens.revokeGrant(c.req.param('id'))) throw new NotFound('Token not found');
+    if (!tokens.revoke(c.req.param('id'), who(c)) && !tokens.revokeGrant(c.req.param('id'), who(c))) throw new NotFound('Token not found');
     return c.json({ ok: true });
   });
 
@@ -384,7 +383,18 @@ export function createApp(opts: AppOptions) {
     beforeEmptyTrash: () => snapshots.take(),
   });
   teamRoutes(app, store, who);
-  const apiDeps = { store, tokens, baseUrl, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
+  // A token or app sign-in acts as its person: same pages, same roles. A disabled or removed person's tokens reach nothing.
+  const apiAccess = {
+    role: (userId: string, pageId: string) => {
+      const u = access.user(userId);
+      if (access.accountsOn() && (!u || u.disabled_at)) return null;
+      return access.role(userId, pageId);
+    },
+    pickWorkspace: (userId: string) => access.pickWorkspace(userId),
+    placeNewPage: (pageId: string, userId: string, section: 'workspace' | 'private') => access.placeNewPage(pageId, userId, section),
+    accountsOn: () => access.accountsOn(),
+  };
+  const apiDeps = { store, tokens, baseUrl, access: apiAccess, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
   apiV1(app, apiDeps);
   aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl }), {
     can: (c, id, need) => atLeast(access.role(who(c), id), need),
@@ -393,10 +403,9 @@ export function createApp(opts: AppOptions) {
     accounts: () => access.accountsOn(),
   });
   mcpRoutes(app, apiDeps);
-  oauthRoutes(app, { ...apiDeps, password: opts.password, isSignedIn: (c: Context) => {
-    const id = whoFromCookies(c.req.header('cookie'));
-    return !!id && !!access.user(id)?.is_admin;
-  } });
+  oauthRoutes(app, { ...apiDeps, password: opts.password, signedInUser: (c: Context) => whoFromCookies(c.req.header('cookie')),
+    passwordSignIn: () => !!opts.password && !access.accountsOn(),
+  });
 
   app.get('/api/pages/:id/markdown', async (c) => {
     const id = c.req.param('id');

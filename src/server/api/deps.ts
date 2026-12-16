@@ -17,6 +17,8 @@ export type ApiDeps = {
 
 export type OAuthDeps = ApiDeps & {
   password?: string;
-  /** True if this browser is signed in to the app (or no password is set). */
-  isSignedIn: (c: Context) => boolean;
+  /** The person signed in to the app in this browser (or 'owner' when no password is set), else null. */
+  signedInUser: (c: Context) => string | null;
+  /** True while the app password (not accounts) is how the owner signs in, so the consent page may ask for it. */
+  passwordSignIn: () => boolean;
 };
