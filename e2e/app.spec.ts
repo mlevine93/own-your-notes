@@ -10,7 +10,9 @@ const shots = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: path.join(shots, name), fullPage: false });
 };
-const editor = (page: Page) => page.locator('.doc .bn-editor');
+// The page's own editor. A synced block on the page has an editor of its own inside it, which
+// appears a moment later, so without .first() the match depends on timing.
+const editor = (page: Page) => page.locator('.doc .bn-editor').first();
 const waitSaved = (page: Page) => expect(page.locator('.save')).toHaveText('Saved', { timeout: 10_000 });
 
 test.describe.configure({ mode: 'serial' });
@@ -123,7 +125,13 @@ test('import a real Notion export and edit its database', async ({ page }) => {
   await shot(page, '06-import-done.png');
   await page.getByRole('button', { name: 'Open imported pages' }).click();
   await page.locator('.inside a', { hasText: 'Habit Tracker' }).click();
-  await expect(page.locator('.db-table tbody tr')).toHaveCount(270);
+  // Big databases draw 100 rows at a time; loading the rest shows all 270 imported rows.
+  const dataRows = page.locator('.db-table tbody tr:not(.tg-more)');
+  await expect(dataRows).toHaveCount(100);
+  await expect(page.getByRole('button', { name: 'Load 100 more' })).toContainText('100 of 270');
+  await page.getByRole('button', { name: 'Load 100 more' }).click();
+  await page.getByRole('button', { name: 'Load 70 more' }).click();
+  await expect(dataRows).toHaveCount(270);
   await expect(page.locator('.db-table thead')).toContainText('Practiced guitar');
   await page.getByLabel('Filter rows').fill('May 2, 2025');
   await expect(page.locator('.db-table tbody tr')).toHaveCount(1);

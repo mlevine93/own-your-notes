@@ -8,6 +8,12 @@ Read this first in every new session. Newest session on top.
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
+## Database features thread, part 2 — 2026-12-16
+- PR #6 (merged): Notion import puts inline databases inside their page (zip: a line with only a link to the page's own database; API: `is_inline`). Renaming a select/multi/status option updates rows (each a version) and saved filters.
+- Big databases: measured 10,000 rows. The table took 35 s to show and could crash the tab; now views draw 100 rows at a time with "Load more" (src/web/db/MoreRows.tsx) and it opens in 0.3 s. Two O(n²) spots fixed: person suggestions per cell, and the Markdown mirror building computed values once per row page (now cached per mirror run, cleared on any change: render.ts withComputerCache). A row page is only rewritten on sibling changes if its database has relations/rollups. First full mirror of 10,000 rows: minutes before, 7 s now.
+- Phone board "Move to" picker now has a browser test.
+- Left: Person linked to workspace accounts (after the teams PR), calendar drag on phones, offline databases.
+
 ## Database features thread — 2026-12-16
 Branch `claude/project-thread-mquwyg`, merged with main at 2a8996e. Verified: tsc clean, vitest 179/179, Playwright 48/48, slop check clean.
 - Shared engine in src/shared (no Node/DOM imports, so the preview build can use it): formula.ts (Notion formulas 2.0 subset), dbcore.ts (computed values, filters, sorts, grouping, rollups, calculations, validation).

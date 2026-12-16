@@ -59,7 +59,7 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Board view | Yes | Group by a Select or Checkbox field, drag cards between columns, "+ New" per column | Have (browser test: drag, reload) |
 | Calendar view | Yes | Month grid, drag a row to another day (keeps its time), "+" on a day | Have (browser test: add, drag, reload) |
 | Timeline, gallery, list, chart views | Yes | All four. Timeline: day/week/month scale, drag bars to move them or stretch their end date. Gallery: card image from the page cover, a files property, or none. List. Chart: bar, line, donut, count or sum/average of a number, grouped by any property | Have (browser tests for each view, incl. timeline on a phone) |
-| Drag on phones | Yes | Board cards get a "Move to" picker on touch screens; calendar drag is desktop-only | Partial (picker not covered by a test) |
+| Drag on phones | Yes | Board cards get a "Move to" picker on touch screens; timeline bars open a date dialog on tap; calendar drag is desktop-only | Partial (calendar on phones) |
 | Property types | ~20 | Text, number (number, %, currency formats), checkbox, date (with time and end date), select, multi-select, status, person, files, URL, email, phone, relation, rollup, formula, created time, edited time | Have (unit + browser tests). Missing: unique ID, button, verification, created by / edited by |
 | Multi-select | Yes | Pick or add options from the cell | Have (browser test) |
 | Rename an option | Yes | Renaming a select, multi-select or status option updates every row and saved filter that uses it; each changed row keeps its old value in history | Have (unit + browser test) |
@@ -68,7 +68,7 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Sort, filter, group | Saved per view | Filter builder with and/or groups, relative dates (today, next week...), multi-level sort, group by any property with collapsible groups, column calculations (sum, average, % checked...), all saved per view | Have (unit + browser tests) |
 | Rows are pages | Yes | Yes | Have |
 | Inline databases | Yes | Type /database in any page: a full database lives inside the page with every view. Markdown copy of the page includes its table. Notion import (zip and account) puts inline databases back inside their page | Have (unit + browser tests; zip case tested on a hand-built export laid out like Notion's, the real fixture has none) |
-| Large databases | Users report slowdowns at ~5,000-10,000 rows ([review](https://dev.to/onsen/notion-review-2026-honest-opinion-after-3-years-of-daily-use-3322)) | Loads all rows at once; not measured past 270 | Unknown |
+| Large databases | Users report slowdowns at ~5,000-10,000 rows ([review](https://dev.to/onsen/notion-review-2026-honest-opinion-after-3-years-of-daily-use-3322)) | Rows are drawn 100 at a time with "Load more"; totals, groups' counts and charts use every row. Measured on 10,000 rows (cloud test machine, 2026-12-16): database opens in 0.3 s (was 35 s and could crash the tab), server answer 26 ms, filter + sort 19 ms, editing a row updates the Markdown copy in about 2.5 s, first full Markdown copy 7 s | Have (unit + browser test at 230 rows; 10,000-row numbers measured by hand, not in the test suite) |
 
 ## 5. Collaboration and sharing
 

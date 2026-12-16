@@ -333,7 +333,8 @@ function PersonCell({ col, value, onCommit, allValues = [] }: { col: Column; val
   const [openPick, setOpenPick] = useState(false);
   const [q, setQ] = useState('');
   const cur = asList(value);
-  const known = [...new Set([...allValues.flatMap((v) => asList(v)), ...cur])].sort((a, b) => a.localeCompare(b));
+  // Only needed while the picker is open; a big table has thousands of these cells.
+  const known = openPick ? [...new Set([...allValues.flatMap((v) => asList(v)), ...cur])].sort((a, b) => a.localeCompare(b)) : [];
   const toggle = (o: string) => {
     const next = cur.includes(o) ? cur.filter((x) => x !== o) : [...cur, o];
     onCommit(next.length ? next : null);

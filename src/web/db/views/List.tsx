@@ -1,4 +1,5 @@
 import { groupRows, groupable, isComputed, NO_VALUE, type Column, type Group, type PropValue } from '../../../shared/dbcore';
+import { useRowLimit, firstRows, MoreRows } from '../MoreRows';
 import { open, type Row, type ViewProps } from '../shared';
 import { CardProps, cardCols } from '../CardProps';
 import './views.css';
@@ -14,7 +15,8 @@ export function groupValue(col: Column, g: Group<any>): PropValue | undefined {
   return g.value;
 }
 
-export function ListView({ view, schema, rows, addRow, comp }: ViewProps) {
+export function ListView({ view, schema, rows, addRow, comp, fresh }: ViewProps) {
+  const [limit, more] = useRowLimit(view.id);
   const col = schema.find((c) => c.id === view.groupBy && groupable(c, false));
   const props = cardCols(schema, view, col ? [col.id] : [], 5);
   const line = (r: Row) => (
@@ -30,7 +32,8 @@ export function ListView({ view, schema, rows, addRow, comp }: ViewProps) {
   if (!col) {
     return (
       <div className="list-view" aria-label="List">
-        {rows.length ? <ul className="list-rows">{rows.map(line)}</ul> : <p className="muted list-empty">No rows yet.</p>}
+        {rows.length ? <ul className="list-rows">{firstRows(rows, limit, fresh).map(line)}</ul> : <p className="muted list-empty">No rows yet.</p>}
+        <MoreRows shown={firstRows(rows, limit, fresh).length} total={rows.length} onMore={more} />
         <button className="list-add" onClick={() => void addRow({})}>+ New</button>
       </div>
     );
@@ -47,7 +50,8 @@ export function ListView({ view, schema, rows, addRow, comp }: ViewProps) {
               <span className={g.key === NO_VALUE ? 'pill none' : 'pill'}>{g.label}</span>
               <span className="muted small">{g.rows.length}</span>
             </header>
-            {g.rows.length > 0 && <ul className="list-rows">{g.rows.map(line)}</ul>}
+            {g.rows.length > 0 && <ul className="list-rows">{firstRows(g.rows, limit, fresh).map(line)}</ul>}
+            <MoreRows shown={firstRows(g.rows, limit, fresh).length} total={g.rows.length} onMore={more} label={g.label} />
             {v !== undefined && (
               <button className="list-add" aria-label={`New row in ${g.label}`} onClick={() => void addRow({ [col.id]: v })}>+ New</button>
             )}

@@ -291,3 +291,53 @@ test('phone: each new view fits a 390px screen without sideways page scrolling',
   }
   await ctx.close();
 });
+
+test('phone: a board card moves to another column with its "Move to" picker', async ({ page: desk, browser }) => {
+  const id = await seedDatabase(desk, 'Errands', [{ id: 'stage', name: 'Stage', type: 'select', options: ['To do', 'Doing', 'Done'] }], [
+    { title: 'Post office', props: { stage: 'To do' } },
+    { title: 'Groceries', props: { stage: 'Doing' } },
+  ]);
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto(`/p/${id}`);
+  await expect(page.locator('.db')).toBeVisible();
+  await page.getByRole('button', { name: '+ Add view' }).click();
+  await page.getByRole('menuitem', { name: 'Board', exact: true }).click();
+  const lane = (name: string) => page.locator('.board section.lane', { has: page.locator('header', { hasText: name }) });
+  await expect(lane('To do')).toContainText('Post office');
+  // Drag and drop doesn't work with a finger, so each card has a picker instead.
+  const picker = page.getByLabel('Move Post office to');
+  await expect(picker).toBeVisible();
+  await picker.selectOption({ label: 'Done' });
+  await expect(lane('Done')).toContainText('Post office');
+  await expect(lane('To do')).not.toContainText('Post office');
+  await expect.poll(() => valueOf(page, id, 'Post office', 'stage')).toBe('Done');
+  await page.reload();
+  await expect(lane('Done')).toContainText('Post office');
+  await ctx.close();
+});
+
+test('a big database draws 100 rows at a time; totals still count every row; a new row always shows', async ({ page }) => {
+  const rows: Seed[] = Array.from({ length: 230 }, (_, i) => ({ title: `Part ${String(i).padStart(3, '0')}`, props: { qty: 1 } }));
+  await seedDatabase(page, 'Parts', [{ id: 'qty', name: 'Qty', type: 'number' }], rows);
+  const body = page.locator('.db-table tbody tr:not(.tg-more)');
+  await expect(body).toHaveCount(100);
+  await page.getByRole('combobox', { name: 'Calculate Qty' }).selectOption('sum');
+  await expect(page.locator('.tf-cell.set')).toContainText('230');
+  await page.getByRole('button', { name: 'Load 100 more' }).click();
+  await expect(body).toHaveCount(200);
+  await page.getByRole('button', { name: 'Load 30 more' }).click();
+  await expect(body).toHaveCount(230);
+  await expect(page.getByRole('button', { name: /^Load \d+ more/ })).toHaveCount(0);
+  // After a reload only the first 100 show again; a row added now still appears at once.
+  await page.reload();
+  await expect(body).toHaveCount(100);
+  await page.getByRole('button', { name: 'New row' }).click();
+  await expect(body).toHaveCount(101);
+  await expect(page.getByRole('button', { name: 'Load 100 more' })).toContainText('101 of 231');
+  // Other views page their rows the same way.
+  await addView(page, 'List');
+  await expect(page.locator('.list-row')).toHaveCount(101);
+  await page.getByRole('button', { name: 'Load 100 more' }).click();
+  await expect(page.locator('.list-row')).toHaveCount(201);
+});

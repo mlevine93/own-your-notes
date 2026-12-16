@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { parseDay, splitRange, ymd, type Column, type View } from '../../../shared/dbcore';
+import { useRowLimit, firstRows, MoreRows } from '../MoreRows';
 import { open, type Row, type ViewProps } from '../shared';
 import './views.css';
 
@@ -69,7 +70,9 @@ export function spanPatch(props: Record<string, any>, dateCol: string, endCol: s
 
 type Drag = { id: string; mode: 'move' | 'end'; x0: number; dx: number; pointer: number; moved: boolean };
 
-export function TimelineView({ view, schema, rows, saveRow, addRow, patchView, onSettings }: ViewProps) {
+export function TimelineView({ view, schema, rows, saveRow, addRow, patchView, onSettings, fresh }: ViewProps) {
+  const [limit, more] = useRowLimit(view.id);
+  const drawn = firstRows(rows, limit, fresh);
   const col = schema.find((c) => c.id === view.dateCol && c.type === 'date');
   const endCol = schema.find((c) => c.id === view.endCol && c.type === 'date' && c.id !== view.dateCol);
   const scale: Scale = view.scale ?? 'week';
@@ -87,7 +90,7 @@ export function TimelineView({ view, schema, rows, saveRow, addRow, patchView, o
   const [edit, setEdit] = useState<Row | null>(null);
   const today = midnight(new Date());
 
-  const spans = col ? rows.map((r) => ({ r, s: rowSpan(r.props, col.id, endCol?.id) })) : [];
+  const spans = col ? drawn.map((r) => ({ r, s: rowSpan(r.props, col.id, endCol?.id) })) : [];
   const dated = spans.filter((x) => x.s) as { r: Row; s: Span }[];
   const undated = spans.filter((x) => !x.s).map((x) => x.r);
 
@@ -246,6 +249,7 @@ export function TimelineView({ view, schema, rows, saveRow, addRow, patchView, o
           })}
         </div>
       </div>
+      <MoreRows shown={drawn.length} total={rows.length} onMore={more} />
       {undated.length > 0 && (
         <div className="tl-nodate" aria-label="No date">
           <h4>No date <span className="muted small">{undated.length}</span></h4>
