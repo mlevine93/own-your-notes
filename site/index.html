@@ -128,9 +128,23 @@
   <p class="center sub">Every feature, with no limits we add.</p>
   <div class="price">
     <div class="card pick"><h3>Run it yourself</h3><div class="big">Free</div><p>Everything, on your machine. Docker or Node.</p><a class="btn main" href="self-host.html">How to self-host</a></div>
-    <div class="card"><h3>Hosted</h3><div class="big">Later</div><p>We run it for you with off-site backups, and you can still download your Markdown folder any time. Not built yet, and the price isn't set.</p></div>
+    <div class="card"><h3>Hosted <span class="tag">Coming soon</span></h3><div class="big">$8<small>/month</small></div><p>Per person, AI included. We run it with off-site backups, and you can still download your Markdown folder any time.</p><a class="btn" href="#waitlist">Join the waitlist</a></div>
     <div class="card"><h3>Commercial license</h3><div class="big">Ask</div><p>For companies that want to change it and run it without sharing their changes under AGPL.</p><a class="btn" href="pricing.html">Pricing details</a></div>
   </div>
+</div></section>
+
+<section id="waitlist"><div class="wrap intro center-box">
+  <h2>Get hosted when it opens</h2>
+  <p class="muted">$8 a month per person, or $80 a year. AI included, with a monthly allowance. It opens once enough people sign up to cover the server.</p>
+  <form class="wl" action="/api/waitlist" method="post" data-waitlist>
+    <input type="hidden" name="source" value="home">
+    <div class="hp" aria-hidden="true"><label>Company <input name="company" tabindex="-1" autocomplete="off"></label></div>
+    <label class="vh" for="wl-email">Email</label>
+    <input id="wl-email" type="email" name="email" required autocomplete="email" placeholder="you@example.com" maxlength="254">
+    <button class="btn main" type="submit">Join the waitlist</button>
+  </form>
+  <p class="wl-msg" role="status" aria-live="polite"></p>
+  <p class="small muted">One email when hosted opens. We don't share your address.</p>
 </div></section>
 
 <section id="self-host"><div class="wrap grid2">
@@ -157,6 +171,20 @@ docker compose up -d --build
   <p class="small">Your Notion workspace stays where it is. Import a copy and see what comes across.</p>
 </div></section>
 </main>
+<script>
+document.querySelectorAll('form[data-waitlist]').forEach((f) => f.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = f.nextElementSibling, btn = f.querySelector('button');
+  btn.disabled = true; msg.className = 'wl-msg'; msg.textContent = 'Sending...';
+  try {
+    const r = await fetch(f.action, { method: 'POST', body: new FormData(f) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) { msg.textContent = "You're on the list. Thanks!"; msg.classList.add('ok'); f.reset(); }
+    else { msg.textContent = j.error || 'That didn\'t go through. Try again in a minute.'; msg.classList.add('bad'); }
+  } catch { msg.textContent = 'That didn\'t go through. Check your connection and try again.'; msg.classList.add('bad'); }
+  btn.disabled = false;
+}));
+</script>
 <footer><div class="wrap">
   <p>Made by Mack Levine. <a href="https://macklevine.co">Get in touch</a></p>
   <p><a href="notion.html">Notion alternative</a><a href="self-host.html">Self-hosting guide</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a><a href="https://ownyouremail.io">Own Your Email</a></p>

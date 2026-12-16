@@ -5,12 +5,21 @@ import { chromium } from '@playwright/test';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { onRequestPost as waitlistPost } from '../deploy/cloudflare/functions/api/waitlist.js';
 
 const root = path.resolve('site');
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (shots) fs.mkdirSync(shots, { recursive: true });
 const types = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain' };
-const srv = http.createServer((req, res) => {
+// The real waitlist function (Cloudflare Pages Function) runs here against an in-memory stand-in for KV.
+const kv = new Map();
+const env = { WAITLIST: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => { kv.set(k, v); } } };
+const srv = http.createServer(async (req, res) => {
+  if (req.url === '/api/waitlist' && req.method === 'POST') {
+    const chunks = []; for await (const c of req) chunks.push(c);
+    const r = await waitlistPost({ request: new Request('http://x/api/waitlist', { method: 'POST', headers: req.headers, body: Buffer.concat(chunks) }), env });
+    res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(await r.text()); return;
+  }
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   let file = path.join(root, url === '/' ? 'index.html' : url);
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404, { 'Content-Type': 'text/html' }); res.end(fs.readFileSync(path.join(root, '404.html'))); return; }
@@ -95,10 +104,35 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
     // FAQ toggles open.
     const det = p.locator('details summary').first();
     if (await det.count()) { await det.click(); if (!(await p.locator('details').first().evaluate((d) => d.open))) fail(`${f}: FAQ didn't open`); await det.click(); }
+    // Waitlist form: a real signup is stored once, the success message shows, the hidden honeypot stays hidden.
+    const wl = p.locator('form[data-waitlist]');
+    if (await wl.count()) {
+      if (await p.locator('.hp').evaluate((e) => e.getBoundingClientRect().right > 0)) fail(`${label} ${f}: honeypot field is visible`);
+      const email = `Check+${label}-${f}@Example.com`;
+      await wl.locator('input[type=email]').fill(email);
+      await wl.locator('button').click();
+      await p.locator('.wl-msg.ok').waitFor({ timeout: 5000 }).catch(() => fail(`${label} ${f}: waitlist signup showed no success message`));
+      const saved = kv.get(email.toLowerCase());
+      if (!saved || JSON.parse(saved).source !== f.replace('.html', '').replace('index', 'home')) fail(`${label} ${f}: waitlist signup not stored right: ${saved}`);
+      if (await wl.locator('input[type=email]').inputValue()) fail(`${label} ${f}: email box not cleared after signup`);
+    }
     if (shots) await p.screenshot({ path: path.join(shots, `${label}-${f.replace('.html', '')}.png`), fullPage: true });
     await p.close();
   }
   await ctx.close();
+}
+// Waitlist function rules: bad email refused, honeypot pretends success and stores nothing, repeats keep the first date.
+{
+  const post = (fields) => fetch(`${base}/api/waitlist`, { method: 'POST', body: new URLSearchParams(fields) });
+  const n = kv.size;
+  if ((await post({ email: 'not-an-email' })).status !== 400) fail('waitlist accepted a bad email');
+  const bot = await post({ email: 'bot@example.com', company: 'x' });
+  if (bot.status !== 200 || kv.has('bot@example.com')) fail('waitlist honeypot stored a bot signup');
+  await post({ email: 'twice@example.com' }); const first = kv.get('twice@example.com');
+  await new Promise((r) => setTimeout(r, 5)); await post({ email: 'twice@example.com' });
+  if (kv.get('twice@example.com') !== first) fail('waitlist overwrote an earlier signup');
+  if ((await post({ email: 'x'.repeat(3000) + '@example.com' })).status === 200) fail('waitlist accepted an oversized email');
+  if (kv.size !== n + 1) fail(`waitlist stored ${kv.size - n} rows, expected 1`);
 }
 // Unknown paths get the 404 page.
 {

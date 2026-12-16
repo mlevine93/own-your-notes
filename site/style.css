@@ -165,3 +165,19 @@ footer p{margin:0;display:flex;flex-wrap:wrap;gap:6px 18px}
 }
 @media(max-width:600px){table{font-size:15px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack tr:last-child{border-bottom:0}.stack td{border:0;padding:3px 16px;width:auto}.stack td::before{content:attr(data-l);display:block;font-size:13px;color:var(--ink-2);font-weight:600}.stack td:first-child::before{display:none}.stack td:first-child{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.btn{transition:none}.btn:active{transform:none}}
+
+/* Hosted waitlist */
+.tag{display:inline-block;vertical-align:middle;font-size:13px;font-weight:800;background:var(--accent);color:var(--ink);border-radius:999px;padding:3px 10px;margin-left:6px}
+.big small{font-size:18px;font-weight:700;color:var(--ink-2)}
+.center-box{text-align:center;margin-left:auto;margin-right:auto}
+.wl{display:flex;gap:10px;max-width:560px;margin:20px auto 0}
+.wl input[type=email]{flex:1;min-width:0;font:inherit;font-size:18px;padding:14px 16px;border:2px solid var(--ink);border-radius:12px;background:var(--surface);color:var(--ink)}
+.wl input[type=email]:focus{outline:3px solid var(--accent);outline-offset:2px}
+.wl .btn{flex:none}
+.wl .btn:disabled{opacity:.6;cursor:default}
+.wl-msg{min-height:1.5em;margin:12px 0 0;font-weight:700}
+.wl-msg.ok{color:var(--ok)}.wl-msg.bad{color:var(--bad)}
+.small{font-size:14px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media(max-width:720px){.wl{flex-direction:column}.wl .btn{width:100%}}
