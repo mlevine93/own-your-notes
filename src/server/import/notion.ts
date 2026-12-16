@@ -7,8 +7,9 @@ import { randomUUID } from 'node:crypto';
 import { JSDOM } from 'jsdom';
 import type { Store, Column, ColumnType, PropValue } from '../store.js';
 import { Files } from '../files.js';
-import { markdownToBlocks, htmlToBlocks, rewriteUrls, type Block } from '../convert.js';
+import { markdownToBlocks, rewriteUrls, type Block } from '../convert.js';
 import { parseCsv } from './csv.js';
+import { notionHtmlToBlocks } from './notion-html.js';
 
 const ID_RE = /^(.*?)\s*([0-9a-f]{32})(_all)?$/i;
 
@@ -259,13 +260,9 @@ export class NotionImporter {
               li.insertBefore(input, li.firstChild);
             }
           }
-          for (const fig of body.querySelectorAll('figure.callout')) {
-            const bq = doc.createElement('blockquote');
-            bq.innerHTML = fig.querySelector('div:last-child')?.innerHTML ?? fig.innerHTML;
-            fig.replaceWith(bq);
-          }
         }
-        blocks = await htmlToBlocks(body?.innerHTML ?? '');
+        // Callouts, equations, table of contents and columns are kept as such.
+        blocks = body ? await notionHtmlToBlocks(body) : [];
       } else {
         let md = raw;
         const lines = md.split(/\r?\n/);

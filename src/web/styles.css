@@ -471,3 +471,5 @@ button.rel-cell:hover { background: var(--accent-tint); }
   .oyn-columns { flex-direction: column; gap: 0; }
   .oyn-column { width: 100%; }
 }
+.callout-icon:empty { min-width: 28px; min-height: 28px; border: 1px solid transparent; }
+.callout-icon:empty:hover { border-color: var(--line); }
