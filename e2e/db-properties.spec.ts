@@ -331,3 +331,28 @@ test('a Person property offers the workspace’s people and links their account'
   await page.reload();
   await expect(rows(page).first().locator('.person-pill').first()).toHaveText(new RegExp(`${me.name}$`));
 });
+
+test('"Me" filter on a Person property shows the rows you are on', async ({ page }) => {
+  const people = await (await page.request.get('/api/people')).json();
+  const me = people[0];
+  const id = await newDatabase(page, 'Shifts');
+  await addColumn(page, 'Who', 'person');
+  const d0 = await getDb(page, id);
+  const who = colId(d0, 'Who');
+  for (const [title, v] of [['Mon', [`user:${me.id}`]], ['Tue', ['Pat Kim']], ['Wed', [`user:${me.id}`, 'Pat Kim']]] as const) {
+    expect((await page.request.post('/api/pages', { data: { parentId: id, title, props: { [who]: v } } })).ok()).toBeTruthy();
+  }
+  await page.reload();
+  await expect(rows(page)).toHaveCount(3);
+  await page.getByRole('button', { name: /^Filter/ }).click();
+  const panel = page.getByRole('region', { name: 'Filters' });
+  await panel.getByRole('button', { name: '+ Add filter rule' }).click();
+  await panel.getByLabel('Filter property').selectOption({ label: 'Who' });
+  await panel.getByLabel('Filter condition').selectOption('contains');
+  await panel.getByLabel('Filter person').selectOption('Me');
+  await expect(rows(page)).toHaveCount(2);
+  await panel.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.fb-chips .fb-chip')).toHaveText(['Who contains Me']);
+  await page.reload();
+  await expect(rows(page)).toHaveCount(2);
+});

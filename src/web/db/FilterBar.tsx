@@ -3,7 +3,7 @@
 // helpers the toolbar and the table footer share (labels, calculations), kept free of DOM code so
 // test/db-filters.test.ts can check them.
 import {
-  OPS, STATUS_OPS, RELATIVE_DAYS, WITHIN, STATUS_GROUP_LABEL, ROLLUP_FNS, isPercentFn, cellText,
+  OPS, STATUS_OPS, RELATIVE_DAYS, ME, WITHIN, STATUS_GROUP_LABEL, ROLLUP_FNS, isPercentFn, cellText,
   type Column, type FilterGroup, type FilterRule, type FilterOp, type Kind, type RollupFn, type StatusGroup,
 } from '../../shared/dbcore';
 import './toolbar.css';
@@ -40,6 +40,7 @@ function valueLabel(col: Column, rule: FilterRule, kind: Kind): string {
   const v = rule.value;
   if (v === null || v === undefined || v === '') return '…';
   if (rule.op === 'group_is') return STATUS_GROUP_LABEL[v as StatusGroup] ?? String(v);
+  if (col.type === 'person' && v === ME) return 'Me';
   if (kind === 'date') {
     if (rule.op === 'within' || RELATIVE_DAYS[String(v)]) return keyLabel(String(v));
     return cellText({ ...col, type: 'date' }, String(v));
@@ -218,6 +219,19 @@ function ValueInput({ col, kind, rule, onChange }: { col: Column; kind: Kind; ru
           {Object.keys(RELATIVE_DAYS).map((k) => <option key={k} value={k}>{keyLabel(k)}</option>)}
         </select>
         {relative === EXACT && <input className="field" type="date" aria-label="Filter value" value={String(v)} onChange={(e) => set(e.target.value || null)} />}
+      </>
+    );
+  }
+  if (col.type === 'person') {
+    // "Me" (whoever is looking) or a name.
+    const isMe = v === ME;
+    return (
+      <>
+        <select className="field" aria-label="Filter person" value={isMe ? ME : EXACT} onChange={(e) => set(e.target.value === ME ? ME : null)}>
+          <option value={ME}>Me</option>
+          <option value={EXACT}>Someone by name</option>
+        </select>
+        {!isMe && <input className="field" aria-label="Filter value" placeholder="Name" value={String(v)} onChange={(e) => set(e.target.value || null, 500)} />}
       </>
     );
   }

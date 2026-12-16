@@ -2,6 +2,7 @@
 // Pages are copied in the background after the sidebar loads, oldest change first, one at a time.
 // Editing offline still goes through the live document's own copy (y-indexeddb in PageView);
 // this copy is only for reading pages that were never opened on this device.
+// Databases are kept too (schema, views and every row's values), so they open with no connection.
 import { api, type Page, type TreeItem } from './api';
 import { fileUrls } from './swlogic';
 
@@ -64,6 +65,35 @@ export async function keptTree(): Promise<Kept<TreeItem[]> | undefined> {
   }
 }
 
+export type DbCopy = Awaited<ReturnType<typeof api.database>>;
+/** What a database copy was made from: the newest change to it or its rows, and how many rows. */
+export function dbSig(tree: TreeItem[], id: string) {
+  let newest = 0;
+  let n = 0;
+  for (const t of tree) {
+    if (t.id === id) newest = Math.max(newest, t.updated_at);
+    else if (t.parent_id === id && t.is_row) {
+      newest = Math.max(newest, t.updated_at);
+      n++;
+    }
+  }
+  return `${newest}:${n}`;
+}
+export async function keepDatabase(id: string, d: DbCopy, sig?: string) {
+  try {
+    await tx(META, 'readwrite', (s) => s.put({ at: Date.now(), value: d, sig }, 'db:' + id));
+  } catch {
+    /* ignore */
+  }
+}
+export async function keptDatabase(id: string): Promise<(Kept<DbCopy> & { sig?: string }) | undefined> {
+  try {
+    return await tx(META, 'readonly', (s) => s.get('db:' + id));
+  } catch {
+    return undefined;
+  }
+}
+
 /** True when the request never reached the server (as opposed to the server saying no). */
 export const unreachable = (e: unknown) => e instanceof TypeError || (e as { status?: number })?.status === 502 || (e as { status?: number })?.status === 503 || (e as { status?: number })?.status === 504;
 
@@ -97,6 +127,18 @@ export async function keepAll(tree: TreeItem[], onProgress?: (done: number, tota
       }
       onProgress?.(++done, stale.length);
       await new Promise((r) => setTimeout(r, 50)); // stay out of the way of the editor
+    }
+    // Databases: their rows and values, copied again when any row changed or was added or removed.
+    for (const t of tree) {
+      if (t.kind !== 'database') continue;
+      const sig = dbSig(tree, t.id);
+      if ((await keptDatabase(t.id))?.sig === sig) continue;
+      try {
+        await keepDatabase(t.id, await api.database(t.id), sig);
+      } catch (e) {
+        if (unreachable(e)) break;
+      }
+      await new Promise((r) => setTimeout(r, 50));
     }
   } finally {
     running = false;

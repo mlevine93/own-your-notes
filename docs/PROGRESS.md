@@ -56,6 +56,12 @@ Not done / gaps:
 - The Markdown mirror and backups hold every workspace in one folder (server admin only).
 - No access requests, link-sharing to the whole workspace, or teamspaces inside a workspace.
 
+## Database features thread, part 4 — 2026-12-16
+- "Me" filter on Person properties: the filter value `@me` (dbcore ME) matches the viewer's own account (Computer.me, set from /api/session; before accounts are on everyone is the 'owner' account).
+- Calendar on phones: tapping an entry on a touch screen opens a dialog to move it to another day (time kept) or open the page. The click must stop propagating, because the page's own link handler (PageView .doc onClick) opens any /p/ link.
+- Databases offline: the background copy (offline.ts) also keeps each database (schema, views, rows) in IndexedDB meta store as `db:<id>`, re-copied when the newest change or row count changes. DatabaseView opens that copy when the server can't be reached. Value edits go through src/web/db/rowqueue.ts: kept in localStorage (`oyn:rowq:<rowId>`) until the server confirms, only the changed fields are sent (the server merges props), retried on `online` and every 10 s, and sent before sign-out clears the device. New rows, properties and views still need a connection.
+- Left: assignment notifications, unique ID / button / created-by properties.
+
 ## Database features thread, part 3 — 2026-12-16
 - Person properties link to accounts: a value is "user:<id>" (an account) or a plain typed name. The engine (Computer, 3rd arg = names by user id) shows current names in filters, sorting, grouping, search, formulas and rollups. The picker lists the workspace's people (src/web/db/people.ts) then typed names. Typing a name or email that matches exactly one account links it (Store.personRef), in the app, the REST API and the Notion API import (by email). Renaming a person rewrites the Markdown copies of databases with person columns.
 - Left: "Me" filter, assignment notifications, calendar drag on phones, offline databases.

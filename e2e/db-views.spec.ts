@@ -341,3 +341,64 @@ test('a big database draws 100 rows at a time; totals still count every row; a n
   await page.getByRole('button', { name: 'Load 100 more' }).click();
   await expect(page.locator('.list-row')).toHaveCount(201);
 });
+
+test('phone: tap a calendar entry to move it to another day, or open it', async ({ page: desk, browser }) => {
+  const id = await seedDatabase(desk, 'Visits', [{ id: 'on', name: 'On', type: 'date' }], [{ title: 'Dentist', props: { on: `${day(0)}T09:30` } }]);
+  await desk.getByRole('button', { name: '+ Add view' }).click();
+  await desk.getByRole('menuitem', { name: 'Calendar', exact: true }).click();
+  await expect(desk.locator('.cal-item', { hasText: 'Dentist' })).toBeVisible();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto(`/p/${id}`);
+  await page.getByRole('tab', { name: 'Calendar', exact: true }).click();
+  await page.locator('.cal-item', { hasText: 'Dentist' }).tap();
+  const dlg = page.getByRole('dialog', { name: 'Move Dentist' });
+  await expect(dlg).toBeVisible();
+  await dlg.locator('input[type=date]').fill(day(2));
+  await dlg.getByRole('button', { name: 'Move' }).click();
+  await expect(page.locator(`.cal-day[data-day="${day(2)}"]`)).toContainText('Dentist');
+  // The time of day is kept.
+  await expect.poll(() => valueOf(page, id, 'Dentist', 'on')).toBe(`${day(2)}T09:30`);
+  await page.locator('.cal-item', { hasText: 'Dentist' }).tap();
+  await page.getByRole('dialog', { name: 'Move Dentist' }).getByRole('link', { name: 'Open page' }).tap();
+  await expect(page.getByLabel('Page title')).toHaveValue('Dentist');
+  await ctx.close();
+});
+
+test('offline: a database opens from this device’s copy, and changed values are sent when the connection is back', async ({ page, context }) => {
+  const id = await seedDatabase(page, 'Site visits', [{ id: 'done', name: 'Done', type: 'checkbox' }, { id: 'note', name: 'Note', type: 'text' }], [{ title: 'Elm St', props: { note: 'roof' } }, { title: 'Oak Ave' }]);
+  // Opening it keeps a copy on this device.
+  const kept = () =>
+    page.evaluate(
+      (id) =>
+        new Promise<number>((ok) => {
+          const r = indexedDB.open('oyn-offline');
+          r.onsuccess = () => {
+            const q = r.result.transaction('meta').objectStore('meta').get('db:' + id);
+            q.onsuccess = () => ok(q.result?.value?.rows?.length ?? 0);
+            q.onerror = () => ok(0);
+          };
+          r.onerror = () => ok(0);
+        }),
+      id,
+    );
+  await expect.poll(kept, { timeout: 20_000 }).toBe(2);
+  // Someone else changes the note while this device is still online: it must survive this device's offline edit.
+  const rows = await (await page.request.get(`/api/databases/${id}`)).json();
+  const elm = rows.rows.find((r: { title: string }) => r.title === 'Elm St');
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await context.setOffline(true);
+  await page.locator('ul.tree[role=tree] a', { hasText: 'Site visits' }).click();
+  await expect(page.locator('.db-offline')).toContainText('copy saved on this device');
+  await expect(page.locator('.db tbody tr')).toHaveCount(2);
+  await page.locator('.db tbody tr').first().getByRole('checkbox', { name: 'Done' }).check();
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), `oyn:rowq:${elm.id}`)).toContain('"done":true');
+  expect(await page.request.patch(`/api/pages/${elm.id}`, { data: { props: { note: 'roof and gutters' } } }).then((r) => r.ok())).toBeTruthy();
+  await context.setOffline(false);
+  await expect.poll(() => valueOf(page, id, 'Elm St', 'done'), { timeout: 15_000 }).toBe(true);
+  expect(await valueOf(page, id, 'Elm St', 'note')).toBe('roof and gutters');
+  await expect.poll(() => page.evaluate((k) => localStorage.getItem(k), `oyn:rowq:${elm.id}`)).toBeNull();
+  // The database's own notice goes once the server answers (the page's notice stays until dismissed, as for any page).
+  await expect(page.locator('.db-offline')).toHaveCount(0);
+});
