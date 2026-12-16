@@ -72,6 +72,8 @@ export type AiDeps = {
   canView?: (id: string) => boolean;
   /** Tests only: a stand-in for api.anthropic.com. */
   baseURL?: string;
+  /** Hosted plan: extra AI use for sale. `start` returns the checkout address for this person. */
+  topup?: AiTopup;
 };
 
 /** Server-wide AI settings (data/ai.json). `shared: false` = people without their own key can't use the server's. */
@@ -87,6 +89,13 @@ const checkModel = (m: unknown): string => {
   return m as string;
 };
 
+export type AiTopup = { price: string; addsUsd: number; start: (userId: string) => Promise<string> };
+
+/** Adds paid-for AI credit for a person. The payment id makes it count once, however often it's reported. */
+export function addAiCredit(db: Store['db'], paymentId: string, userId: string, usd: number): boolean {
+  return db.prepare('INSERT OR IGNORE INTO ai_credits (id, who, micro, created_at) VALUES (?, ?, ?, ?)').run(paymentId, userId, Math.round(usd * 1e6), Date.now()).changes === 1;
+}
+
 /** Who is asking: their user id (null before accounts), whether accounts are on, and whether they run the server. */
 export type AiCaller = { userId: string | null; accounts: boolean; admin: boolean };
 const NOBODY: AiCaller = { userId: null, accounts: false, admin: true };
@@ -97,6 +106,10 @@ export class Ai {
   constructor(private deps: AiDeps) {
     this.file = path.join(deps.dataDir, 'ai.json');
     this.keys = new AiKeys(deps.store, deps.dataDir);
+  }
+
+  get topupStart() {
+    return this.deps.topup?.start;
   }
 
   private read(): Settings {
@@ -135,17 +148,32 @@ export class Ai {
     const s = this.read().monthlyLimitUsd;
     return typeof s === 'number' && s >= 0 ? s : null;
   }
+  /**
+   * Extra credit left: what the person bought, minus what they used past each month's allowance.
+   * Months are counted against today's allowance, which is fixed in hosted mode.
+   */
+  creditMicro(who: AiCaller = NOBODY): number {
+    const limit = this.limitUsd();
+    if (limit === null) return 0;
+    const db = this.deps.store.db;
+    const id = who.userId ?? '';
+    const bought = (db.prepare('SELECT COALESCE(SUM(micro), 0) AS n FROM ai_credits WHERE who = ?').get(id) as { n: number }).n;
+    if (!bought) return 0;
+    const over = (db.prepare('SELECT COALESCE(SUM(MAX(cost_micro - ?, 0)), 0) AS n FROM ai_usage WHERE who = ?').get(Math.round(limit * 1e6), id) as { n: number }).n;
+    return Math.max(0, bought - over);
+  }
   /** What this person has used this month on the server's key. */
   usage(who: AiCaller = NOBODY) {
     const r = this.deps.store.db.prepare('SELECT calls, cost_micro FROM ai_usage WHERE month = ? AND who = ?').get(month(), who.userId ?? '') as { calls: number; cost_micro: number } | undefined;
     const limit = this.limitUsd();
     const spent = (r?.cost_micro ?? 0) / 1e6;
-    return { calls: r?.calls ?? 0, spentUsd: Math.round(spent * 10000) / 10000, limitUsd: limit, percent: limit ? Math.min(100, Math.round((spent / limit) * 100)) : null, resetsOn: nextMonth() };
+    const credit = this.creditMicro(who) / 1e6;
+    return { calls: r?.calls ?? 0, spentUsd: Math.round(spent * 10000) / 10000, limitUsd: limit, percent: limit ? Math.min(100, Math.round((spent / limit) * 100)) : null, resetsOn: nextMonth(), creditUsd: Math.round(credit * 100) / 100 };
   }
-  /** Throws once the person's allowance is used up. */
+  /** Throws once the person's allowance and any extra credit are used up. */
   allow(who: AiCaller = NOBODY) {
     const u = this.usage(who);
-    if (u.limitUsd !== null && u.spentUsd >= u.limitUsd) {
+    if (u.limitUsd !== null && u.spentUsd >= u.limitUsd && this.creditMicro(who) <= 0) {
       const when = new Date(u.resetsOn + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
       throw new LimitReached(`You’ve used this month’s AI allowance. It resets on ${when}. Your notes are fine and everything else keeps working.`);
     }
@@ -168,7 +196,8 @@ export class Ai {
 
   /** Which key and model a request from this person uses: their own key first, then the server's if it's shared. */
   pick(who: AiCaller = NOBODY): { apiKey: string; model: string; source: 'yours' | 'server' } | null {
-    const mine = who.accounts && who.userId && !managed() ? this.keys.get(who.userId) : null;
+    // On the hosted plan too: a heavy user can bring their own key instead of buying extra credit.
+    const mine = who.accounts && who.userId ? this.keys.get(who.userId) : null;
     if (mine) return { apiKey: mine.apiKey, model: MODELS.some((x) => x.id === mine.model) ? (mine.model as string) : this.model(), source: 'yours' };
     const server = this.key();
     if (server && (!who.accounts || who.admin || this.shared())) return { apiKey: server, model: this.model(), source: 'server' };
@@ -198,6 +227,8 @@ export class Ai {
       managed: managed(),
       limitFromHost: envLimit() !== null,
       usage: this.usage(who),
+      // Hosted plan: a person can buy extra AI use once their allowance runs out.
+      topup: this.deps.topup && who.userId && this.limitUsd() !== null ? { price: this.deps.topup.price, addsUsd: this.deps.topup.addsUsd } : null,
     };
   }
   /** Server settings: the admin's key, the default model, and whether others may use the key. */
@@ -224,7 +255,6 @@ export class Ai {
   }
   /** A person's own key and model. */
   saveMine(b: { apiKey?: unknown; model?: unknown }, who: AiCaller) {
-    if (managed()) throw new BadRequest('AI is included with your plan, so there’s no key to add.');
     if (!who.accounts || !who.userId) throw new BadRequest('Personal keys are for when accounts are on. Use the server key in AI settings.');
     if (b.apiKey !== undefined) {
       if (b.apiKey === null || b.apiKey === '') this.keys.remove(who.userId);
@@ -392,6 +422,12 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     if (access && !access.admin(c)) throw new Forbidden('Only the person who runs this server can change the server’s AI key. Add your own key instead.');
   };
   app.get('/api/ai/settings', (c) => c.json(ai.settings(caller(c))));
+  // Hosted plan: start paying for extra AI use (the host makes a Stripe checkout for this person).
+  app.post('/api/ai/topup', async (c) => {
+    const who = caller(c);
+    if (!ai.topupStart || !who.userId) throw new NotFound('Extra AI credit isn’t offered here.');
+    return c.json({ url: await ai.topupStart(who.userId) });
+  });
   app.put('/api/ai/settings', async (c) => (adminOnly(c), c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown; shared?: unknown; monthlyLimitUsd?: unknown }, caller(c)))));
   // Anyone signed in: their own key and model.
   app.put('/api/ai/my-key', async (c) => c.json(ai.saveMine((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown }, caller(c))));

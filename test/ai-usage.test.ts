@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/server/app.js';
 import { fakeAnthropic } from './fake-anthropic.js';
-import { costMicro } from '../src/server/ai.js';
+import { costMicro, addAiCredit } from '../src/server/ai.js';
 
 const PORT = 3963;
 const fake = fakeAnthropic(PORT);
@@ -156,5 +156,30 @@ describe('hosted plan (AI included)', () => {
     await req('PUT', '/api/ai/settings', { apiKey: KEY });
     expect((await req('PUT', '/api/ai/settings', { monthlyLimitUsd: 5 })).status).toBe(400);
     expect((await (await req('POST', '/api/ai/test')).json()).error).toMatch(/AI allowance/);
+  });
+});
+
+describe('extra AI credit (hosted top-up)', () => {
+  it('is used only after the monthly allowance, counts each payment once, and runs out', async () => {
+    const { made, req } = server();
+    await req('PUT', '/api/ai/settings', { apiKey: KEY, monthlyLimitUsd: 0.05 });
+    Object.assign(fake.usage, { input_tokens: 1000, output_tokens: 1000 }); // $0.024 per request on Opus 5.5
+    for (let i = 0; i < 3; i++) await req('POST', '/api/ai/test'); // $0.072: allowance used
+    expect((await (await req('POST', '/api/ai/test')).json()).ok).toBe(false);
+
+    // $0.05 of credit: $0.022 already went past the allowance, so $0.028 is left.
+    expect(addAiCredit(made.db, 'cs_test_1', 'owner', 0.05)).toBe(true);
+    expect(addAiCredit(made.db, 'cs_test_1', 'owner', 0.05)).toBe(false); // the same payment again
+    let s = await (await req('GET', '/api/ai/settings')).json();
+    expect(s.usage.creditUsd).toBe(0.03);
+    expect(await (await req('POST', '/api/ai/test')).json()).toMatchObject({ ok: true }); // uses credit: $0.096 spent
+    s = await (await req('GET', '/api/ai/settings')).json();
+    expect(s.usage.creditUsd).toBe(0); // 0.05 - (0.096 - 0.05) = 0.004, shown rounded
+    expect(await (await req('POST', '/api/ai/test')).json()).toMatchObject({ ok: true }); // $0.004 left still allows one
+    expect((await (await req('POST', '/api/ai/test')).json()).error).toMatch(/AI allowance/);
+
+    // Without a hosted top-up, there's nothing to buy.
+    expect(s.topup).toBeNull();
+    expect((await req('POST', '/api/ai/topup')).status).toBe(404);
   });
 });

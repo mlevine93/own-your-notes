@@ -9,7 +9,7 @@ Last updated: 2026-12-16, 19:45 UTC (everything merged today: API + connector, d
 |---|---|---|---|
 | Page history | 7 days Free, 30 Plus, 90 Business ([pricing](https://www.notion.com/pricing)) | Unlimited, every version kept, restore adds a new version | Have |
 | Edits from two devices at once | Real-time merge | Live merge (Yjs); every merged state still saved in History | Have (browser test: two devices) |
-| Offline edits | Offline mode since Aug 2025; databases sync 50 rows, first view only ([source](https://saasprobe.pages.dev/insights/notion-2026-controversies/)) | Edits kept in the browser and sent when the server is back. Every page is also copied to the device in the background, so pages you never opened can still be read offline (browser tests for both). Databases offline: not yet | Partial |
+| Offline edits | Offline mode since Aug 2025; databases sync 50 rows, first view only ([source](https://saasprobe.pages.dev/insights/notion-2026-controversies/)) | Edits kept in the browser and sent when the server is back. Every page is also copied to the device in the background, so pages you never opened can still be read offline (browser tests for both). Databases too: every row and every view open offline, and changed values wait on the device (even if the tab closes) until the connection is back. Only the changed values are sent, so someone else's edits to other columns are kept. New rows, properties and views need a connection | Have (browser tests: pages, and a database opened, edited offline and synced) |
 | Trash | Has a trash (retention period not checked this session) | Kept until you empty it; empty requires typing DELETE and takes a backup first | Have |
 | Plain-file copy of your notes | Manual export only, can take up to 30 hours, link expires in 7 days ([help](https://www.notion.com/help/export-your-content)) | Live Markdown + CSV copy on disk, updated seconds after each change | Have |
 | Automatic backups | None you control | Daily full database snapshot, 14 kept, plus "take one now" | Have |
@@ -59,12 +59,12 @@ Last updated: 2026-12-16, 19:45 UTC (everything merged today: API + connector, d
 | Board view | Yes | Group by a Select or Checkbox field, drag cards between columns, "+ New" per column | Have (browser test: drag, reload) |
 | Calendar view | Yes | Month grid, drag a row to another day (keeps its time), "+" on a day | Have (browser test: add, drag, reload) |
 | Timeline, gallery, list, chart views | Yes | All four. Timeline: day/week/month scale, drag bars to move them or stretch their end date. Gallery: card image from the page cover, a files property, or none. List. Chart: bar, line, donut, count or sum/average of a number, grouped by any property | Have (browser tests for each view, incl. timeline on a phone) |
-| Drag on phones | Yes | Board cards get a "Move to" picker on touch screens; timeline bars open a date dialog on tap; calendar drag is desktop-only | Partial (calendar on phones) |
+| Drag on phones | Yes | Board cards get a "Move to" picker on touch screens; timeline bars open a date dialog on tap; calendar entries open a dialog on tap to move them to another day (time kept) or open the page | Have (browser tests at 390px with touch for all three) |
 | Property types | ~20 | Text, number (number, %, currency formats), checkbox, date (with time and end date), select, multi-select, status, person, files, URL, email, phone, relation, rollup, formula, created time, edited time | Have (unit + browser tests). Missing: unique ID, button, verification, created by / edited by |
 | Multi-select | Yes | Pick or add options from the cell | Have (browser test) |
 | Rename an option | Yes | Renaming a select, multi-select or status option updates every row and saved filter that uses it; each changed row keeps its old value in history | Have (unit + browser test) |
 | Relation | Yes | Link rows from any database; one-way or two-way (the other database gets a paired column kept in step, each change saved as a version); CSV and Markdown copies show titles | Have (browser + unit test) |
-| Person, rollup, formula, files, status | Yes | Formula: Notion formulas 2.0 subset (if/ifs/let/map/filter, dates, text, lists, prop(), relations). Rollup: 23 calculations. Status: To-do / In progress / Complete groups. Files: uploads and links. Person: pick people from the workspace (linked to their account, shown by their current name everywhere, including the CSV and Markdown copies) or type any name. Notion API import links people whose email matches an account here | Have (unit + browser tests). Missing: a "Me" filter and notifications when you're assigned |
+| Person, rollup, formula, files, status | Yes | Formula: Notion formulas 2.0 subset (if/ifs/let/map/filter, dates, text, lists, prop(), relations). Rollup: 23 calculations. Status: To-do / In progress / Complete groups. Files: uploads and links. Person: pick people from the workspace (linked to their account, shown by their current name everywhere, including the CSV and Markdown copies) or type any name. A "Me" filter shows each person the rows they're on (before accounts are turned on, "Me" is the server's one owner). Notion API import links people whose email matches an account here | Have (unit + browser tests). Missing: notifications when you're assigned |
 | Sort, filter, group | Saved per view | Filter builder with and/or groups, relative dates (today, next week...), multi-level sort, group by any property with collapsible groups, column calculations (sum, average, % checked...), all saved per view | Have (unit + browser tests) |
 | Rows are pages | Yes | Yes | Have |
 | Inline databases | Yes | Type /database in any page: a full database lives inside the page with every view. Markdown copy of the page includes its table. Notion import (zip and account) puts inline databases back inside their page | Have (unit + browser tests; zip case tested on a hand-built export laid out like Notion's, the real fixture has none) |
@@ -104,7 +104,7 @@ Last updated: 2026-12-16, 19:45 UTC (everything merged today: API + connector, d
 
 ## Who is closing what (parallel work since 2026-12-16)
 Merged into main today: API + connector (PR 2), teams/sharing/comments (PR 3), databases (PR 4, 6, 7), phone/desktop apps + AI (PR 5), per-person AI keys (PR 8). Still open:
-- Databases thread: Person linked to workspace accounts, calendar drag on phones, offline databases.
+- Databases thread: done for now (Person linked to accounts in PR 11; "Me" filter, calendar on phones and offline databases in the latest database PR).
 - Teams thread: teamspaces, link sharing and access requests are in PR 12; SAML/SCIM skipped for now.
 - QA thread ("Stress-test Own Your Notes like a Notion veteran"): finds and fixes rough edges in daily use.
 - Hosted launch and pricing thread: plan only, nothing bought.
@@ -114,5 +114,5 @@ Merged into main today: API + connector (PR 2), teams/sharing/comments (PR 3), d
 ## Biggest editor gaps left, in order
 1. Synced blocks from Notion's HTML export (needs a real export that has one to see the markup).
 2. Browser tests for table and file blocks.
-3. Offline copies of databases.
+3. Offline: new database rows and property changes still need a connection (values can be changed offline).
 4. Run the API import and the Claude/ChatGPT connector against real accounts (needs a public server; waits on Mack's go).

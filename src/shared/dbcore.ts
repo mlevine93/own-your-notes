@@ -162,6 +162,9 @@ export class Computer {
    * people: names of the workspace's people by user id. A person value is either a person's
    * account ("user:<id>", shown by their current name) or a plain name typed in.
    */
+  /** The person looking: their user id, for the "Me" filter. */
+  me: string | null = null;
+
   constructor(dbs: DbInfo[], private now: () => Date = () => new Date(), people?: Record<string, string> | Map<string, string>) {
     if (people) this.people = people instanceof Map ? people : new Map(Object.entries(people));
     for (const d of dbs) {
@@ -376,6 +379,9 @@ export function kindOf(col: Column, comp?: Computer, db?: DbInfo): Kind {
       return 'text';
   }
 }
+
+/** Filter value for a Person property meaning "whoever is looking". */
+export const ME = '@me';
 
 /** A person value that points at an account: "user:<id>". */
 export const USER_PREFIX = 'user:';
@@ -677,6 +683,11 @@ export function applyView(db: DbInfo, comp: Computer, view: Partial<View>, now =
         if (isGroup(x)) return x.rules.length ? test(x, r) : true;
         const col = db.schema.find((c) => c.id === x.col);
         if (!col) return true;
+        if (col.type === 'person' && x.value === ME && (x.op === 'contains' || x.op === 'not_contains')) {
+          // "Me" means whoever is looking, so one saved view shows each person their own rows.
+          const has = !!comp.me && asList(comp.value(r.id, col)).includes(USER_PREFIX + comp.me);
+          return x.op === 'contains' ? has : !has;
+        }
         return matchRule(x, col, comp.display(col, comp.value(r.id, col)), kinds.get(col.id)!, now);
       });
       return g.mode === 'or' ? results.some(Boolean) : results.every(Boolean);

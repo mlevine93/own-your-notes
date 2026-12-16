@@ -319,6 +319,15 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (month, who)
   );
   `,
+  `
+  -- Extra AI credit a person bought (hosted plan top-up). Used only after the monthly allowance runs out; doesn't expire.
+  CREATE TABLE ai_credits (
+    id         TEXT PRIMARY KEY,                    -- the payment's id (Stripe Checkout session), so a payment counts once
+    who        TEXT NOT NULL,
+    micro      INTEGER NOT NULL,                    -- millionths of a US dollar of Claude use
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function migrate(db: Migratable) {

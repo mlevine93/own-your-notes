@@ -1,7 +1,7 @@
 // A database: its views as tabs, the toolbar (search, filters, sorts, columns) and the chosen view.
-import { usePeople, peopleMap } from './people';
+import { usePeople, peopleMap, useMe } from './people';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, type TreeItem } from '../api';
+import { api, type TreeItem } from '../api';
 import { Computer, applyView, type Column, type View, type DbInfo, type ViewType } from '../../shared/dbcore';
 import { VIEW_LABEL, newId, type Row, type SaveRow, type AddRow, type ViewProps } from './shared';
 import { ColumnEditor } from './cells';
@@ -18,6 +18,11 @@ import { FilterBar, FilterChips, countRules } from './FilterBar';
 import { SortMenu } from './SortMenu';
 import { PropertiesMenu, GroupControl } from './PropertiesMenu';
 import { kindOf } from '../../shared/dbcore';
+import { DEMO } from '../demo';
+import { keepDatabase, keptDatabase, unreachable, type DbCopy } from '../offline';
+import { queueRowEdit, sendRowEdit, waitingRows, dropRowEdit } from './rowqueue';
+
+const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Views offered in "+ Add view", in menu order. */
 const ADDABLE: ViewType[] = ['table', 'board', 'calendar', 'list', 'gallery', 'timeline', 'chart'];
@@ -43,16 +48,39 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
   const [panel, setPanel] = useState<'filter' | 'sort' | 'props' | null>(null);
   const togglePanel = (p: 'filter' | 'sort' | 'props') => setPanel((cur) => (cur === p ? null : p));
 
+  const fail = (e: unknown) =>
+    setErr(unreachable(e) ? 'Can’t reach the server, so that change wasn’t saved. With no connection you can change values in rows; new rows, properties and views need the connection.' : (e as Error).message);
+  /** Set when the server can't be reached: what is shown is this device's copy. */
+  const [offline, setOffline] = useState<string | null>(null);
+  const show = (d: DbCopy) => {
+    setSchema(d.page.schema ?? []);
+    const vs = d.page.views?.length ? d.page.views : [{ id: 'table', name: 'Table', type: 'table' as const }];
+    setViews(vs);
+    setViewIdState((cur) => (vs.some((v) => v.id === cur) ? cur : vs[0].id));
+    // Edits made on this device that the server hasn't confirmed yet stay on screen.
+    const waiting = waitingRows(id);
+    setRows(d.rows.map((r) => {
+      const w = waiting.get(r.id);
+      return w ? { ...r, ...(w.title !== undefined ? { title: w.title } : {}), props: { ...r.props, ...w.props } } : r;
+    }));
+    setRelated(d.related ?? []);
+    setTitle(d.page.title);
+    return waiting;
+  };
   const load = () =>
     api.database(id).then((d) => {
-      setSchema(d.page.schema ?? []);
-      const vs = d.page.views?.length ? d.page.views : [{ id: 'table', name: 'Table', type: 'table' as const }];
-      setViews(vs);
-      setViewIdState((cur) => (vs.some((v) => v.id === cur) ? cur : vs[0].id));
-      setRows(d.rows);
-      setRelated(d.related ?? []);
-      setTitle(d.page.title);
-    }).catch((e) => setErr(e.message));
+      setOffline(null);
+      const waiting = show(d);
+      if (!DEMO) void keepDatabase(id, d);
+      for (const rowId of waiting.keys()) if (d.rows.some((r) => r.id === rowId)) sendRow(rowId);
+    }).catch(async (e) => {
+      // No connection: open the copy kept on this device.
+      const k = !DEMO && unreachable(e) ? await keptDatabase(id) : undefined;
+      if (k) {
+        show(k.value);
+        setOffline(`Can’t reach the server. This is the copy saved on this device on ${when(k.at)}. Changes to values are kept here and sent when the connection is back.`);
+      } else setErr(unreachable(e) ? 'Can’t reach the server, and this database hasn’t been saved on this device yet.' : (e as Error).message);
+    });
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -65,7 +93,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
   const pendingViews = useRef<View[] | null>(null);
   const sendViews = (next: View[], keepalive = false) => {
     pendingViews.current = null;
-    api.setViews(id, next, keepalive).catch((e) => setErr((e as Error).message));
+    api.setViews(id, next, keepalive).catch(fail);
   };
   // Clicks save at once; typing in the search box waits for a pause. A waiting change is still sent
   // if the tab closes or the person leaves this database first.
@@ -93,42 +121,67 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
   // Rows of linked databases that point back at this one see this database's live edits too.
   const db: DbInfo = useMemo(() => ({ id, title, schema, rows }), [id, title, schema, rows]);
   const people = usePeople();
-  const comp = useMemo(() => new Computer([db, ...related.filter((r) => r.id !== id)], undefined, peopleMap(people)), [db, related, id, people]);
+  const me = useMe();
+  const comp = useMemo(() => {
+    const c = new Computer([db, ...related.filter((r) => r.id !== id)], undefined, peopleMap(people));
+    c.me = me;
+    return c;
+  }, [db, related, id, people, me]);
   const shown = useMemo(() => (view ? (applyView(db, comp, view) as Row[]) : rows), [db, comp, view, rows]);
 
   // Latest row values, and one save at a time per row, so quick edits never race each other.
   const rowsRef = useRef<Row[]>([]);
   rowsRef.current = rows;
   const queues = useRef(new Map<string, Promise<void>>());
+  /** Send what is waiting for a row, one request at a time per row. */
+  const sendRow = (rowId: string, reloadAfter = false) => {
+    const prev = queues.current.get(rowId) ?? Promise.resolve();
+    const job = prev.then(async () => {
+      try {
+        const rev = await sendRowEdit(rowId);
+        if (rev === null) return;
+        setRows((rs) => {
+          const n = rs.map((r) => (r.id === rowId ? { ...r, head_rev: rev, updated_at: Date.now() } : r));
+          rowsRef.current = n;
+          return n;
+        });
+        if (reloadAfter) void load();
+      } catch (e) {
+        if (unreachable(e)) {
+          // Kept on this device; sent again when the connection is back (see the effect below).
+          setOffline((o) => o ?? 'Can’t reach the server. Your changes are kept on this device and sent when the connection is back.');
+          return;
+        }
+        dropRowEdit(rowId);
+        setErr((e as Error).message);
+        await load();
+      }
+    });
+    queues.current.set(rowId, job);
+  };
   const saveRow: SaveRow = (rowId, patch) => {
     setRows((rs) => {
       const n = rs.map((r) => (r.id === rowId ? { ...r, ...(patch.title !== undefined ? { title: patch.title } : {}), props: patch.props ? { ...r.props, ...patch.props } : r.props } : r));
       rowsRef.current = n;
       return n;
     });
-    const prev = queues.current.get(rowId) ?? Promise.resolve();
-    const job = prev.then(async () => {
-      const cur = rowsRef.current.find((r) => r.id === rowId);
-      if (!cur) return;
-      try {
-        const res = await api.patch(rowId, { title: cur.title, props: cur.props });
-        setRows((rs) => {
-          const n = rs.map((r) => (r.id === rowId ? { ...r, head_rev: res.rev, updated_at: Date.now() } : r));
-          rowsRef.current = n;
-          return n;
-        });
-        if (patch.title !== undefined) onTreeChange();
-        // A two-way relation also changed the linked rows; fetch them.
-        if (patch.props && schema.some((c) => c.type === 'relation' && c.backCol && c.id in patch.props!)) void load();
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 409) {
-          setErr('That row was changed somewhere else. Your edit is kept in the row’s History; showing the newest values.');
-        } else setErr((e as Error).message);
-        await load();
-      }
-    });
-    queues.current.set(rowId, job);
+    queueRowEdit(id, rowId, patch);
+    // A two-way relation also changes the linked rows; fetch them after.
+    sendRow(rowId, !!patch.props && schema.some((c) => c.type === 'relation' && c.backCol && c.id in patch.props!));
+    if (patch.title !== undefined) void queues.current.get(rowId)?.then(onTreeChange);
   };
+  // Back online: send what waited, then show the server's newest values.
+  useEffect(() => {
+    if (!offline) return;
+    const retry = () => void load();
+    window.addEventListener('online', retry);
+    const t = window.setInterval(retry, 10_000);
+    return () => {
+      window.removeEventListener('online', retry);
+      window.clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offline, id]);
 
   const fresh = useRef(new Set<string>());
   const addRow: AddRow = async (props = {}) => {
@@ -140,7 +193,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
       if (Object.keys(props).length) void load();
       onTreeChange();
     } catch (e) {
-      setErr((e as Error).message);
+      fail(e);
     }
   };
 
@@ -154,7 +207,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
       // option values in rows; use its version.
       if (renamed || next.some((c) => c.type === 'relation') || next.length !== schema.length) await load();
     } catch (e) {
-      setErr((e as Error).message);
+      fail(e);
       void load();
     }
   };
@@ -243,6 +296,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
           <PropertiesMenu schema={schema} hidden={view.hidden ?? []} onChange={(h) => patchView({ hidden: h })} onClose={() => setPanel(null)} />
         )}
       </div>
+      {offline && <div className="notice db-offline" role="status">{offline}</div>}
       {err && <div className="error-banner" role="alert">{err} <button className="link" onClick={() => setErr(null)}>Dismiss</button></div>}
 
       {view && <ViewBody {...viewProps(view)} />}
