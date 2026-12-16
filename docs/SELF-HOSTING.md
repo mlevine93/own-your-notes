@@ -53,7 +53,7 @@ Everything lives in `./data` next to `docker-compose.yml`:
 |---|---|
 | `notes.db` | Every page and every saved version |
 | `markdown/` | Every page as a `.md` file and every database as `.csv`, updated seconds after each change. Readable with no app at all |
-| `backups/` | A full copy of the database once a day, last 14 kept |
+| `backups/` | A full copy of the database once a day: one per day for the last 14 days, plus the 10 newest |
 | `files/` | Images and attachments |
 | `imports/` | The original Notion .zip files |
 | `ai.json` | The server's Claude API key and AI settings (readable by the server's user only) |
