@@ -21,6 +21,46 @@ export const MODELS = [
 ] as const;
 const DEFAULT_MODEL = 'claude-opus-5-5';
 
+// US dollars per million tokens, from platform.claude.com/docs/en/about-claude/pricing (read 2026-12-16).
+// Cache writes (5-minute) cost 1.25x the input price. Haiku 5.5 costs more once a prompt passes 100,000 tokens.
+type Price = { in: number; out: number; cacheRead: number };
+export const PRICES: Record<string, Price & { long?: Price }> = {
+  'claude-opus-5-5': { in: 4, out: 20, cacheRead: 0.2 },
+  'claude-sonnet-5-5': { in: 2, out: 10, cacheRead: 0.1 },
+  'claude-haiku-5-5': { in: 0.1, out: 0.5, cacheRead: 0.01, long: { in: 0.5, out: 2.5, cacheRead: 0.05 } },
+};
+// A model we don't list (a server-side fallback, say) is counted at Opus 4.8 prices ($5 / $25), the
+// dearest fallback the API picks, so the meter errs toward stopping early rather than late.
+const UNKNOWN_PRICE: Price = { in: 5, out: 25, cacheRead: 0.5 };
+
+export type Usage = { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
+
+/** What one answer cost, in millionths of a US dollar. */
+export function costMicro(model: string, u: Usage): number {
+  const inT = u.input_tokens ?? 0, outT = u.output_tokens ?? 0, rd = u.cache_read_input_tokens ?? 0, wr = u.cache_creation_input_tokens ?? 0;
+  const known = PRICES[model];
+  const p: Price = !known ? UNKNOWN_PRICE : known.long && inT + rd + wr > 100_000 ? known.long : known;
+  // tokens x $/million = millionths of a dollar
+  return Math.ceil(inT * p.in + outT * p.out + rd * p.cacheRead + wr * p.in * 1.25);
+}
+
+/** Thrown when the person has used this month's AI allowance. */
+export class LimitReached extends BadRequest {}
+
+const month = (t = Date.now()) => new Date(t).toISOString().slice(0, 7); // "2026-12", UTC
+const nextMonth = (t = Date.now()) => {
+  const d = new Date(t);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+};
+const envLimit = () => {
+  const v = process.env.OYN_AI_MONTHLY_LIMIT_USD;
+  if (v === undefined || v.trim() === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+/** Hosted mode: the host supplies the key and model and sets the limit; people can't change them. */
+const managed = () => process.env.OYN_AI_MANAGED === '1';
+
 export type AiDeps = {
   store: Store;
   dataDir: string;
@@ -30,11 +70,13 @@ export type AiDeps = {
   canView?: (id: string, c: Context) => boolean;
   canEdit?: (id: string, c: Context) => boolean;
   isAdmin?: (c: Context) => boolean;
+  /** Whose monthly AI allowance a request counts against: the signed-in person ('' without accounts). */
+  personOf?: (c: Context) => string;
   /** Tests only: a stand-in for api.anthropic.com. */
   baseURL?: string;
 };
 
-type Settings = { apiKey?: string; model?: string };
+type Settings = { apiKey?: string; model?: string; monthlyLimitUsd?: number };
 
 export class Ai {
   private file: string;
@@ -50,24 +92,83 @@ export class Ai {
     }
   }
   key() {
+    if (managed()) return process.env.OYN_ANTHROPIC_API_KEY || '';
     return this.read().apiKey || process.env.OYN_ANTHROPIC_API_KEY || '';
   }
   model() {
+    const ok = (m: unknown) => MODELS.some((x) => x.id === m);
+    const env = process.env.OYN_AI_MODEL;
+    if (managed() && ok(env)) return env as string;
     const m = this.read().model;
-    return MODELS.some((x) => x.id === m) ? (m as string) : DEFAULT_MODEL;
+    return ok(m) ? (m as string) : ok(env) ? (env as string) : DEFAULT_MODEL;
   }
+
+  // ----- monthly allowance -----
+  /** Dollars per person per month, or null for no limit. A limit set by the host (environment) wins. */
+  limitUsd(): number | null {
+    const e = envLimit();
+    if (e !== null) return e;
+    const s = this.read().monthlyLimitUsd;
+    return typeof s === 'number' && s >= 0 ? s : null;
+  }
+  private person() {
+    const c = this.req.getStore();
+    return (c && this.deps.personOf?.(c)) || '';
+  }
+  /** What the person asking has used this month. */
+  usage(who = this.person()) {
+    const r = this.deps.store.db.prepare('SELECT calls, cost_micro FROM ai_usage WHERE month = ? AND who = ?').get(month(), who) as { calls: number; cost_micro: number } | undefined;
+    const limit = this.limitUsd();
+    const spent = (r?.cost_micro ?? 0) / 1e6;
+    return { calls: r?.calls ?? 0, spentUsd: Math.round(spent * 10000) / 10000, limitUsd: limit, percent: limit ? Math.min(100, Math.round((spent / limit) * 100)) : null, resetsOn: nextMonth() };
+  }
+  /** Call before every request to Claude. Throws once the person's allowance is used up. */
+  allow() {
+    const u = this.usage();
+    if (u.limitUsd !== null && u.spentUsd >= u.limitUsd) {
+      const when = new Date(u.resetsOn + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+      throw new LimitReached(`You’ve used this month’s AI allowance. It resets on ${when}. Your notes are fine and everything else keeps working.`);
+    }
+  }
+  /** Call after every answer from Claude, with its usage, so the allowance stays exact. */
+  record(msg: { model?: string; usage?: Usage | null }) {
+    if (!msg?.usage) return;
+    const u = msg.usage;
+    const cost = costMicro(msg.model || this.model(), u);
+    this.deps.store.db
+      .prepare(
+        `INSERT INTO ai_usage (month, who, calls, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_micro)
+         VALUES (?, ?, 1, ?, ?, ?, ?, ?)
+         ON CONFLICT(month, who) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens,
+           output_tokens = output_tokens + excluded.output_tokens, cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens,
+           cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens, cost_micro = cost_micro + excluded.cost_micro`,
+      )
+      .run(month(), this.person(), u.input_tokens ?? 0, u.output_tokens ?? 0, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0, cost);
+  }
+
   settings() {
     const k = this.key();
+    const m = managed();
     return {
       configured: !!k,
-      fromEnv: !this.read().apiKey && !!process.env.OYN_ANTHROPIC_API_KEY,
-      keyHint: k ? `…${k.slice(-4)}` : null,
+      fromEnv: m || (!this.read().apiKey && !!process.env.OYN_ANTHROPIC_API_KEY),
+      keyHint: m ? null : k ? `…${k.slice(-4)}` : null,
       model: this.model(),
       models: MODELS,
+      managed: m,
+      limitFromHost: envLimit() !== null,
+      usage: this.usage(),
     };
   }
-  save(b: { apiKey?: unknown; model?: unknown }) {
+  save(b: { apiKey?: unknown; model?: unknown; monthlyLimitUsd?: unknown }) {
+    if (managed() && (b.apiKey !== undefined || b.model !== undefined)) throw new BadRequest('AI is included with your plan, so the key and model are set for you.');
+    if (b.monthlyLimitUsd !== undefined && envLimit() !== null) throw new BadRequest('The monthly limit is set by whoever runs this server.');
     const cur = this.read();
+    if (b.monthlyLimitUsd !== undefined) {
+      if (b.monthlyLimitUsd === null || b.monthlyLimitUsd === '') delete cur.monthlyLimitUsd;
+      else if (typeof b.monthlyLimitUsd !== 'number' || !Number.isFinite(b.monthlyLimitUsd) || b.monthlyLimitUsd < 0 || b.monthlyLimitUsd > 100000) throw new BadRequest('The monthly limit is a dollar amount, like 5.');
+      else cur.monthlyLimitUsd = Math.round(b.monthlyLimitUsd * 100) / 100;
+    }
     if (b.apiKey !== undefined) {
       if (b.apiKey === null || b.apiKey === '') delete cur.apiKey;
       else if (typeof b.apiKey !== 'string' || !/^[\x21-\x7e]{20,300}$/.test(b.apiKey.trim())) throw new BadRequest('That doesn’t look like a Claude API key. It starts with sk-ant-.');
@@ -201,13 +302,15 @@ export function aiRoutes(app: Hono, ai: Ai) {
   app.get('/api/ai/settings', (c) => c.json(ai.settings()));
   app.put('/api/ai/settings', async (c) => {
     if (!ai.admin(c)) return c.json({ error: 'Only the person who runs this server can change the AI key or model.' }, 403);
-    return c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown }));
+    return c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown; monthlyLimitUsd?: unknown }));
   });
 
   // A tiny request, so the person knows the key works before relying on it.
   app.post('/api/ai/test', async (c) => {
     try {
+      ai.allow();
       const r = await ai.client().beta.messages.create({ ...ai.base('low'), max_tokens: 200, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] });
+      ai.record(r);
       return c.json({ ok: true, model: r.model });
     } catch (e) {
       return c.json({ ok: false, error: explainAi(e) }, 200);
@@ -289,12 +392,14 @@ export function aiRoutes(app: Hono, ai: Ai) {
       ];
 
       for (let turn = 0; turn < 5; turn++) {
+        ai.allow();
         const stream = client.beta.messages.stream(
           { ...ai.base('medium'), max_tokens: 32000, system: ASK_SYSTEM, messages, tools },
           { signal },
         );
         stream.on('text', (t) => send({ type: 'text', text: t }));
         const msg = await stream.finalMessage();
+        ai.record(msg);
         if (msg.stop_reason === 'refusal') {
           send({ type: 'text', text: (turn || msg.content.some((x) => x.type === 'text') ? '\n\n' : '') + REFUSED });
           return;
@@ -333,6 +438,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
     }
     const client = ai.client();
 
+    ai.allow();
     return ndjson(async (send, signal) => {
       const stream = client.beta.messages.stream(
         { ...ai.base('low'), max_tokens: 32000, system: WRITE_SYSTEM, messages: [{ role: 'user', content }] },
@@ -340,6 +446,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
       );
       stream.on('text', (t) => send({ type: 'text', text: t }));
       const msg = await stream.finalMessage();
+      ai.record(msg);
       if (msg.stop_reason === 'refusal') throw new BadRequest(REFUSED);
       if (msg.stop_reason === 'max_tokens') send({ type: 'text', text: '\n\n[Stopped: the answer reached its length limit.]' });
     }, c.req.raw.signal);
@@ -366,16 +473,19 @@ export function aiRoutes(app: Hono, ai: Ai) {
     const all = ai.store.database(dbId).rows as { id: string; title: string; props: Record<string, unknown> }[];
     const rows = all.filter((r) => (!wanted || wanted.has(r.id)) && ai.editable(r.id) && (!onlyEmpty || isEmptyValue(r.props?.[col.id])));
     if (rows.length > 500) throw new BadRequest('That’s more than 500 rows. Filter the view or fill in parts.');
+    ai.allow();
 
     return ndjson(async (send, signal) => {
       send({ type: 'start', total: rows.length });
       let next = 0;
       let done = 0;
       let failed = 0;
+      let limit: LimitReached | null = null;
       const worker = async () => {
-        while (next < rows.length && !signal.aborted) {
+        while (next < rows.length && !signal.aborted && !limit) {
           const row = rows[next++];
           try {
+            ai.allow();
             const page = pageText(await notes.get(row.id, { rowLimit: 0 }));
             const msg = await client.beta.messages.create(
               {
@@ -387,6 +497,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
               },
               { signal },
             );
+            ai.record(msg);
             if (msg.stop_reason === 'refusal') throw new BadRequest(REFUSED);
             const t = msg.content.find((x) => x.type === 'text');
             const value = t && t.type === 'text' ? (JSON.parse(t.text) as { value: unknown }).value : null;
@@ -394,6 +505,10 @@ export function aiRoutes(app: Hono, ai: Ai) {
             send({ type: 'row', id: row.id, title: row.title, value });
           } catch (e) {
             if (signal.aborted) return;
+            if (e instanceof LimitReached) {
+              limit = e;
+              return;
+            }
             failed++;
             send({ type: 'row', id: row.id, title: row.title, error: explainAi(e) });
           }
@@ -401,6 +516,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
         }
       };
       await Promise.all([worker(), worker(), worker()]);
+      if (limit) throw limit;
     }, c.req.raw.signal);
   });
 }

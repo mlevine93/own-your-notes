@@ -392,6 +392,7 @@ export function createApp(opts: AppOptions) {
     canView: (id, c) => !!access.role(who(c), id),
     canEdit: (id, c) => atLeast(access.role(who(c), id), 'edit'),
     isAdmin: (c) => !!access.user(who(c))?.is_admin,
+    personOf: (c) => who(c) || '',
   }));
   mcpRoutes(app, apiDeps);
   oauthRoutes(app, { ...apiDeps, password: opts.password, isSignedIn: (c: Context) => {

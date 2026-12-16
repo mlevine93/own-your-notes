@@ -28,6 +28,19 @@ export function AiSettingsPage() {
 
   if (s.preview) return <PreviewAi s={s} run={run} busy={busy} msg={msg} setMsg={setMsg} />;
 
+  if (s.managed)
+    return (
+      <div className="screen ai-settings">
+        <h1>AI</h1>
+        <p className="muted">AI is included with your plan. Ask questions about your notes, rewrite and summarize text, and fill database columns. There’s no key to set up.</p>
+        <UsageCard s={s} setS={setS} run={run} busy={busy} />
+        <p className="small muted">
+          What gets sent to Anthropic: the question or text you pick, and the notes AI needs to answer (found by search). Nothing is sent until you ask. Changes AI makes to your pages are saved as versions you can undo in History.
+        </p>
+        {msg && <p className={msg.ok ? 'good' : 'bad'} role="status">{msg.text}</p>}
+      </div>
+    );
+
   return (
     <div className="screen ai-settings">
       <h1>AI</h1>
@@ -103,11 +116,53 @@ export function AiSettingsPage() {
         </div>
       </section>
 
+      <UsageCard s={s} setS={setS} run={run} busy={busy} />
+
       <p className="small muted">
         What gets sent to Anthropic: the question or text you pick, and the notes AI needs to answer (found by search). Nothing is sent until you ask. Changes AI makes to your pages are saved as versions you can undo in History.
       </p>
       {msg && <p className={msg.ok ? 'good' : 'bad'} role="status">{msg.text}</p>}
     </div>
+  );
+}
+
+const resetDay = (iso: string) => new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' });
+
+/** This month's AI use, and (self-hosted, no limit from the host) a monthly limit per person. */
+function UsageCard({ s, setS, run, busy }: { s: AiSettings; setS: (s: AiSettings) => void; run: (f: () => Promise<void>) => Promise<void>; busy: boolean }) {
+  const u = s.usage;
+  const [limit, setLimit] = useState(u?.limitUsd != null ? String(u.limitUsd) : '');
+  if (!u) return null;
+  const canSet = !s.managed && !s.limitFromHost;
+  return (
+    <section className="card">
+      <h2>This month</h2>
+      {u.limitUsd != null ? (
+        <>
+          <div className="ai-meter" role="meter" aria-label="AI used this month" aria-valuemin={0} aria-valuemax={100} aria-valuenow={u.percent ?? 0}>
+            <span style={{ width: `${u.percent ?? 0}%` }} />
+          </div>
+          <p>
+            {s.managed ? `${u.percent ?? 0}% of this month’s AI used.` : `$${u.spentUsd.toFixed(2)} of $${u.limitUsd.toFixed(2)} used (${u.percent ?? 0}%).`} Resets on {resetDay(u.resetsOn)}.
+          </p>
+        </>
+      ) : (
+        <p>{u.calls ? `$${u.spentUsd.toFixed(2)} of Claude use so far (${u.calls} ${u.calls === 1 ? 'request' : 'requests'}), at Anthropic’s list prices.` : 'No AI use yet this month.'}</p>
+      )}
+      {canSet && (
+        <form
+          className="api-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => setS(await aiApi.save({ monthlyLimitUsd: limit.trim() === '' ? null : Number(limit) })));
+          }}
+        >
+          <label className="small muted" htmlFor="ai-limit">Monthly limit per person, in US dollars (empty = no limit)</label>
+          <input id="ai-limit" className="field" type="number" min="0" step="0.5" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
+          <button className="btn-secondary" disabled={busy}>Save limit</button>
+        </form>
+      )}
+    </section>
   );
 }
 

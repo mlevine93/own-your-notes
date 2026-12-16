@@ -751,3 +751,8 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .oidc-btn { display: flex; }
 .or-line { display: flex; align-items: center; gap: 10px; margin: 4px 0; color: var(--ink-2); font-size: 13px; }
 .or-line::before, .or-line::after { content: ''; flex: 1; border-top: 1px solid var(--line); }
+
+/* AI: this month's use */
+.ai-meter { height: 10px; border-radius: 999px; background: var(--accent-tint, #ffe9e0); overflow: hidden; margin: 4px 0 8px; }
+.ai-meter > span { display: block; height: 100%; background: var(--accent, #ff7849); }
+.api-row > label { flex: 1 1 100%; }

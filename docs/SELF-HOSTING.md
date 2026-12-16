@@ -134,6 +134,10 @@ button. Nothing reloads by itself, so an edit in progress is never cut off.
 | `OYN_OIDC_CLIENT_ID` / `OYN_OIDC_CLIENT_SECRET` | none | The client you made on the provider's side (see below) |
 | `OYN_OIDC_NAME` | `Google` for Google, else `single sign-on` | The button says "Continue with ..." |
 | `OYN_OIDC_DOMAINS` | none | Comma-separated email domains, e.g. `acme.com`. People with a verified email there can join your first workspace as members without an invite. Leave empty to require an invite |
+| `OYN_ANTHROPIC_API_KEY` | none | Optional. A Claude API key for AI, instead of pasting one in AI settings |
+| `OYN_AI_MODEL` | `claude-opus-5-5` | Optional. The model AI uses until someone picks another in AI settings |
+| `OYN_AI_MONTHLY_LIMIT_USD` | none | Optional. Most each person's AI use may cost per calendar month (UTC), in US dollars at Anthropic's list prices, e.g. `2`. Set here, nobody can change it in the app. Without it, the admin can set one in AI settings |
+| `OYN_AI_MANAGED` | off | Hosted plans: `1` means AI is included. The key and model come only from the settings above, and AI settings shows how much of the month's allowance is used instead of a key |
 | `OYN_ALLOW_NO_PASSWORD` | off | Set to `1` only if something in front of the app already handles sign-in |
 
 ## Sign in with Google (or another provider)

@@ -3,7 +3,10 @@ import { ApiError } from './api';
 
 export type AiModel = { id: string; name: string; note: string };
 /** `preview`: the in-browser preview, where AI runs on the viewer's claude.ai account instead of a key. */
-export type AiSettings = { configured: boolean; fromEnv: boolean; keyHint: string | null; model: string; models: AiModel[]; preview?: boolean };
+/** This month's AI use for the person signed in. `limitUsd` null = no limit. */
+export type AiUsage = { calls: number; spentUsd: number; limitUsd: number | null; percent: number | null; resetsOn: string };
+/** `managed`: hosted plan, AI included (no key or model to set). `limitFromHost`: the server's environment sets the limit. */
+export type AiSettings = { configured: boolean; fromEnv: boolean; keyHint: string | null; model: string; models: AiModel[]; preview?: boolean; managed?: boolean; limitFromHost?: boolean; usage?: AiUsage };
 export type AiLine =
   | { type: 'text'; text: string; replace?: boolean }
   | { type: 'status'; text: string }
@@ -23,7 +26,7 @@ async function json<T>(method: string, url: string, body?: unknown): Promise<T> 
 
 export const aiApi = {
   settings: () => json<AiSettings>('GET', '/api/ai/settings'),
-  save: (b: { apiKey?: string | null; model?: string }) => json<AiSettings>('PUT', '/api/ai/settings', b),
+  save: (b: { apiKey?: string | null; model?: string; monthlyLimitUsd?: number | null }) => json<AiSettings>('PUT', '/api/ai/settings', b),
   checkpoint: (pageId: string) => json<{ ok: true }>('POST', '/api/ai/checkpoint', { pageId }),
   test: () => json<{ ok: boolean; model?: string; error?: string }>('POST', '/api/ai/test'),
 };
