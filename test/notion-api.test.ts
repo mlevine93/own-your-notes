@@ -361,3 +361,35 @@ describe('Notion API: columns that only partly survive', async () => {
     expect(cols.Status.groups).toEqual({ 'Not started': 'todo', 'In progress': 'doing', 'In review': 'doing', Done: 'done' });
   });
 });
+
+describe('Notion API: verification and place properties', async () => {
+  const { store, files } = setup();
+  const notion = fakeNotion();
+  const ds = notion.ws.dataSources.get('33333333333333333333333333330000')! as any;
+  ds.properties.Checked = { id: 'vf', name: 'Checked', type: 'verification', description: null, verification: {} };
+  ds.properties.Office = { id: 'pl', name: 'Office', type: 'place', description: null, place: {} };
+  const [launch, hire] = notion.ws.projectRows.map((r) => r.properties as any);
+  launch.Checked = { id: 'vf', type: 'verification', verification: { state: 'verified', verified_by: { object: 'user', id: 'u-dana', type: 'person', person: { email: 'dana@example.com' }, name: 'Dana' }, date: { start: '2026-12-01T10:00:00.000Z', end: '2026-12-08T10:00:00.000Z', time_zone: null } } };
+  hire.Checked = { id: 'vf', type: 'verification', verification: { state: 'unverified', verified_by: null, date: null } };
+  launch.Office = { id: 'pl', type: 'place', place: { name: 'Ferry Building', address: '1 Ferry Building, San Francisco, CA', lat: 37.7955, lon: -122.3937, google_place_id: 'x' } };
+  hire.Office = { id: 'pl', type: 'place', place: null };
+  await new NotionApiImporter(store, files, notion.token, { fetch: notion.fetch, retryDelayMs: 1 }).run();
+  const projects = store.get(byTitle(store, 'Projects')!.id);
+  const cols = Object.fromEntries(projects.schema!.map((c) => [c.name, c]));
+  const props = (t: string) => store.get(byTitle(store, t)!.id).props!;
+
+  it('verification keeps who verified it and the dates; unverified rows are empty', async () => {
+    const { validateColumn, verificationState } = await import('../src/shared/dbcore.js');
+    expect(cols.Checked.type).toBe('verification');
+    expect(validateColumn(cols.Checked)).toBeNull();
+    expect(props('Launch site')[cols.Checked.id]).toEqual({ by: 'Dana', at: '2026-12-01', until: '2026-12-08' });
+    expect(verificationState(props('Launch site')[cols.Checked.id], new Date('2026-12-16T12:00:00'))).toBe('Expired');
+    expect(props('Hire designer')[cols.Checked.id]).toBeNull();
+  });
+
+  it('place keeps the name, address and map point', () => {
+    expect(cols.Office.type).toBe('place');
+    expect(props('Launch site')[cols.Office.id]).toEqual({ address: 'Ferry Building, 1 Ferry Building, San Francisco, CA', lat: 37.7955, lon: -122.3937 });
+    expect(props('Hire designer')[cols.Office.id]).toBeNull();
+  });
+});

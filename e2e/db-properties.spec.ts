@@ -403,3 +403,77 @@ test('ID, Created by, Last edited by, and a button that marks a row done', async
   await expect(ro(rows(page).nth(1), 'Ref')).toHaveText('PL-2');
   await expect(rows(page).nth(1).getByRole('checkbox', { name: 'Done' })).toBeChecked();
 });
+
+test('Verification, Place, and a button that adds a row and opens a page after asking', async ({ page }) => {
+  const id = await newDatabase(page, 'Team wiki');
+  await addColumn(page, 'Checked', 'verification');
+  await addColumn(page, 'Office', 'place');
+  await newRow(page, 'Onboarding');
+  const row = rows(page).nth(0);
+
+  // Verify for a week: the cell says so, and the end date is stored.
+  await row.getByRole('button', { name: 'Checked: not verified' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Checked' });
+  await dialog.getByLabel('Verify for').selectOption({ label: '1 week' });
+  await dialog.getByRole('button', { name: 'Verify', exact: true }).click();
+  await expect(row.getByRole('button', { name: /^Checked: Verified/ })).toBeVisible();
+  const inAWeek = new Date(Date.now() + 7 * 86400_000);
+  const day = `${inAWeek.getFullYear()}-${String(inAWeek.getMonth() + 1).padStart(2, '0')}-${String(inAWeek.getDate()).padStart(2, '0')}`;
+  await expect(row.getByRole('button', { name: /^Checked: Verified/ })).toContainText(`until ${day}`);
+  await expect.poll(async () => { const d = await getDb(page, id); return rowOf(d, 'Onboarding').props[colId(d, 'Checked')]?.until; }).toBe(day);
+
+  // An address, with a map link.
+  await row.getByLabel('Office', { exact: true }).fill('1 Ferry Building, San Francisco');
+  await row.getByLabel('Office', { exact: true }).press('Enter');
+  await expect(row.getByRole('link', { name: 'Map' })).toHaveAttribute('href', 'https://www.openstreetmap.org/search?query=1%20Ferry%20Building%2C%20San%20Francisco');
+  await expect.poll(async () => { const d = await getDb(page, id); return rowOf(d, 'Onboarding').props[colId(d, 'Office')]; }).toEqual({ address: '1 Ferry Building, San Francisco' });
+
+  // Both survive a reload; then the verification can be taken off.
+  await page.reload();
+  await expect(rows(page).nth(0).getByRole('button', { name: /^Checked: Verified/ })).toBeVisible();
+  await expect(rows(page).nth(0).getByLabel('Office', { exact: true })).toHaveValue('1 Ferry Building, San Francisco');
+  await rows(page).nth(0).getByRole('button', { name: /^Checked: Verified/ }).click();
+  await page.getByRole('dialog', { name: 'Checked' }).getByRole('button', { name: 'Remove verification' }).click();
+  await expect(rows(page).nth(0).getByRole('button', { name: 'Checked: not verified' })).toBeVisible();
+  await expect.poll(async () => { const d = await getDb(page, id); return rowOf(d, 'Onboarding').props[colId(d, 'Checked')] ?? null; }).toBeNull();
+
+  // A button that adds a follow-up row here, then opens this row's page, after asking.
+  await addColumn(page, 'Next', 'button', async (p) => {
+    await p.getByLabel('Button text').fill('Plan follow-up');
+    const first = p.getByRole('group', { name: 'Action 1' });
+    await first.getByLabel('What to do').selectOption('add_row');
+    await first.getByLabel('Title of the new row').fill('Follow-up call');
+    await p.getByRole('button', { name: '+ Add action' }).click();
+    const second = p.getByRole('group', { name: 'Action 2' });
+    await second.getByLabel('What to do').selectOption('open');
+    await expect(second.getByLabel('Link to open')).toHaveValue('');
+    await p.getByLabel('Ask before running').check();
+    await p.getByLabel('Question').fill('Add a follow-up call?');
+  });
+  // Cancel does nothing.
+  await rows(page).nth(0).getByRole('button', { name: 'Plan follow-up' }).click();
+  const ask = page.getByRole('alertdialog');
+  await expect(ask).toContainText('Add a follow-up call?');
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(rows(page)).toHaveCount(1);
+  // Continue adds the row and opens the page.
+  const onboarding = rowOf(await getDb(page, id), 'Onboarding').id;
+  await rows(page).nth(0).getByRole('button', { name: 'Plan follow-up' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${onboarding}$`));
+  await expect.poll(async () => (await getDb(page, id)).rows.map((r: any) => r.title).sort()).toEqual(['Follow-up call', 'Onboarding']);
+});
+
+test('a button that adds a row shows the new row right away', async ({ page }) => {
+  await newDatabase(page, 'Visits');
+  await newRow(page, 'Clinic');
+  await addColumn(page, 'Again', 'button', async (p) => {
+    await p.getByLabel('Button text').fill('Book again');
+    const first = p.getByRole('group', { name: 'Action 1' });
+    await first.getByLabel('What to do').selectOption('add_row');
+    await first.getByLabel('Title of the new row').fill('Next visit');
+  });
+  await rows(page).nth(0).getByRole('button', { name: 'Book again' }).click();
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).nth(1).locator('input').first()).toHaveValue('Next visit');
+});

@@ -6,13 +6,24 @@ import { parseFormula, evalFormula, type FNode, FDate, FPage, FormulaError } fro
 export type ColumnType =
   | 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'status' | 'person'
   | 'files' | 'url' | 'email' | 'phone' | 'relation' | 'rollup' | 'formula' | 'created_time' | 'edited_time'
-  | 'created_by' | 'edited_by' | 'unique_id' | 'button';
+  | 'created_by' | 'edited_by' | 'unique_id' | 'button' | 'verification' | 'place';
 
 /** Every column type, in the order the "Property type" menu lists them. */
-export const COLUMN_TYPES: ColumnType[] = ['title', 'text', 'number', 'checkbox', 'date', 'select', 'multi_select', 'status', 'person', 'files', 'url', 'email', 'phone', 'relation', 'rollup', 'formula', 'created_time', 'edited_time', 'created_by', 'edited_by', 'unique_id', 'button'];
+export const COLUMN_TYPES: ColumnType[] = ['title', 'text', 'number', 'checkbox', 'date', 'select', 'multi_select', 'status', 'person', 'files', 'url', 'email', 'phone', 'relation', 'rollup', 'formula', 'created_time', 'edited_time', 'created_by', 'edited_by', 'unique_id', 'button', 'verification', 'place'];
 
-/** A button's action: set a property of the row. value '@me' = whoever clicks, '@now' = the time of the click. */
-export type ButtonAction = { col: string; value: PropValue };
+/**
+ * A button's action, run in order:
+ * - set a property of the row (value '@me' = whoever clicks, '@now' = the time of the click)
+ * - add a row to a database ('' = this one), with a title
+ * - tell the people in one of the row's Person properties (an Inbox item with the message)
+ * - open the row's page or a link
+ */
+export type ButtonAction =
+  | { kind?: 'set'; col: string; value: PropValue }
+  | { kind: 'add_row'; db: string; title: string }
+  | { kind: 'notify'; col: string; message: string }
+  | { kind: 'open'; url: string };
+export const isSetAction = (a: ButtonAction): a is { kind?: 'set'; col: string; value: PropValue } => !a.kind || a.kind === 'set';
 
 export type StatusGroup = 'todo' | 'doing' | 'done';
 export type NumberFormat = 'number' | 'comma' | 'percent' | 'dollar' | 'euro' | 'pound' | 'yen';
@@ -46,12 +57,37 @@ export type Column = {
   format?: NumberFormat;
   /** unique_id: text shown before the number, e.g. "TASK" for TASK-12 */
   prefix?: string;
-  /** button: what a click does */
-  button?: { label: string; actions: ButtonAction[] };
+  /** button: what a click does; confirm: a question asked first */
+  button?: { label: string; actions: ButtonAction[]; confirm?: string };
 };
 
 export type FileRef = { name: string; url: string };
-export type PropValue = string | number | boolean | string[] | FileRef[] | null;
+/** A verified page: who verified it ("user:<id>" or a name), when, and until which day (null: no end). Unverified is null. */
+export type Verification = { by: string | null; at: string; until: string | null };
+/** A place: the address as written, and where it is when known. */
+export type Place = { address: string; lat?: number; lon?: number };
+export type PropValue = string | number | boolean | string[] | FileRef[] | Verification | Place | null;
+
+export const isVerification = (v: unknown): v is Verification => !!v && typeof v === 'object' && !Array.isArray(v) && typeof (v as Verification).at === 'string';
+export const isPlace = (v: unknown): v is Place => !!v && typeof v === 'object' && !Array.isArray(v) && typeof (v as Place).address === 'string';
+/** Verified, Expired (its end date has passed) or null (not verified). */
+export function verificationState(v: unknown, now: Date): 'Verified' | 'Expired' | null {
+  if (!isVerification(v)) return null;
+  if (v.until && v.until < ymd(now)) return 'Expired';
+  return 'Verified';
+}
+/** "Verified by Ana until 2026-12-23", with "(expired)" once the end date has passed. */
+export function verificationText(v: unknown, nameOf: (x: string) => string, now: Date): string {
+  if (!isVerification(v)) return '';
+  const who = v.by ? ` by ${nameOf(v.by)}` : '';
+  const until = v.until ? ` until ${dateText(v.until)}` : '';
+  return `Verified${who}${until}${verificationState(v, now) === 'Expired' ? ' (expired)' : ''}`;
+}
+/** A map of the place (OpenStreetMap): its point when known, else a search for the address. */
+export function placeLink(p: Place): string {
+  if (typeof p.lat === 'number' && typeof p.lon === 'number') return `https://www.openstreetmap.org/?mlat=${p.lat}&mlon=${p.lon}#map=16/${p.lat}/${p.lon}`;
+  return `https://www.openstreetmap.org/search?query=${encodeURIComponent(p.address)}`;
+}
 
 export type FilterOp =
   | 'contains' | 'not_contains' | 'is' | 'is_not' | 'starts_with' | 'ends_with' | 'empty' | 'not_empty'
@@ -213,6 +249,8 @@ export class Computer {
   /** A cell's value ready to show or compare as text: person accounts become their names. */
   display(col: Column, v: unknown): unknown {
     if (isPersonCol(col)) return asList(v).map((x) => this.personName(x));
+    if (col.type === 'verification') return verificationState(v, this.now());
+    if (col.type === 'place') return isPlace(v) ? v.address : typeof v === 'string' ? v : null;
     return v;
   }
   row(id: string) {
@@ -318,6 +356,9 @@ export class Computer {
         return typeof r.props[col.id] === 'number' ? r.props[col.id] : null;
       case 'button':
         return null;
+      case 'verification':
+      case 'place':
+        return this.display(col, r.props[col.id] ?? null);
       case 'files':
         return (Array.isArray(r.props[col.id]) ? r.props[col.id] : []).map((f: any) => (typeof f === 'string' ? f : f?.name ?? ''));
       case 'relation':
@@ -387,6 +428,7 @@ export function kindOf(col: Column, comp?: Computer, db?: DbInfo): Kind {
       return 'date';
     case 'select':
     case 'status':
+    case 'verification':
       return 'select';
     case 'multi_select':
     case 'person':
@@ -558,6 +600,12 @@ export function formatNumber(n: number, format?: NumberFormat): string {
 export function cellText(col: Column, v: unknown): string {
   if (v === null || v === undefined) return '';
   if (col.type === 'unique_id') return uniqueIdText(col, v);
+  if (col.type === 'place') return isPlace(v) ? v.address : String(v);
+  if (col.type === 'verification') {
+    if (typeof v === 'string') return v; // already a state (filters, groups)
+    if (!isVerification(v)) return '';
+    return `Verified${v.until ? ` until ${dateText(v.until)}` : ''}`;
+  }
   if (col.type === 'rollup' && isPercentFn(col.rollup?.fn) && typeof v === 'number') return formatNumber(v, 'percent');
   if (typeof v === 'number') return formatNumber(v, col.format);
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
@@ -793,7 +841,8 @@ export function groupRows<R extends DbRow>(col: Column, rows: R[], comp: Compute
   }
   if ((col.type === 'select' || col.type === 'status' || col.type === 'multi_select') && col.options) for (const o of col.options) add(o, o, o);
   for (const r of rows) {
-    const v = comp.value(r.id, col);
+    const raw = comp.value(r.id, col);
+    const v = col.type === 'verification' || col.type === 'place' ? comp.display(col, raw) : raw;
     if (col.type === 'checkbox') {
       add(v ? 'true' : 'false', '', !!v, r);
       continue;
@@ -848,7 +897,18 @@ export function validateColumn(c: Column): string | null {
   if (c.type === 'unique_id' && c.prefix !== undefined && (typeof c.prefix !== 'string' || !/^[A-Za-z0-9_]{0,12}$/.test(c.prefix))) return `Unique ID prefix for "${c.name}": up to 12 letters, digits or _`;
   if (c.type === 'button') {
     const b = c.button;
-    if (!b || typeof b.label !== 'string' || !Array.isArray(b.actions) || !b.actions.length || b.actions.some((a) => !a || typeof a.col !== 'string')) return `Button "${c.name}" needs a label and at least one action`;
+    if (!b || typeof b.label !== 'string' || !Array.isArray(b.actions) || !b.actions.length) return `Button "${c.name}" needs a label and at least one action`;
+    for (const a of b.actions) {
+      const ok =
+        !!a && typeof a === 'object' &&
+        (isSetAction(a) ? typeof a.col === 'string'
+          : a.kind === 'add_row' ? typeof a.db === 'string' && typeof a.title === 'string'
+          : a.kind === 'notify' ? typeof a.col === 'string' && typeof a.message === 'string'
+          : a.kind === 'open' ? typeof a.url === 'string' && (a.url === '' || /^https?:\/\//.test(a.url))
+          : false);
+      if (!ok) return `Button "${c.name}" has an action that can't run`;
+    }
+    if (b.confirm !== undefined && typeof b.confirm !== 'string') return `Button "${c.name}": the question must be text`;
   }
   if (c.type === 'formula') {
     try {
@@ -874,6 +934,7 @@ export const BUTTON_TARGETS: ColumnType[] = ['text', 'number', 'checkbox', 'date
 export function buttonPatch(col: Column, schema: Column[], me: string | null, now = new Date()): Record<string, PropValue> {
   const out: Record<string, PropValue> = {};
   for (const a of col.button?.actions ?? []) {
+    if (!isSetAction(a)) continue;
     const t = schema.find((c) => c.id === a.col);
     if (!t || !BUTTON_TARGETS.includes(t.type)) continue;
     let v = a.value;

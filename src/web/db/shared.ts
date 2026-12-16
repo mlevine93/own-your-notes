@@ -28,6 +28,8 @@ export type ViewProps = {
   tree: TreeItem[];
   /** rows added in this screen: always drawn, even past the "Load more" limit */
   fresh?: Set<string>;
+  /** reload rows and the sidebar after something added rows elsewhere (a button) */
+  reload?: () => void;
 };
 
 export const VIEW_LABEL: Record<ViewType, string> = {

@@ -402,3 +402,39 @@ test('offline: a database opens from this device’s copy, and changed values ar
   // The database's own notice goes once the server answers (the page's notice stays until dismissed, as for any page).
   await expect(page.locator('.db-offline')).toHaveCount(0);
 });
+
+test('offline: a row added with no connection is made on the server once the connection is back', async ({ page, context }) => {
+  const id = await seedDatabase(page, 'Field log', [{ id: 'unit', name: 'Unit', type: 'text' }], [{ title: 'Roof check', props: { unit: '1' } }]);
+  const kept = () =>
+    page.evaluate(
+      (id) =>
+        new Promise<number>((ok) => {
+          const r = indexedDB.open('oyn-offline');
+          r.onsuccess = () => {
+            const q = r.result.transaction('meta').objectStore('meta').get('db:' + id);
+            q.onsuccess = () => ok(q.result?.value?.rows?.length ?? 0);
+            q.onerror = () => ok(0);
+          };
+          r.onerror = () => ok(0);
+        }),
+      id,
+    );
+  await expect.poll(kept, { timeout: 20_000 }).toBe(1);
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await context.setOffline(true);
+  await page.locator('ul.tree[role=tree] a', { hasText: 'Field log' }).click();
+  await expect(page.locator('.db-offline')).toBeVisible();
+  await page.getByRole('button', { name: 'New row' }).click();
+  await expect(page.locator('.db tbody tr')).toHaveCount(2);
+  const title = page.locator('.db tbody tr').last().locator('input').first();
+  await title.fill('Leak at unit 4');
+  await title.press('Enter');
+  const waiting = () => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('oyn:rowadd:') || k.startsWith('oyn:rowq:')).length);
+  await expect.poll(waiting).toBeGreaterThan(0);
+  await context.setOffline(false);
+  await expect.poll(async () => (await rowsOf(page, id)).map((r) => r.title).sort(), { timeout: 15_000 }).toEqual(['Leak at unit 4', 'Roof check']);
+  await expect.poll(waiting).toBe(0);
+  await page.reload();
+  await expect(page.locator('.db tbody tr')).toHaveCount(2);
+});

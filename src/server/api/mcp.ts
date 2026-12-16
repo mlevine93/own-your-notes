@@ -195,7 +195,7 @@ export function buildServer(notes: Notes, caller: Caller, readOnly: string | nul
           .array(
             z.object({
               name: z.string(),
-              type: z.enum(['text', 'number', 'checkbox', 'date', 'select', 'multi_select', 'url', 'relation']),
+              type: z.enum(['text', 'number', 'checkbox', 'date', 'select', 'multi_select', 'url', 'relation', 'verification', 'place']),
               options: z.array(z.string()).optional().describe('For select and multi_select'),
               related_database_id: z.string().optional().describe('For relation: the database its values link to'),
             }),
@@ -259,6 +259,7 @@ function show(v: unknown): string {
   if (v === null || v === undefined) return '';
   if (Array.isArray(v)) return v.map((x) => (x && typeof x === 'object' ? (x as { title: string }).title : String(x))).join(', ');
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (typeof v === 'object' && typeof (v as { address?: unknown }).address === 'string') return (v as { address: string }).address;
   return String(v);
 }
 

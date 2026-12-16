@@ -4,12 +4,13 @@ import { usePeople, useMe } from './people';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Computer, cellText, kindOf, ROLLUP_FNS, STATUS_DEFAULT, STATUS_GROUP_LABEL, splitRange, dateText, optionRenames, isUserRef, USER_PREFIX,
-  isReadOnly as readOnlyCol, buttonPatch, BUTTON_TARGETS, BUTTON_ME, BUTTON_NOW,
+  isReadOnly as readOnlyCol, buttonPatch, BUTTON_TARGETS, BUTTON_ME, BUTTON_NOW, isPlace, placeLink, verificationText, verificationState, isVerification,
   type Column, type ButtonAction, type PropValue, type DbInfo, type FileRef, type NumberFormat, type RollupFn, type StatusGroup,
 } from '../../shared/dbcore';
 import { parseFormula, FUNCTION_NAMES } from '../../shared/formula';
 import { api, type TreeItem } from '../api';
 import { open } from './shared';
+import { navigate } from '../router';
 import { FILLABLE } from '../Ai';
 import './cells.css';
 
@@ -35,6 +36,8 @@ export const TYPES: { v: Column['type']; label: string }[] = [
   { v: 'edited_by', label: 'Last edited by' },
   { v: 'unique_id', label: 'ID (numbered automatically)' },
   { v: 'button', label: 'Button' },
+  { v: 'verification', label: 'Verification' },
+  { v: 'place', label: 'Place (address)' },
 ];
 
 export const NUMBER_FORMATS: { v: NumberFormat; label: string }[] = [
@@ -96,6 +99,8 @@ export type CellProps = {
   comp?: Computer;
   /** button: set these values on the row */
   onSetProps?: (props: Record<string, PropValue>) => void;
+  /** button: rows were added; show them */
+  onRefresh?: () => void;
 };
 
 export function Cell(p: CellProps) {
@@ -155,8 +160,22 @@ export function Cell(p: CellProps) {
     case 'edited_by':
     case 'unique_id':
       return <ReadOnlyCell col={col} value={value} comp={p.comp} />;
+    case 'verification':
+      return <VerificationCell col={col} value={value} onCommit={onCommit} />;
+    case 'place':
+      return (
+        <div className="title-cell">
+          <CellInput value={isPlace(value) ? value.address : typeof value === 'string' ? value : ''} label={col.name} onCommit={(v) => {
+            const address = v.trim();
+            if (!address) return onCommit(null);
+            // Same address: keep where it is on the map.
+            onCommit(isPlace(value) && value.address === address ? value : { address });
+          }} />
+          {isPlace(value) && value.address && <a className="open" href={placeLink(value)} target="_blank" rel="noreferrer noopener">Map</a>}
+        </div>
+      );
     case 'button':
-      return <ButtonCell col={col} rowId={p.rowId} comp={p.comp} onSetProps={p.onSetProps} />;
+      return <ButtonCell col={col} rowId={p.rowId} comp={p.comp} onSetProps={p.onSetProps} onRefresh={p.onRefresh} />;
     default:
       return <CellInput value={Array.isArray(value) ? value.join(', ') : value ?? ''} onCommit={(v) => onCommit(v || null)} />;
   }
@@ -175,22 +194,119 @@ export function ReadOnlyCell({ col, value, comp }: { col: Column; value: unknown
   );
 }
 
-/** A button: one click sets the values it was set up with (each click is a version in the row's History). */
-function ButtonCell({ col, rowId, comp, onSetProps }: { col: Column; rowId?: string; comp?: Computer; onSetProps?: (props: Record<string, PropValue>) => void }) {
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const dayOf = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const VERIFY_FOR: { label: string; days: number | null }[] = [
+  { label: 'No end date', days: null },
+  { label: '1 week', days: 7 },
+  { label: '1 month', days: 30 },
+  { label: '3 months', days: 90 },
+  { label: '1 year', days: 365 },
+];
+
+/** Verification: who checked this row is right, and until when (Notion's wiki "Verified"). */
+function VerificationCell({ col, value, onCommit }: { col: Column; value: any; onCommit: (v: any) => void }) {
+  const [open, setOpen] = useState(false);
+  const [days, setDays] = useState<number | null>(null);
   const me = useMe();
-  const schema = (rowId && comp?.dbOf(rowId)?.schema) || [];
-  const patch = buttonPatch(col, schema, me);
-  const ready = !!onSetProps && Object.keys(patch).length > 0;
+  const people = usePeople();
+  const nameOf = (x: string) => (isUserRef(x) ? people.find((p) => USER_PREFIX + p.id === x)?.name ?? 'Removed person' : x);
+  const state = verificationState(value, new Date());
+  const text = isVerification(value) ? verificationText(value, nameOf, new Date()) : '';
+  const verify = () => {
+    const now = new Date();
+    const until = days === null ? null : dayOf(new Date(now.getTime() + days * 86400_000));
+    onCommit({ by: me ? USER_PREFIX + me : null, at: `${dayOf(now)}T${pad2(now.getHours())}:${pad2(now.getMinutes())}`, until });
+    setOpen(false);
+  };
   return (
-    <button
-      type="button"
-      className="btn-secondary db-button"
-      disabled={!ready}
-      title={ready ? undefined : 'This button has nothing it can set. Edit the column to choose what it does.'}
-      onClick={() => onSetProps?.(buttonPatch(col, schema, me))}
-    >
-      {col.button?.label || col.name}
-    </button>
+    <>
+      <button type="button" className={`rel-cell verify ${state === 'Verified' ? 'is-verified' : state === 'Expired' ? 'is-expired' : ''}`} onClick={() => setOpen(true)} aria-label={`${col.name}: ${text || 'not verified'}`}>
+        {state ? <span className={`pill ${state === 'Verified' ? 'status-done' : 'status-todo'}`}>{state === 'Verified' ? '✓ ' : ''}{text}</span> : <span className="muted">Verify</span>}
+      </button>
+      {open && (
+        <div className="modal-back" onClick={() => setOpen(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={col.name}>
+            <h3>{col.name}</h3>
+            {text && <p className="small">{text}</p>}
+            <label className="lbl">{state ? 'Verify again for' : 'Verify for'}
+              <select className="field" aria-label="Verify for" value={days === null ? '' : String(days)} onChange={(e) => setDays(e.target.value ? Number(e.target.value) : null)}>
+                {VERIFY_FOR.map((o) => <option key={o.label} value={o.days === null ? '' : String(o.days)}>{o.label}</option>)}
+              </select>
+            </label>
+            <div className="row-btns">
+              <button type="button" className="btn-primary" onClick={verify}>{state ? 'Verify again' : 'Verify'}</button>
+              {state && <button type="button" className="btn-quiet danger" onClick={() => { onCommit(null); setOpen(false); }}>Remove verification</button>}
+              <button type="button" className="btn-secondary" onClick={() => setOpen(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A button: one click sets the values it was set up with (each click is a version in the row's History). */
+function ButtonCell({ col, rowId, comp, onSetProps, onRefresh }: { col: Column; rowId?: string; comp?: Computer; onSetProps?: (props: Record<string, PropValue>) => void; onRefresh?: () => void }) {
+  const me = useMe();
+  const db = rowId ? comp?.dbOf(rowId) : undefined;
+  const schema = db?.schema ?? [];
+  const actions = col.button?.actions ?? [];
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const ready = !!onSetProps && !!rowId && actions.length > 0;
+  const run = async () => {
+    if (!rowId || !db) return;
+    setAsking(false);
+    setBusy(true);
+    setProblem('');
+    try {
+      const patch = buttonPatch(col, schema, me);
+      if (Object.keys(patch).length) onSetProps?.(patch);
+      let added = false;
+      let goTo: string | null = null;
+      for (const [i, a] of actions.entries()) {
+        if (!a.kind || a.kind === 'set') continue;
+        if (a.kind === 'add_row') {
+          await api.create({ parentId: a.db || db.id, title: a.title });
+          added = true;
+        } else if (a.kind === 'notify') await api.buttonNotify(rowId, col.id, i);
+        else if (a.kind === 'open') goTo = a.url || `/p/${rowId}`;
+      }
+      if (added) onRefresh?.();
+      if (goTo?.startsWith('/')) navigate(goTo);
+      else if (goTo) window.open(goTo, '_blank', 'noopener,noreferrer');
+    } catch (e) {
+      setProblem((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button
+        type="button"
+        className="btn-secondary db-button"
+        disabled={!ready || busy}
+        title={problem || (ready ? undefined : 'This button has nothing to do. Edit the column to choose what it does.')}
+        onClick={() => (col.button?.confirm ? setAsking(true) : void run())}
+      >
+        {col.button?.label || col.name}
+      </button>
+      {problem && <span className="bad small" role="alert">{problem}</span>}
+      {asking && (
+        <div className="modal-back" onClick={() => setAsking(false)}>
+          <div className="modal" role="alertdialog" aria-label={col.button?.label || col.name} onClick={(e) => e.stopPropagation()}>
+            <p>{col.button?.confirm}</p>
+            <div className="row-btns">
+              <button type="button" className="btn-primary" autoFocus onClick={() => void run()}>Continue</button>
+              <button type="button" className="btn-secondary" onClick={() => setAsking(false)}>Cancel</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -675,8 +791,21 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
   const [prefix, setPrefix] = useState(col.prefix ?? '');
   const [btnLabel, setBtnLabel] = useState(col.button?.label ?? '');
   const targets = schema.filter((c) => c.id !== col.id && BUTTON_TARGETS.includes(c.type));
-  const [actions, setActions] = useState<ButtonAction[]>(() => col.button?.actions?.length ? col.button.actions : targets[0] ? [{ col: targets[0].id, value: defaultActionValue(targets[0]) }] : []);
-  const goodActions = actions.filter((a) => targets.some((t) => t.id === a.col));
+  const personCols = schema.filter((c) => c.type === 'person');
+  const newAction = (kind: NonNullable<ButtonAction['kind']>): ButtonAction | null =>
+    kind === 'set' ? (targets[0] ? { col: targets[0].id, value: defaultActionValue(targets[0]) } : null)
+      : kind === 'add_row' ? { kind, db: '', title: '' }
+      : kind === 'notify' ? (personCols[0] ? { kind, col: personCols[0].id, message: '' } : null)
+      : { kind: 'open', url: '' };
+  const [actions, setActions] = useState<ButtonAction[]>(() => col.button?.actions?.length ? col.button.actions : [newAction('set') ?? newAction('add_row')!]);
+  const goodActions = actions.filter((a) =>
+    !a.kind || a.kind === 'set' ? targets.some((t) => t.id === a.col)
+      : a.kind === 'add_row' ? a.db === '' || dbs.some((d) => d.id === a.db)
+      : a.kind === 'notify' ? personCols.some((c) => c.id === a.col)
+      : a.kind === 'open' ? a.url === '' || /^https?:\/\/\S+$/.test(a.url)
+      : false);
+  const [confirmQ, setConfirmQ] = useState(col.button?.confirm ?? '');
+  const [askFirst, setAskFirst] = useState(!!col.button?.confirm);
   const prefixBad = type === 'unique_id' && !/^[A-Za-z0-9_]{0,12}$/.test(prefix.trim());
   const formulaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -781,7 +910,7 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
             if (prefix.trim()) c.prefix = prefix.trim();
             else delete c.prefix;
           }
-          if (type === 'button') c.button = { label: btnLabel.trim() || name.trim(), actions: goodActions };
+          if (type === 'button') c.button = { label: btnLabel.trim() || name.trim(), actions: goodActions, ...(askFirst ? { confirm: confirmQ.trim() || 'Are you sure?' } : {}) };
           onSave(c);
         }}
       >
@@ -900,32 +1029,64 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
           </>
         )}
         {type === 'button' && (
-          targets.length === 0 ? (
-            <p className="bad small" role="alert">Add a property a button can set first (text, number, checkbox, date, select, status, person, link, email or phone).</p>
-          ) : (
-            <fieldset className="btn-edit">
-              <legend className="small">When clicked</legend>
-              <label className="lbl">Button text<input className="field" aria-label="Button text" value={btnLabel} onChange={(e) => setBtnLabel(e.target.value)} placeholder={name || 'Done'} /></label>
-              {actions.map((a, i) => {
-                const t = targets.find((c) => c.id === a.col);
-                const set = (next: ButtonAction) => setActions((as) => as.map((x, j) => (j === i ? next : x)));
-                return (
-                  <div key={i} className="btn-action" role="group" aria-label={`Action ${i + 1}`}>
-                    <span className="small">Set</span>
-                    <select className="field slim" aria-label="Property to set" value={a.col} onChange={(e) => { const nt = targets.find((c) => c.id === e.target.value)!; set({ col: nt.id, value: defaultActionValue(nt) }); }}>
-                      {!t && <option value={a.col}>(removed property)</option>}
-                      {targets.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                    </select>
-                    <span className="small">to</span>
-                    {t && <ActionValue col={t} value={a.value} onChange={(v) => set({ ...a, value: v })} />}
-                    <button type="button" className="btn-quiet danger" aria-label={`Remove action ${i + 1}`} onClick={() => setActions((as) => as.filter((_, j) => j !== i))}>Remove</button>
-                  </div>
-                );
-              })}
-              <button type="button" className="btn-quiet" onClick={() => setActions((as) => [...as, { col: targets[0].id, value: defaultActionValue(targets[0]) }])}>+ Add action</button>
-              {!goodActions.length && <p className="bad small" role="alert">Add at least one action.</p>}
-            </fieldset>
-          )
+          <fieldset className="btn-edit">
+            <legend className="small">When clicked</legend>
+            <label className="lbl">Button text<input className="field" aria-label="Button text" value={btnLabel} onChange={(e) => setBtnLabel(e.target.value)} placeholder={name || 'Done'} /></label>
+            {actions.map((a, i) => {
+              const set = (next: ButtonAction) => setActions((as) => as.map((x, j) => (j === i ? next : x)));
+              const kind = a.kind ?? 'set';
+              return (
+                <div key={i} className="btn-action" role="group" aria-label={`Action ${i + 1}`}>
+                  <select className="field slim" aria-label="What to do" value={kind} onChange={(e) => { const n = newAction(e.target.value as NonNullable<ButtonAction['kind']>); if (n) set(n); }}>
+                    <option value="set" disabled={!targets.length}>Set a property</option>
+                    <option value="add_row">Add a row</option>
+                    <option value="notify" disabled={!personCols.length}>Notify people</option>
+                    <option value="open">Open</option>
+                  </select>
+                  {(!a.kind || a.kind === 'set') && (() => {
+                    const t = targets.find((c) => c.id === a.col);
+                    return (
+                      <>
+                        <select className="field slim" aria-label="Property to set" value={a.col} onChange={(e) => { const nt = targets.find((c) => c.id === e.target.value)!; set({ col: nt.id, value: defaultActionValue(nt) }); }}>
+                          {!t && <option value={a.col}>(removed property)</option>}
+                          {targets.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                        <span className="small">to</span>
+                        {t && <ActionValue col={t} value={a.value} onChange={(v) => set({ col: a.col, value: v })} />}
+                      </>
+                    );
+                  })()}
+                  {a.kind === 'add_row' && (
+                    <>
+                      <span className="small">to</span>
+                      <select className="field slim" aria-label="Database to add to" value={a.db} onChange={(e) => set({ ...a, db: e.target.value })}>
+                        <option value="">This database</option>
+                        {dbs.filter((d) => d.id !== dbId).map((d) => <option key={d.id} value={d.id}>{d.title || 'Untitled'}</option>)}
+                      </select>
+                      <input className="field slim" aria-label="Title of the new row" placeholder="Title" value={a.title} onChange={(e) => set({ ...a, title: e.target.value })} />
+                    </>
+                  )}
+                  {a.kind === 'notify' && (
+                    <>
+                      <select className="field slim" aria-label="People to notify" value={a.col} onChange={(e) => set({ ...a, col: e.target.value })}>
+                        {personCols.map((c) => <option key={c.id} value={c.id}>People in {c.name}</option>)}
+                      </select>
+                      <input className="field slim" aria-label="Message" placeholder="Message" value={a.message} onChange={(e) => set({ ...a, message: e.target.value })} />
+                    </>
+                  )}
+                  {a.kind === 'open' && (
+                    <input className="field slim" aria-label="Link to open" placeholder="This row's page, or https://…" value={a.url} onChange={(e) => set({ ...a, url: e.target.value.trim() })} />
+                  )}
+                  <button type="button" className="btn-quiet danger" aria-label={`Remove action ${i + 1}`} onClick={() => setActions((as) => as.filter((_, j) => j !== i))}>Remove</button>
+                </div>
+              );
+            })}
+            <button type="button" className="btn-quiet" onClick={() => setActions((as) => [...as, newAction('set') ?? newAction('add_row')!])}>+ Add action</button>
+            {!goodActions.length && <p className="bad small" role="alert">Add at least one action.</p>}
+            {goodActions.length < actions.length && <p className="bad small" role="alert">Actions that can't run (a removed property, or a link that isn't http or https) are left out when you save.</p>}
+            <label className="inline-lbl"><input type="checkbox" checked={askFirst} onChange={(e) => setAskFirst(e.target.checked)} /> Ask before running</label>
+            {askFirst && <label className="lbl">Question<input className="field" aria-label="Question" value={confirmQ} onChange={(e) => setConfirmQ(e.target.value)} placeholder="Are you sure?" /></label>}
+          </fieldset>
         )}
         <p className="muted small">Changing a type or removing a column never deletes the values already in it.</p>
         <div className="row-btns">
