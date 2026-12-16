@@ -5,9 +5,7 @@
 Every version of every page kept forever. A plain Markdown copy of everything on your own disk, updated seconds
 after you type. Your Notion workspace, databases included, moved over in one upload. Free to self-host.
 
-<!-- TODO before going public: a 10-second GIF here: upload a Notion export, open the imported database as a board, show the Markdown folder. -->
-
-> Status: early. Works end to end for one person on one server. "What works today" lists exactly what is tested.
+> Status: early, and moving fast. "What works today" lists only what automated tests cover.
 
 ## Why this exists
 
@@ -66,31 +64,40 @@ Everything is in one folder (`./data`, or `/data` in Docker). Back up that folde
 
 ## What works today
 
-Each item below is covered by an automated test (24 unit tests, 15 browser tests in Chrome):
+Each item below is covered by automated tests (326 unit tests and 102 browser tests in Chrome, run on every change):
 
-- Write pages with Notion-style blocks and `/` commands; pages inside pages; `@` links to other pages that follow renames, and a "Linked from" list on every page
-- Live editing: two devices on the same page see each other's typing, and both edits are kept
-- Offline: edits are saved in the browser and sync when the connection is back, even after closing the tab
-- Full version history with restore
-- Trash with restore; permanent delete only when you type DELETE
-- Search across all pages (Ctrl/Cmd+K)
-- Databases: table, board and calendar views; drag cards between columns or days; sort and filter saved per view;
-  text, number, checkbox, date, select, multi-select, link and relation columns
-- Notion import from Markdown & CSV and HTML exports, tested on two real Notion exports
+- Writing: Notion-style blocks and `/` commands, pages inside pages, callouts, columns, math, table of contents,
+  synced blocks, templates, page icons and covers, dark mode, `@` links to pages and people, a "Linked from" list
+  on every page, and Notion's keyboard shortcuts (Cmd/Ctrl+Option or Ctrl+Shift + number, Cmd/Ctrl+D, Cmd/Ctrl+K, `[[`, `> ` for a toggle)
+- Live editing: two devices on the same page see each other's typing and cursors, and both edits are kept
+- Offline: edits are saved in the browser and sync when the connection is back; pages are copied to the device for reading offline
+- Full version history with restore; trash with restore; permanent delete only when you type DELETE
+- A damaged or missing database stops the app with restore steps instead of starting empty
+- Search across all pages (Ctrl/Cmd+K or Ctrl/Cmd+P)
+- Databases: table, board, calendar, timeline, gallery, list and chart views; filters, sorts, groups and totals
+  saved per view; formulas, rollups, two-way relations, status, people, files and more; databases inside pages
+  (a 10,000-row database opened in 0.3 seconds when we measured it by hand)
+- Teams: accounts, workspaces, teamspaces, page access (full, edit, comment, view), guests, invite links,
+  comments with @-mentions, an inbox, request access, publish a page to the web, sign in with Google or any OpenID Connect provider
+- Notion import: Markdown & CSV and HTML exports (tested on two real Notion exports), or straight from a Notion account through its API
+- AI with your own Claude key: ask your notes, rewrite and summarize in the editor, fill a database column; optional monthly cap
+- API and a Claude/ChatGPT connector (MCP) with OAuth sign-in; each token acts as its person ([docs/API.md](docs/API.md))
+- Phone: installable web app with share-to-notes on Android. Desktop: a Tauri app (Linux built and tested; Mac and Windows not yet built)
 - Download a page as Markdown, a database as CSV, or everything as one .zip
-- Phone layout
-- Docker image: built and checked end to end (sign-in, write, restart, Markdown copy, import, export)
+- Docker image: built and checked end to end
 
-Not there yet, honestly: multi-user workspaces, comments, page icons and covers, timeline and gallery views,
-formulas and rollups, native apps, one-click import through the Notion API. The full feature-by-feature
-comparison is in [docs/NOTION-COMPARISON.md](docs/NOTION-COMPARISON.md).
+Not there yet, honestly: SAML and SCIM, offline databases, native phone apps, Mac and Windows desktop builds.
+Some parts are tested only against local stand-ins, not the real services: the Notion API import, Google sign-in,
+the Claude/ChatGPT connector inside claude.ai and chatgpt.com, and AI with a real Claude key. The full
+feature-by-feature comparison is in [docs/NOTION-COMPARISON.md](docs/NOTION-COMPARISON.md).
 
 ## Develop
 
-`npm test` (unit), `npx playwright test` (browser), `npm run typecheck`. See `.claude/skills/verify/SKILL.md`.
+`npm test` (unit), `npx playwright test` (browser), `npm run typecheck`. How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md).
+Security problems: [SECURITY.md](SECURITY.md).
 
 ## License
 
-AGPL-3.0 (see LICENSE). Free to use, change and self-host. If you want to run a modified version as a service
-without sharing your changes, a commercial license will be available. Outside contributions will need a contributor
-agreement so the commercial license stays possible; that agreement isn't written yet.
+AGPL-3.0 (see [LICENSE](LICENSE)). Free to use, change and self-host. If you want to run a modified version as a
+service without sharing your changes, a commercial license is available. Contributions are accepted under the
+[Contributor License Agreement](CLA.md), so the commercial license stays possible.
