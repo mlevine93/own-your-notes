@@ -1,3 +1,4 @@
+import { useTheme } from './theme';
 import { useEffect, useState } from 'react';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
@@ -69,6 +70,7 @@ export function HistoryPanel({ pageId, onClose, onRestored }: { pageId: string; 
 }
 
 function Preview({ content }: { content: any[] }) {
+  const theme = useTheme();
   const editor = useCreateBlockNote({ initialContent: content.length ? content : undefined });
-  return <BlockNoteView editor={editor} editable={false} theme="light" />;
+  return <BlockNoteView editor={editor} editable={false} theme={theme} />;
 }

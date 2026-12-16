@@ -56,6 +56,8 @@ Everything lives in `./data` next to `docker-compose.yml`:
 | `backups/` | A full copy of the database once a day, last 14 kept |
 | `files/` | Images and attachments |
 | `imports/` | The original Notion .zip files |
+| `ai.json` | The server's Claude API key and AI settings (readable by the server's user only) |
+| `ai-keys.secret` | Unlocks the Claude keys people saved for themselves. They're stored encrypted in `notes.db`; without this file they can't be read, so a copy of the database alone never exposes them. Keep it with your backups, or people re-enter their keys after a restore |
 
 To back up, copy the `data` folder anywhere (another disk, Dropbox, Backblaze, a USB stick). For a copy that is
 guaranteed consistent while the app is running, use the newest file in `data/backups/`, or "Backups and export"
@@ -87,15 +89,66 @@ the usual `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connec
 > Not yet tested by us: the Caddy and nginx setups above. Everything else on this page was run end to end
 > (see "How this guide was tested").
 
+## Connect Claude or ChatGPT
+
+Once the app has a public https address, set `OYN_PUBLIC_URL` to it and open **Connect apps** in the sidebar. It shows your connector address and the steps for Claude, ChatGPT and Claude Code. Details in [API.md](API.md).
+
+## On your phone (install as an app)
+Open your Notes address in the phone's browser and sign in.
+
+- **Android (Chrome, Edge, Samsung Internet):** open the sidebar and tap **Install app** (or the browser menu's
+  *Install app* / *Add to Home screen*). Notes then opens full screen from the home screen and shows up in the
+  **Share** sheet of other apps: share a link, some text or a photo to "Own Your Notes" and it becomes a new page
+  in your "Inbox" page (made for you the first time) or at the top level, your choice.
+- **iPhone and iPad (Safari):** tap **Install app** in the sidebar for the steps: Share, then *Add to Home Screen*.
+  iOS does not let web apps appear in the Share sheet, so "Share to Notes" is Android only. On iPhone, copy and
+  paste instead.
+
+**Offline:** once installed (or after one visit), the app opens with no connection. Every page is copied to the device in the
+background, so all of them can be read offline. Pages opened on that device can also be edited offline; edits sync
+when the connection is back. Pages never opened there are read-only until you're online again; search needs a
+connection.
+
+**This needs HTTPS.** Browsers only run the offline part (the service worker) on `https://` addresses, or on
+`http://localhost` on the same computer. Over plain `http://` on a network address the app still works, but it
+won't open offline and Android won't offer to install it or list it in the Share sheet. The Caddy setup above
+gives you HTTPS. Offline copies are kept in the browser on that device; anyone holding the unlocked phone can read
+them, same as any other app.
+
+New versions: after you update the server, open apps show **A new version of Notes is ready** with a **Reload**
+button. Nothing reloads by itself, so an edit in progress is never cut off.
+
+> Tested in desktop Chrome with a phone-sized window and touch (Playwright, `e2e/pwa.spec.ts`): install prompt,
+> offline start, offline reading, share target, update prompt. Not yet tried on a real Android phone or iPhone.
+
 ## Settings
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OYN_PASSWORD` | none | Sign-in password. Required unless the app only listens on this computer |
+| `OYN_PASSWORD` | none | Sign-in password while there's one user. Required unless the app only listens on this computer. Once you turn on accounts (People in the sidebar), everyone signs in with their own email and password and this is no longer used |
 | `PORT` | 3000 | Port inside the container |
 | `OYN_DATA_DIR` | `/data` | Where everything is stored |
 | `OYN_HOST` | `0.0.0.0` in Docker | Address to listen on |
+| `OYN_PUBLIC_URL` | none | Your public https address, e.g. `https://notes.example.com`. Needed to connect Claude or ChatGPT (see [API.md](API.md)) |
+| `OYN_SMTP_URL` | none | Optional. An SMTP server for "forgot password" emails, e.g. `smtps://user:password@smtp.example.com:465`. Also needs `OYN_PUBLIC_URL`. Without it, the server admin makes reset links in People and sends them however they like |
+| `OYN_MAIL_FROM` | `Own Your Notes <notes@localhost>` | The From address on those emails |
+| `OYN_OIDC_ISSUER` | none | Optional sign-in with Google or another OpenID Connect provider. Google is `https://accounts.google.com`. Also needs `OYN_PUBLIC_URL` and accounts turned on |
+| `OYN_OIDC_CLIENT_ID` / `OYN_OIDC_CLIENT_SECRET` | none | The client you made on the provider's side (see below) |
+| `OYN_OIDC_NAME` | `Google` for Google, else `single sign-on` | The button says "Continue with ..." |
+| `OYN_OIDC_DOMAINS` | none | Comma-separated email domains, e.g. `acme.com`. People with a verified email there can join your first workspace as members without an invite. Leave empty to require an invite |
+| `OYN_ANTHROPIC_API_KEY` | none | The server's Claude API key for AI, instead of saving it in AI settings |
+| `OYN_SECRET_KEY` | none | Optional. Any long random text; used instead of `data/ai-keys.secret` to encrypt people's own Claude keys. Changing it makes saved personal keys unreadable (people paste them again) |
 | `OYN_ALLOW_NO_PASSWORD` | off | Set to `1` only if something in front of the app already handles sign-in |
+
+## Sign in with Google (or another provider)
+
+Optional and free. Everyone can still use an email and password.
+
+1. Turn on accounts first (People in the sidebar).
+2. In your provider, make an OAuth client of type "Web application". For Google that's in Google Cloud Console under credentials. Add this as the allowed redirect address: `<your OYN_PUBLIC_URL>/api/oidc/callback`.
+3. Set `OYN_OIDC_ISSUER`, `OYN_OIDC_CLIENT_ID` and `OYN_OIDC_CLIENT_SECRET`, and restart.
+
+Who gets in: someone who already has an account here (matched by the email the provider has verified), someone using an invite link (the invite page shows a "Join with ..." button), or someone from a domain in `OYN_OIDC_DOMAINS`. Anyone else is told to ask for an invite. Tested against a stand-in provider on the test machine, not against Google itself.
 
 ## Without Docker
 Needs Node.js 22 or newer.

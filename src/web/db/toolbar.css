@@ -1,0 +1,68 @@
+/* Database toolbar: filter builder, sorts, properties, grouped table and footer calculations. */
+
+.tb-btn.on { color: var(--ink); border-color: var(--line); background: var(--surface); }
+.tb-count { display: inline-block; margin-left: 6px; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--ink); font-size: 12px; line-height: 20px; text-align: center; }
+.tb-group { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink-2); }
+.db-tools .tb-group .field { width: auto; max-width: 180px; min-height: 36px; padding: 6px 10px; }
+
+/* panels open in the page flow under the toolbar, so they never stick out of a phone screen */
+.tb-panel { flex-basis: 100%; min-width: 0; border: 1px solid var(--ink); border-radius: 12px; background: var(--surface); padding: 10px 12px 6px; }
+.tb-panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.db-tools .tb-panel .field { max-width: none; min-height: 40px; padding: 7px 10px; }
+
+.fb-group { display: grid; gap: 8px; min-width: 0; }
+.fb-group.nested { flex: 1 1 auto; border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--bg, transparent); }
+.fb-line { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+.fb-join { flex: 0 0 74px; padding-top: 9px; font-size: 14px; color: var(--ink-2); font-weight: 600; }
+.db-tools .fb-join .field { padding: 6px 4px; min-height: 36px; margin-top: -6px; }
+.fb-rule { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.fb-rule > .field { flex: 1 1 130px; width: auto; min-width: 0; }
+.fb-x { font-size: 18px; line-height: 1; min-width: 36px; }
+.fb-add { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; }
+.fb-empty { margin: 4px 0; font-size: 14px; }
+
+.fb-chips { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
+.fb-chip-wrap { display: inline-flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; }
+.fb-chip { font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); background: var(--accent-tint); border: 1px solid var(--accent); border-radius: 999px; padding: 3px 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.fb-chip:hover { border-color: var(--accent-dark); }
+.fb-mode { font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; }
+
+.sm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sm-btns { display: inline-flex; gap: 2px; }
+.sm-btns .btn-quiet { min-width: 36px; padding: 6px 8px; }
+.sm-btns .btn-quiet:disabled { opacity: 0.35; cursor: default; }
+
+.pm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.pm-item { display: flex; align-items: center; gap: 10px; padding: 8px 6px; border-radius: 8px; font-weight: 600; min-height: 40px; }
+.pm-item:hover { background: var(--accent-tint); }
+.pm-item input { width: 18px; height: 18px; accent-color: var(--accent-dark); }
+.pm-note { font-weight: 400; font-size: 13px; }
+
+/* grouped table */
+.db-table .tg-head th { background: var(--surface); color: var(--ink); border-top: 1px solid var(--line); padding: 0; }
+.tg-toggle { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; font: inherit; font-weight: 700; color: var(--ink); padding: 10px 12px; min-height: 40px; }
+.tg-toggle:hover .tg-name { text-decoration: underline; }
+.tg-caret { width: 12px; color: var(--ink-2); }
+.tg-count { font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.db-table .tg-new td, .db-table .tg-calc td { border-top: 1px solid var(--line); }
+.db-table .tg-new .btn-quiet { margin: 2px 6px; min-height: 32px; padding: 4px 8px; }
+.db-table th .th-sortn { font-size: 10px; margin-left: 2px; }
+
+/* footer calculations: the picker is a transparent native select over the value, so a tap opens it */
+.db-table tfoot td { border-top: 1px solid var(--line); padding: 0; position: relative; }
+.tf-val { display: block; padding: 8px 12px; min-height: 36px; font-size: 13px; color: var(--ink-2); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+.tf-cell .tf-hint { opacity: 0; }
+.tf-cell:hover .tf-hint, .tf-cell:focus-within .tf-hint { opacity: 1; }
+@media (hover: none) { .tf-cell .tf-hint { opacity: 0.6; } }
+.tf-fn { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2); }
+.tf-cell.set .tf-val, .tg-calc .tf-val { color: var(--ink); font-weight: 600; }
+.tf-cell:hover { background: var(--accent-tint); }
+.tf-pick { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
+.tf-cell:focus-within { outline: 2px solid var(--teal); outline-offset: -2px; }
+
+@media (max-width: 600px) {
+  .fb-line { flex-direction: column; gap: 4px; }
+  .fb-join { flex: none; padding-top: 0; }
+  .db-tools .fb-join .field { margin-top: 0; width: auto; }
+  .fb-group.nested { width: 100%; }
+}

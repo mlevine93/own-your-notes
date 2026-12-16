@@ -8,6 +8,150 @@ Read this first in every new session. Newest session on top.
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
+## Session 6 — 2026-12-16 (foundation thread, integrator)
+Main at ac2e6f7. Verified: tsc clean, vitest 286/286, Playwright 88/88, slop clean, build OK.
+
+Merged into main today: PR 2 (API + MCP connector), PR 4, 6, 7 (databases, inline databases from import, 10,000-row databases), PR 5 (phone app, desktop app, AI with your own Claude key), PR 3 (teams, sharing, comments, inbox, publish, presence, Google-style sign-in), PR 8 (per-person Claude keys). PR 1 (website) stays with its own thread, not deployed.
+
+Built here:
+- Synced blocks (`/synced block`, live in every copy, unsync keeps a plain copy); Notion API import keeps them synced. HTML-export import of synced blocks still missing (no real export with one to check the markup).
+- HTML export import keeps emoji icons and covers.
+- Offline copy saves the newest pages first.
+- API tokens and Claude/ChatGPT sign-ins act as their person (commit 1a27816): api_tokens.user_id (old tokens = owner), every REST/MCP call goes through Access.role(), new top-level pages from the API are private to the maker, moving a page to the top level via the API is refused while accounts are on (the app asks who can see it), a turned-off person's tokens reach nothing, OAuth consent needs a signed-in person when accounts are on. /api/tokens and Connect apps are now per person instead of admin only. Tests: test/token-access.test.ts.
+
+Next:
+- Merge the QA thread's fix PRs as they come green.
+- Writing feel: keyboard and Markdown shortcuts, speed on long pages.
+- Browser tests for table and file blocks; offline databases.
+- Real-account checks (Notion API import, claude.ai/ChatGPT connector, a real Claude key) need a public server: waits on Mack's go.
+
+## Teams, sharing and comments thread — 2026-12-16
+Mack: "Implement all missing features" and "Do everything concurrently". Branch claude/project-thread-oykwd6.
+
+Built:
+- Accounts: off by default, so an upgraded install works exactly as before (one owner, OYN_PASSWORD or localhost-only). The owner turns them on in People (name, email, password); from then on everyone signs in with email + password (scrypt, server-side sessions, cookie oyn_s). Changing a password signs out other devices.
+- Workspaces: several per server, switcher in the sidebar, pages kept apart (pages.workspace_id). Roles owner / admin / member / guest. Invite links (one use, 7 days); the app sends no email.
+- Page access: full / edit / comment / view for a person or for everyone in the workspace, inherited by pages inside. Every page route checks it (routes.ts middleware); tree, search, trash, templates and synced blocks only list what you can open; files on a page need access to it; viewers and commenters get a read-only live connection. Sidebar sections Workspace / Shared with you / Private. Pages from before accounts stay private to the owner.
+- Share menu on every page (people, everyone-in-workspace, invite by email: existing accounts get access, others get a guest link). Favorites are per person.
+- Comments on selected text and on the whole page, @-mentions of people, Inbox (side branch by a helper, merged).
+- Live presence: who's-here avatars and named cursors (merged).
+- Publish to the web: /pub/<slug>, read-only, no scripts, optional pages inside (merged).
+- Server tools (backups, export, import) are limited to the server admin. (API tokens were too until session 6 gave each token a person.)
+
+Tested: 154 unit tests (16 new in test/access.test.ts incl. upgrade from a pre-accounts database), 42 browser tests (6 new in e2e/team.spec.ts on their own server), preview check, slop check.
+
+Added after PR 3 opened (same branch):
+- Password reset with no paid service: the server admin makes a one-use link (24 hours) in People. Optional email reset if the self-hoster sets OYN_SMTP_URL (+ OYN_PUBLIC_URL, so links can't be pointed elsewhere); the answer is the same whether or not the email has an account. A reset signs out all other devices. Emails now match without regard to upper/lower case.
+- Private pages inside shared pages: "Only the people listed here can open it" in Share (pages.restricted). Access from above stops there; the person who turns it on keeps full access.
+- Access changes reach open editors right away (collab.recheck): lowered to view turns the page read-only, removed closes it.
+- Sign-out sends unsent edits, then deletes this browser's offline copy (src/web/forget.ts). Copies it can't send are kept and the person is told.
+- Tested: vitest (4 new: restricted, admin reset link, forgot without and with a stand-in SMTP server), browser (restricted toggle, reset link page, live downgrade without reload, offline copy gone after sign-out).
+
+- Sign in with Google or any OpenID Connect provider (src/server/oidc.ts: discovery, PKCE, state bound to a cookie, nonce, ID token checked with jose). Matches existing accounts by verified email and remembers the link (user_identities); new people need an invite (Join with ... on the invite page) or an allowed email domain (OYN_OIDC_DOMAINS). Accounts made this way have no password until they set one. Tested against test/fake-oidc.ts, a local stand-in provider; never against Google itself.
+- AI (merged from the apps thread) only reads pages the person asking can open and only changes pages they can edit; only the server admin sets the Claude key.
+- No page is stranded: when nobody in the workspace has full access to a page (its people left), the workspace owners and admins get full access.
+
+Not done / gaps:
+- No SAML or SCIM. Email reset and Google-style sign-in tested only against local stand-ins.
+- The Markdown mirror and backups hold every workspace in one folder (server admin only).
+- No access requests, link-sharing to the whole workspace, or teamspaces inside a workspace.
+
+## Database features thread, part 2 — 2026-12-16
+- PR #6 (merged): Notion import puts inline databases inside their page (zip: a line with only a link to the page's own database; API: `is_inline`). Renaming a select/multi/status option updates rows (each a version) and saved filters.
+- Big databases: measured 10,000 rows. The table took 35 s to show and could crash the tab; now views draw 100 rows at a time with "Load more" (src/web/db/MoreRows.tsx) and it opens in 0.3 s. Two O(n²) spots fixed: person suggestions per cell, and the Markdown mirror building computed values once per row page (now cached per mirror run, cleared on any change: render.ts withComputerCache). A row page is only rewritten on sibling changes if its database has relations/rollups. First full mirror of 10,000 rows: minutes before, 7 s now.
+- Phone board "Move to" picker now has a browser test.
+- Left: Person linked to workspace accounts (after the teams PR), calendar drag on phones, offline databases.
+
+## Database features thread — 2026-12-16
+Branch `claude/project-thread-mquwyg`, merged with main at 2a8996e. Verified: tsc clean, vitest 179/179, Playwright 48/48, slop check clean.
+- Shared engine in src/shared (no Node/DOM imports, so the preview build can use it): formula.ts (Notion formulas 2.0 subset), dbcore.ts (computed values, filters, sorts, grouping, rollups, calculations, validation).
+- New property types: status, person (names), files, URL/email/phone, formula, rollup, created/edited time, number formats, date ranges with time. Two-way relations (paired backCol, kept in step through saveInner so every change is a version).
+- New views: list, gallery, timeline, chart. Filter builder (and/or groups), multi-sort, grouping, column calculations.
+- Inline databases: /database block inside any page; Markdown mirror includes its table.
+- Mirror fix: database CSVs and row pages now refresh when any row changes (they could go stale before).
+- REST API accepts and returns every new type; computed columns refuse writes.
+- Notion API import maps every property type; formulas/rollups kept live only if they match Notion's values.
+- e2e: `E2E_PORT` picks the port and data folder (.data-e2e-<port>), so two suites can run at once.
+- Known gaps: Person isn't linked to workspace users yet (do after the teams PR lands); zip import doesn't create inline database blocks; renaming a select option doesn't update existing rows; date ranges wrap in narrow cells; timeline bars are narrow at week scale; nothing verified on a real Notion workspace.
+
+## Phone, desktop apps and AI thread — 2026-12-16
+Mack: "Implement all missing features ... Do everything concurrently." This thread: phone app, desktop apps, AI. Branch claude/project-thread-8nd2l8.
+
+Built:
+- Phone app (installable web app): manifest + icons (scripts/make-icons.mjs), Install app button (Android/desktop Chrome dialog; iPhone shows the Add to Home Screen steps), service worker that opens the app offline and keeps uploaded pictures, Share to Notes (Android share sheet: text, link, picture into an Inbox page or top level), "New version ready" banner, phone polish (safe areas, 16px fields, 44px targets). Offline reading of pages is main's IndexedDB copy; the service worker never stores API answers.
+- Desktop app (desktop/, Tauri v2): "On this computer" runs the bundled server with a random per-launch password on 127.0.0.1 and signs its own window in; "Connect to my server" for self-hosters. Edit menu, single instance, window size remembered, external links open in the browser, clean save on quit (OYN_EXIT_WITH_STDIN). .github/workflows/desktop.yml builds Mac/Windows/Linux on manual trigger only. docs/DESKTOP.md.
+- AI with your own Claude key (src/server/ai.ts, src/web/Ai.tsx, EditorAi.tsx): AI settings (key kept in data/ai.json, mode 600, only the last 4 shown; or OYN_ANTHROPIC_API_KEY), model pick (Opus 5.5 default, Sonnet 5.5, Haiku 5.5), Test the key. Ask your notes (keyword search per word, notes sent as data, Claude can search for more, answers cite [n] with links, follow-ups). Ask AI in the editor (/ menu for the page, toolbar button for selected text; replace or insert; the words before are saved as their own version first). Fill with AI for text, number, checkbox, date, select, multi-select and link columns (structured output, each change a version).
+
+Tested:
+- vitest 132/132 (new: 15 AI against test/fake-anthropic.ts, PWA routing/share logic).
+- Playwright: full suite incl. new e2e/ai.spec.ts (8) and e2e/pwa.spec.ts (12). Desktop: Linux .deb and AppImage run under Xvfb, notes survive quit and reopen (screenshots desktop-*.png).
+
+Not tested:
+- AI with a real Claude key (no key provided; api.anthropic.com is blocked in this sandbox). The SDK sends the key as a Bearer header (SDK 1.22, API version 2026-10-21).
+- Real Android/iPhone devices; Mac and Windows desktop builds; code signing.
+
+Decisions for Mack: Apple Developer account ($99/yr) and a Windows signing certificate for installers that don't warn; whether desktop auto-update is wanted (needs public releases); AI key per person once accounts land.
+
+## Session 5 — 2026-12-16 (evening, foundation thread)
+Merged PR #2 (API + Claude/ChatGPT connector) into main as integrator after tsc, vitest 101/101, Playwright 28/28 and the slop check passed.
+
+Built and tested on main:
+- Math: block and inline equations (KaTeX, MIT), click to edit. Unit + browser test.
+- Table of contents block. Browser test.
+- Columns (2 to 4) on BlockNote core's own layout blocks, not the GPL xl packages; stack on phones. Unit + browser test.
+- Offline reading: every page copied to the device in the background; the sidebar and pages open from that copy when the server can't be reached. Browser test.
+- Notion HTML import keeps callouts (icon, color, nesting), equations, table of contents and columns. Unit tests on real-export fixtures.
+- Synced blocks: content lives in a hidden page with its own history; edit on any page and every copy changes; Unsync keeps a plain copy; Markdown mirror expands it. Unit + browser test.
+- Fixed two bugs the new tests found: New page could let fast typing rename the old page; the / menu could pick a stale item when it waited on the network.
+
+Latest gates (commit e98ecd4): tsc clean, vitest 103/103, Playwright 29/29, slop clean, demo-check errors [].
+
+Not done / not tested:
+- Synced blocks inside the in-browser preview (it uses the plain editor) not covered by a test.
+- Done later in session 5: Notion account import keeps synced blocks synced; HTML export import keeps emoji icons and covers (unit tests; header markup taken from the class names in the real export's CSS, the fixture itself has no icons).
+- Still open: synced blocks from the HTML export; picture icons.
+
+## API + Claude/ChatGPT connector thread — 2026-12-16
+Mack: "Should we build a claude and chatgpt plugin for this?" then "Yes." Built on branch claude/project-thread-yegpq0.
+
+Built:
+- Public REST API at /api/v1 (pages, blocks, databases, rows, search, history) and an MCP server at /mcp with 12 tools. Both run through src/server/api/notes.ts, so every change is a version in History and delete means Trash. Reference: docs/API.md.
+- OAuth sign-in built in (discovery, dynamic registration, client metadata documents, PKCE, rotating refresh tokens, consent page asking for the app password), so Claude and ChatGPT can add a self-hosted server as a custom connector.
+- Personal API tokens (read only or read and write, optional expiry). Only hashes are stored.
+- Connect apps screen: connector address, steps for Claude, ChatGPT and Claude Code, connected apps with Sign out, token create/revoke.
+
+Tested:
+- vitest: 100/100 (new: 22 OAuth, 22 REST API, 10 MCP driven by the official MCP client over HTTP with a full OAuth sign-in).
+- Playwright: 27/27 (new: token create/use/revoke, OAuth consent in Chrome then Sign out, phone layout).
+- Real clients against a running server: Claude Code `claude mcp add` showed "Connected" with a token and "Needs authentication" without one (it found the sign-in metadata); MCP Inspector CLI created a page.
+
+Not tested:
+- claude.ai and chatgpt.com themselves: they need the server on a public https address (no server yet; Mack said no spending for now).
+- Claude Code's full browser sign-in (it can't sign in inside the build container).
+
+## Session 4 — 2026-12-16 (late)
+Mack: "Implement all missing features", "Keep going - do not stop", match the "Own Your" branding, use the anti-slop rules. At 17:15 UTC: "Do everything concurrently". Since then four other threads build in parallel on their own branches (API + Claude/ChatGPT connector, database features, teams/sharing/comments, apps + AI). This thread owns the editor, organizing, data safety, import quality, the preview and these two docs, and reviews/merges the other threads' PRs.
+
+Built:
+- Import straight from Notion's API: paste a connection token; pages, blocks, databases (typed columns, relations, board view for status), files (downloaded before Notion's 1-hour links expire), emoji icons, covers, page links. Retries on Notion's rate limit. Token is never stored.
+- Brand pass to the ownyouremail.io look (flat, 1px borders, 2px ink buttons, teal mark, coral accent). scripts/slop-check.mjs fails the tests on banned words, em dashes in UI text, shadows, gradients, blur, the old mint. No skill named "anti slop" exists; used own-your-style's banned list plus the slop list from Mack's site deploy skill.
+- Page icons (emoji) and covers (color, upload or link). Callout block with icon and color.
+- Dark mode: Light / Dark / Auto.
+- Sidebar: drag above, below or onto a page; Move up / Move down in the page menu (phones); Favorites at the top.
+- Templates: Save as template, Templates screen, "Start from a template" on new empty pages. Duplicate (databases copy columns, views and rows).
+- Server writes the live document to storage before a copy, template or Markdown download, so the copy has the latest words.
+
+Tested:
+- `npx vitest run`: 44/44 (new: Notion API import against a stand-in incl. a 429 and a bad token, ordering incl. random move sequences, favorites, duplicate, templates).
+- `npx playwright test`: 21/21 in Chrome (new: API import, icon/cover/callout, dark mode, reorder + favorites, templates + duplicate).
+- `npm run check:slop`: clean. scripts/demo-check.mjs: no errors.
+
+Not tested / gaps:
+- Notion API import has not run against a real workspace: api.notion.com is blocked in this sandbox. Needs a token from Mack and that host allowed.
+- Icons/covers from the API import are not asserted by a test yet. Zip import still turns callouts into quotes and skips icons.
+
+Next (this thread): math display, columns and synced blocks, offline reading, zip import of callouts/icons, merging the other threads' PRs.
+
 ## Session 3 — 2026-12-16 (evening)
 Mack: "Where is our website? I want to review it now." and "Build the product now - make it the world's best Notion replacement ever created." No spending, nothing public.
 

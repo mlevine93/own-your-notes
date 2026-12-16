@@ -3,26 +3,22 @@ import { EventEmitter } from 'node:events';
 import type { DB } from './db.js';
 import { blocksToText, type Block } from './text.js';
 
-export type ColumnType = 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'url' | 'relation';
-export type Column = { id: string; name: string; type: ColumnType; options?: string[]; relation?: string };
-export type PropValue = string | number | boolean | string[] | null;
-export type View = {
-  id: string;
-  name: string;
-  type: 'table' | 'board' | 'calendar';
-  groupBy?: string; // board: column id
-  dateCol?: string; // calendar: column id
-  sort?: { col: string; dir: 1 | -1 } | null;
-  filter?: string;
-};
+import { validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
+export type { Column, ColumnType, PropValue, View, DbInfo, DbRow };
 const DEFAULT_VIEWS: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
 
 export type PageRow = {
   id: string;
   parent_id: string | null;
-  kind: 'page' | 'database';
+  kind: 'page' | 'database' | 'synced';
   title: string;
   icon: string | null;
+  cover: string | null;
+  favorite: number | null;
+  template: number;
+  workspace_id: string;
+  created_by: string | null;
+  restricted: number;
   position: number;
   head_rev: number;
   props: string | null;
@@ -47,6 +43,7 @@ export type SaveInput = {
   content?: Block[];
   props?: Record<string, PropValue> | null;
   icon?: string | null;
+  cover?: string | null;
   clientId?: string;
 };
 
@@ -90,16 +87,17 @@ export class Store extends EventEmitter {
     };
   }
 
-  /** Every live page with just what the sidebar needs. */
-  tree() {
+  /** Every live page with just what the sidebar needs. `favorite` is that person's own Favorites order. */
+  tree(userId = 'owner') {
     return this.db
       .prepare(
-        `SELECT p.id, p.parent_id, p.kind, p.title, p.icon, p.position, p.updated_at,
+        `SELECT p.id, p.parent_id, p.kind, p.title, p.icon, p.position, f.position AS favorite, p.updated_at, p.workspace_id,
                 (parent.kind = 'database') AS is_row
          FROM pages p LEFT JOIN pages parent ON parent.id = p.parent_id
-         WHERE p.deleted_at IS NULL ORDER BY p.position, p.created_at`,
+         LEFT JOIN favorites f ON f.page_id = p.id AND f.user_id = ?
+         WHERE p.deleted_at IS NULL AND p.template = 0 AND p.kind != 'synced' ORDER BY p.position, p.created_at`,
       )
-      .all()
+      .all(userId)
       .map((r: any) => ({ ...r, is_row: !!r.is_row }));
   }
 
@@ -111,19 +109,55 @@ export class Store extends EventEmitter {
       .all(...(parentId ? [parentId] : [])) as PageRow[];
   }
 
+  /** One database as the engine sees it: schema and live rows. */
+  dbInfo(id: string): DbInfo | null {
+    const r = this.row(id);
+    if (!r || r.kind !== 'database') return null;
+    return {
+      id,
+      title: r.title,
+      schema: r.schema ? JSON.parse(r.schema) : [],
+      rows: this.children(id).map((c) => ({
+        id: c.id,
+        title: c.title,
+        icon: c.icon,
+        cover: c.cover,
+        props: c.props ? JSON.parse(c.props) : {},
+        created_at: c.created_at,
+        updated_at: c.updated_at,
+      })),
+    };
+  }
+
+  /** A database plus every database its relations reach (rollups need their rows). */
+  dbBundle(id: string): DbInfo[] {
+    const out = new Map<string, DbInfo>();
+    const queue = [id];
+    while (queue.length && out.size < 50) {
+      const d = this.dbInfo(queue.shift()!);
+      if (!d || out.has(d.id)) continue;
+      out.set(d.id, d);
+      for (const c of d.schema) if (c.type === 'relation' && c.relation && !out.has(c.relation)) queue.push(c.relation);
+    }
+    return [...out.values()];
+  }
+
   database(id: string) {
     const page = this.get(id);
     if (page.kind !== 'database') throw new BadRequest('Not a database');
+    const dbs = this.dbBundle(id);
     const rows = this.children(id).map((r) => ({
       id: r.id,
       title: r.title,
       icon: r.icon,
+      cover: r.cover,
       props: r.props ? JSON.parse(r.props) : {},
       head_rev: r.head_rev,
       position: r.position,
+      created_at: r.created_at,
       updated_at: r.updated_at,
     }));
-    return { page, rows };
+    return { page, rows, related: dbs.filter((d) => d.id !== id) };
   }
 
   // ---------- writes ----------
@@ -131,22 +165,32 @@ export class Store extends EventEmitter {
   create(input: {
     parentId?: string | null;
     title?: string;
-    kind?: 'page' | 'database';
+    kind?: 'page' | 'database' | 'synced';
     content?: Block[];
     props?: Record<string, PropValue> | null;
     schema?: Column[] | null;
     icon?: string | null;
+    cover?: string | null;
     sourceRef?: string | null;
     position?: number;
     source?: string;
     id?: string;
+    template?: boolean;
+    /** Top-level pages only; pages inside another page always join its workspace. */
+    workspaceId?: string;
+    createdBy?: string | null;
+    /** Keep another app's timestamps (ms) on import, e.g. Notion's created_time / last_edited_time. */
+    createdAt?: number;
+    updatedAt?: number;
   }): Page {
     const id = input.id ?? crypto.randomUUID();
     const t = this.now();
     const parentId = input.parentId ?? null;
+    let workspaceId = input.workspaceId ?? 'default';
     if (parentId) {
       const p = this.row(parentId);
       if (!p || p.deleted_at) throw new BadRequest('Parent page does not exist');
+      workspaceId = p.workspace_id;
     }
     const position =
       input.position ??
@@ -161,8 +205,8 @@ export class Store extends EventEmitter {
     this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO pages (id, parent_id, kind, title, icon, position, head_rev, props, schema, source_ref, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+          `INSERT INTO pages (id, parent_id, kind, title, icon, cover, position, head_rev, props, schema, source_ref, created_at, updated_at, template, workspace_id, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -170,16 +214,22 @@ export class Store extends EventEmitter {
           kind,
           title,
           input.icon ?? null,
+          input.cover ?? null,
           position,
           input.props ? JSON.stringify(input.props) : null,
           schema ? JSON.stringify(schema) : null,
           input.sourceRef ?? null,
-          t,
-          t,
+          input.createdAt ?? t,
+          input.updatedAt ?? input.createdAt ?? t,
+          input.template ? 1 : 0,
+          workspaceId,
+          input.createdBy ?? null,
         );
       this.insertRevision(id, 1, title, content, input.props ?? null, input.source ?? 'create', null);
       this.index(id, title, content);
+      if (input.props) this.afterPropsChange(id, parentId, null, input.props);
     })();
+    this.emit('created', id, parentId);
     this.changed();
     return this.get(id);
   }
@@ -214,7 +264,13 @@ export class Store extends EventEmitter {
    * - Saves from the same client within COALESCE_MS fold into the head revision.
    */
   save(id: string, input: SaveInput): SaveResult {
-    const result = this.db.transaction((): SaveResult => {
+    const result = this.saveInner(id, input, true);
+    this.changed();
+    return result;
+  }
+
+  private saveInner(id: string, input: SaveInput, sync: boolean): SaveResult {
+    return this.db.transaction((): SaveResult => {
       const r = this.row(id);
       if (!r) throw new NotFound('Page not found');
       const head = this.db
@@ -256,27 +312,163 @@ export class Store extends EventEmitter {
         this.insertRevision(id, rev, title, content, props, 'edit', input.clientId ?? null);
       }
       this.db
-        .prepare('UPDATE pages SET title = ?, props = ?, icon = ?, head_rev = ?, updated_at = ? WHERE id = ?')
-        .run(title, props ? JSON.stringify(props) : null, input.icon !== undefined ? input.icon : r.icon, rev, t, id);
+        .prepare('UPDATE pages SET title = ?, props = ?, icon = ?, cover = ?, head_rev = ?, updated_at = ? WHERE id = ?')
+        .run(title, props ? JSON.stringify(props) : null, input.icon !== undefined ? input.icon : r.icon, input.cover !== undefined ? input.cover : r.cover, rev, t, id);
       this.index(id, title, content);
+      if (sync && input.props !== undefined) this.afterPropsChange(id, r.parent_id, r.props ? JSON.parse(r.props) : null, props);
       return { ok: true, rev };
     })();
-    this.changed();
-    return result;
   }
 
   setSchema(id: string, schema: Column[]) {
     const r = this.row(id);
     if (!r || r.kind !== 'database') throw new BadRequest('Not a database');
-    if (!schema.some((c) => c.type === 'title')) throw new BadRequest('A database needs a title column');
+    if (!Array.isArray(schema) || !schema.some((c) => c.type === 'title')) throw new BadRequest('A database needs a title column');
     const ids = new Set<string>();
     for (const c of schema) {
-      if (!c.id || ids.has(c.id)) throw new BadRequest('Column ids must be unique');
+      const bad = validateColumn(c);
+      if (bad) throw new BadRequest(bad);
+      if (ids.has(c.id)) throw new BadRequest('Column ids must be unique');
       ids.add(c.id);
     }
-    // Removing a column never deletes row values; they stay in props and come back if re-added.
-    this.db.prepare('UPDATE pages SET schema = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(schema), this.now(), id);
+    schema = schema.map((c) => ({ ...c }));
+    const old: Column[] = r.schema ? JSON.parse(r.schema) : [];
+    const backfill: Column[] = [];
+    // Renamed options: rows that use the old name get the new one (each row change is a version).
+    const renames = new Map<string, Record<string, string>>();
+    for (const c of schema) {
+      const map = c.renames;
+      delete c.renames;
+      if (!map || typeof map !== 'object' || !['select', 'multi_select', 'status'].includes(c.type)) continue;
+      const clean = Object.fromEntries(Object.entries(map).filter(([a, b]) => typeof a === 'string' && typeof b === 'string' && a !== b && b.trim()));
+      if (Object.keys(clean).length && old.some((o) => o.id === c.id)) renames.set(c.id, clean);
+    }
+    this.db.transaction(() => {
+      for (const c of schema) {
+        if (c.type !== 'relation') {
+          delete c.twoWay;
+          // A two-way relation turned into another type: the other side becomes one-way.
+          const was = old.find((o) => o.id === c.id);
+          if (was?.type === 'relation' && was.backCol) {
+            this.editSchema(was.relation!, id, schema, (cols) => cols.map((o) => (o.id === was.backCol ? { ...o, backCol: undefined } : o)));
+            delete c.backCol;
+          }
+          continue;
+        }
+        const was = old.find((o) => o.id === c.id);
+        // A client that hasn't seen the pairing yet asks again: keep the existing pair, don't make a second one.
+        if (c.twoWay && !c.backCol && was?.backCol && was.relation === c.relation) c.backCol = was.backCol;
+        // Two-way switched off or pointed elsewhere: the other side becomes a plain one-way relation.
+        if (was?.backCol && (c.relation !== was.relation || (!c.twoWay && !c.backCol))) {
+          this.editSchema(was.relation!, id, schema, (cols) => cols.map((o) => (o.id === was.backCol ? { ...o, backCol: undefined } : o)));
+          delete c.backCol;
+        }
+        if (c.twoWay && !c.backCol && c.relation) {
+          const target = this.row(c.relation);
+          if (!target || target.kind !== 'database') throw new BadRequest('The linked database is gone');
+          const backId = 'r' + crypto.randomUUID().slice(0, 8);
+          const back: Column = { id: backId, name: `Related to ${r.title || 'Untitled'}`, type: 'relation', relation: id, backCol: c.id };
+          this.editSchema(c.relation, id, schema, (cols) => {
+            let name = back.name, n = 2;
+            while (cols.some((o) => o.name === name)) name = `${back.name} (${n++})`;
+            return [...cols, { ...back, name }];
+          });
+          c.backCol = backId;
+          backfill.push(c);
+        }
+        delete c.twoWay;
+      }
+      // Removing a column never deletes row values; they stay in props and come back if re-added.
+      this.db.prepare('UPDATE pages SET schema = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(schema), this.now(), id);
+      if (renames.size) for (const row of this.children(id)) {
+        if (!row.props) continue;
+        const props = JSON.parse(row.props) as Record<string, PropValue>;
+        let changed = false;
+        for (const [colId, map] of renames) {
+          const v = props[colId];
+          if (typeof v === 'string' && map[v] !== undefined) {
+            props[colId] = map[v];
+            changed = true;
+          } else if (Array.isArray(v) && v.some((x) => typeof x === 'string' && map[x] !== undefined)) {
+            props[colId] = [...new Set((v as string[]).map((x) => map[x] ?? x))];
+            changed = true;
+          }
+        }
+        if (changed) this.saveInner(row.id, { baseRev: row.head_rev, props, clientId: 'rename-option' }, false);
+      }
+      // Saved filters that pick a renamed option keep picking it.
+      if (renames.size && r.views) {
+        const views = JSON.parse(r.views) as View[];
+        let touched = false;
+        const fix = (g: FilterGroup) => {
+          for (const rule of g.rules) {
+            if ('rules' in rule) fix(rule);
+            else if (typeof rule.value === 'string' && renames.get(rule.col)?.[rule.value] !== undefined) {
+              rule.value = renames.get(rule.col)![rule.value];
+              touched = true;
+            }
+          }
+        };
+        for (const v of views) if (v.where) fix(v.where);
+        if (touched) this.db.prepare('UPDATE pages SET views = ? WHERE id = ?').run(JSON.stringify(views), id);
+      }
+      // A new two-way relation shows the links that already exist on the other side.
+      for (const c of backfill) for (const row of this.children(id)) {
+        const props = row.props ? JSON.parse(row.props) : {};
+        this.syncBack(row.id, c, [], Array.isArray(props[c.id]) ? props[c.id] : []);
+      }
+    })();
     this.changed();
+  }
+
+  /** Change another database's schema (or the one being saved, for a relation to itself). */
+  private editSchema(dbId: string, savingId: string, saving: Column[], fn: (cols: Column[]) => Column[]) {
+    if (dbId === savingId) {
+      const next = fn(saving);
+      saving.splice(0, saving.length, ...next);
+      return;
+    }
+    const t = this.row(dbId);
+    if (!t || t.kind !== 'database') return;
+    const next = fn(t.schema ? JSON.parse(t.schema) : []);
+    this.db.prepare('UPDATE pages SET schema = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(next), this.now(), dbId);
+  }
+
+  /**
+   * Two-way relations: when row `rowId` gains or loses links in `col`, the linked rows gain or lose
+   * the link back in the paired column. Each change is a normal save, so it shows in History.
+   */
+  private syncBack(rowId: string, col: Column, before: string[], after: string[]) {
+    if (!col.backCol) return;
+    const added = after.filter((x) => !before.includes(x));
+    const removed = before.filter((x) => !after.includes(x));
+    for (const [targets, add] of [[added, true], [removed, false]] as const) {
+      for (const tid of targets) {
+        const t = this.row(tid);
+        if (!t || t.parent_id !== col.relation) continue;
+        const props = t.props ? JSON.parse(t.props) : {};
+        const cur: string[] = Array.isArray(props[col.backCol]) ? props[col.backCol] : [];
+        const next = add ? (cur.includes(rowId) ? cur : [...cur, rowId]) : cur.filter((x) => x !== rowId);
+        if (next.length === cur.length && next.every((x, i) => x === cur[i])) continue;
+        this.saveInner(tid, { baseRev: t.head_rev, props: { ...props, [col.backCol]: next.length ? next : null }, clientId: 'backlink' }, false);
+      }
+    }
+  }
+
+  /** Relation columns of the database a row lives in, with back links to keep in step. */
+  private linkedCols(rowParent: string | null): Column[] {
+    if (!rowParent) return [];
+    const p = this.row(rowParent);
+    if (!p || p.kind !== 'database' || !p.schema) return [];
+    return (JSON.parse(p.schema) as Column[]).filter((c) => c.type === 'relation' && c.backCol);
+  }
+
+  private afterPropsChange(rowId: string, parent: string | null, before: Record<string, PropValue> | null, after: Record<string, PropValue> | null) {
+    for (const c of this.linkedCols(parent)) {
+      const b = Array.isArray(before?.[c.id]) ? (before![c.id] as string[]) : [];
+      const a = Array.isArray(after?.[c.id]) ? (after![c.id] as string[]) : [];
+      this.syncBack(rowId, c, b, a);
+    }
   }
 
   setViews(id: string, views: View[]) {
@@ -285,29 +477,156 @@ export class Store extends EventEmitter {
     if (!Array.isArray(views) || !views.length) throw new BadRequest('A database needs at least one view');
     const ids = new Set<string>();
     for (const v of views) {
-      if (!v.id || ids.has(v.id) || !['table', 'board', 'calendar'].includes(v.type)) throw new BadRequest('Bad view');
+      const bad = validateView(v);
+      if (bad || ids.has(v.id)) throw new BadRequest(bad ?? 'View ids must be unique');
       ids.add(v.id);
     }
     this.db.prepare('UPDATE pages SET views = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(views), this.now(), id);
     this.changed();
   }
 
-  move(id: string, parentId: string | null, position?: number) {
+  /**
+   * Move a page under parentId (null = top level). With `before`, it goes just above that sibling;
+   * with before = null it goes last. A bare number is the old way of giving a position.
+   */
+  move(id: string, parentId: string | null, place?: number | { before: string | null }) {
     const r = this.row(id);
     if (!r) throw new NotFound('Page not found');
     if (parentId) {
+      const p = this.row(parentId);
+      if (!p || p.deleted_at) throw new NotFound('That page is gone');
       let cur: string | null = parentId;
       while (cur) {
         if (cur === id) throw new BadRequest('Cannot move a page inside itself');
         cur = (this.row(cur)?.parent_id ?? null) as string | null;
       }
     }
+    const now = this.now();
+    // A page moved under a page of another workspace joins that workspace, with everything inside it.
+    const followWs = () => {
+      const ws = parentId ? this.row(parentId)!.workspace_id : r.workspace_id;
+      if (ws !== r.workspace_id) this.setWorkspace(id, ws);
+    };
+    if (typeof place === 'object' && place) {
+      // Renumber the whole sibling list so the order is exact even when old positions tie.
+      const sibs = this.children(parentId).filter((s) => s.id !== id).map((s) => s.id);
+      let at = place.before ? sibs.indexOf(place.before) : sibs.length;
+      if (at < 0) throw new BadRequest('The page to place it before is not in that list');
+      sibs.splice(at, 0, id);
+      this.db.transaction(() => {
+        const set = this.db.prepare('UPDATE pages SET position = ? WHERE id = ?');
+        sibs.forEach((sid, i) => set.run(i + 1, sid));
+        this.db.prepare('UPDATE pages SET parent_id = ?, updated_at = ? WHERE id = ?').run(parentId, now, id);
+      })();
+      followWs();
+      this.changed();
+      return;
+    }
     const pos =
-      position ??
+      place ??
       ((this.db
         .prepare(`SELECT MAX(position) m FROM pages WHERE ${parentId ? 'parent_id = ?' : 'parent_id IS NULL'}`)
         .get(...(parentId ? [parentId] : [])) as { m: number | null }).m ?? 0) + 1;
-    this.db.prepare('UPDATE pages SET parent_id = ?, position = ?, updated_at = ? WHERE id = ?').run(parentId, pos, this.now(), id);
+    this.db.prepare('UPDATE pages SET parent_id = ?, position = ?, updated_at = ? WHERE id = ?').run(parentId, pos, now, id);
+    followWs();
+    this.changed();
+  }
+
+  /**
+   * Copy a page. Duplicate puts "<title> (copy)" right below the original; a database comes with its
+   * columns, views and rows. asTemplate saves a page into Templates; fromTemplate makes a new page from one.
+   */
+  duplicate(id: string, opts: { asTemplate?: boolean; parentId?: string | null; title?: string } = {}): Page {
+    const src = this.get(id);
+    if (src.deleted_at) throw new NotFound('Page not found');
+    if (opts.asTemplate && src.kind !== 'page') throw new BadRequest('Only pages can be saved as templates for now');
+    const fromTemplate = !!src.template;
+    const parentId = opts.asTemplate ? null : opts.parentId !== undefined ? opts.parentId : fromTemplate ? null : src.parent_id;
+    const title = opts.title ?? (opts.asTemplate || fromTemplate ? src.title : `${src.title || 'Untitled'} (copy)`);
+    let copy!: Page;
+    this.db.transaction(() => {
+      copy = this.create({
+        parentId,
+        title,
+        kind: src.kind,
+        content: src.content,
+        props: src.props,
+        // A copy's relations are one-way: the other database's back links stay with the original.
+        schema: src.schema ? src.schema.map(({ backCol: _b, twoWay: _t, ...c }) => c) : src.schema,
+        icon: src.icon,
+        cover: src.cover,
+        template: !!opts.asTemplate,
+        source: opts.asTemplate ? 'template' : fromTemplate ? 'from-template' : 'duplicate',
+      });
+      if (src.kind === 'database') {
+        this.db.prepare('UPDATE pages SET views = ? WHERE id = ?').run(JSON.stringify(src.views), copy.id);
+        for (const r of this.children(src.id)) {
+          const row = this.get(r.id);
+          this.create({ parentId: copy.id, title: row.title, content: row.content, props: row.props, icon: row.icon, cover: row.cover, source: 'duplicate' });
+        }
+      }
+      // A plain duplicate sits right below the original.
+      if (!opts.asTemplate && !fromTemplate && opts.parentId === undefined) {
+        const sibs = this.children(parentId).filter((s) => s.id !== copy.id);
+        const i = sibs.findIndex((s) => s.id === src.id);
+        this.move(copy.id, parentId, { before: sibs[i + 1]?.id ?? null });
+      }
+    })();
+    this.changed();
+    return this.get(copy.id);
+  }
+
+  /** Synced blocks (their content lives in a hidden page), with the first words and where each is used. */
+  syncedList() {
+    const rows = this.db
+      .prepare(
+        `SELECT p.id, p.updated_at, r.content FROM pages p JOIN revisions r ON r.page_id = p.id AND r.rev_no = p.head_rev
+         WHERE p.kind = 'synced' AND p.deleted_at IS NULL ORDER BY p.updated_at DESC LIMIT 200`,
+      )
+      .all() as { id: string; updated_at: number; content: string }[];
+    return rows.map((r) => ({
+      id: r.id,
+      updated_at: r.updated_at,
+      preview: blocksToText(JSON.parse(r.content)).replace(/\s+/g, ' ').trim().slice(0, 80),
+      usedIn: this.syncedUses(r.id),
+    }));
+  }
+
+  /** Live pages that show this synced block. */
+  syncedUses(id: string): { id: string; title: string }[] {
+    return this.db
+      .prepare(
+        `SELECT p.id, p.title FROM pages p JOIN revisions r ON r.page_id = p.id AND r.rev_no = p.head_rev
+         WHERE p.deleted_at IS NULL AND p.id != ? AND instr(r.content, ?) > 0 ORDER BY p.updated_at DESC LIMIT 50`,
+      )
+      .all(id, `"sourceId":"${id}"`) as { id: string; title: string }[];
+  }
+
+  templates() {
+    return this.db
+      .prepare('SELECT id, title, icon, updated_at FROM pages WHERE template = 1 AND deleted_at IS NULL ORDER BY title COLLATE NOCASE')
+      .all() as { id: string; title: string; icon: string | null; updated_at: number }[];
+  }
+
+  /** Add to or take off the Favorites list. New favorites go to the bottom. */
+  /** Favorites belong to each person (the old pages.favorite column is no longer read). */
+  setFavorite(id: string, on: boolean, userId = 'owner') {
+    const r = this.row(id);
+    if (!r || r.deleted_at) throw new NotFound('Page not found');
+    if (on) {
+      const m = (this.db.prepare('SELECT MAX(position) m FROM favorites WHERE user_id = ?').get(userId) as { m: number | null }).m ?? 0;
+      this.db.prepare('INSERT INTO favorites (user_id, page_id, position) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(userId, id, m + 1);
+    } else {
+      this.db.prepare('DELETE FROM favorites WHERE user_id = ? AND page_id = ?').run(userId, id);
+    }
+    this.changed();
+  }
+
+  /** Put a page and everything inside it in another workspace (used when moving across workspaces and after imports). */
+  setWorkspace(id: string, workspaceId: string) {
+    this.db.transaction(() => {
+      for (const pid of this.subtree(id)) this.db.prepare('UPDATE pages SET workspace_id = ? WHERE id = ?').run(workspaceId, pid);
+    })();
     this.changed();
   }
 
@@ -409,9 +728,20 @@ export class Store extends EventEmitter {
         .prepare('UPDATE pages SET title = ?, props = ?, head_rev = ?, updated_at = ? WHERE id = ?')
         .run(rev.title, rev.props ? JSON.stringify(rev.props) : null, next, t, id);
       this.index(id, rev.title, rev.content);
+      this.afterPropsChange(id, r.parent_id, r.props ? JSON.parse(r.props) : null, rev.props);
     })();
     this.changed();
     return { ok: true, rev: next };
+  }
+
+  /** End the current version, so the next edit starts a new one, even from the same device within the
+   *  10-minute fold. Used before AI changes a page, so the words before it are always a version in History. */
+  checkpoint(id: string) {
+    const r = this.row(id);
+    if (!r) throw new NotFound('Page not found');
+    this.db
+      .prepare(`UPDATE revisions SET client_id = COALESCE(client_id, '') || '|kept' WHERE page_id = ? AND rev_no = ? AND source = 'edit'`)
+      .run(id, r.head_rev);
   }
 
   search(q: string, limit = 30) {

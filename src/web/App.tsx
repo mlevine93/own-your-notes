@@ -1,18 +1,55 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, pending, type SaveState, type TreeItem } from './api';
+import { api, pending, type SaveState, type Session, type TreeItem } from './api';
+import { setSessionMe } from './presence';
 import { navigate, usePath } from './router';
 import { DEMO } from './demo';
+import { setTheme, useThemeChoice } from './theme';
 import { PageView } from './PageView';
+import { Inbox, useUnread } from './Inbox';
 import { when } from './HistoryPanel';
+import { ConnectApps } from './ConnectApps';
+import { AccountLogin, InvitePage, People, ResetPage, WorkspaceSwitcher } from './Team';
+import { currentWs } from './api';
+import { AiSettingsPage, AskPage } from './Ai';
+import { keepAll, keepTree, keptTree, unreachable } from './offline';
+import { InstallApp, NewPageRoute, ShareScreen, StandaloneBack, UpdateBanner } from './Pwa';
 
 export function App() {
-  const [session, setSession] = useState<{ needsPassword: boolean; signedIn: boolean } | null>(null);
-  useEffect(() => {
-    api.session().then(setSession).catch(() => setSession({ needsPassword: false, signedIn: true }));
-  }, []);
+  const [session, setSession] = useState<Session | null>(null);
+  // `me` (who is signed in) names this browser to others on the same page; read it again after signing in.
+  const load = useCallback(
+    (fallback: Session) =>
+      api
+        .session()
+        .then((s) => {
+          setSessionMe(s.me);
+          // Look at a workspace this person belongs to.
+          const ws = s.workspaces ?? [];
+          if (ws.length && !ws.some((w) => w.id === currentWs.get())) currentWs.set(ws[0].id);
+          setSession(s);
+        })
+        .catch(() => setSession(fallback)),
+    [],
+  );
+  useEffect(() => void load({ needsPassword: false, signedIn: true }), [load]);
+  const path = usePath();
   if (!session) return <div className="loading">Loading…</div>;
-  if (!session.signedIn) return <Login onDone={() => setSession({ ...session, signedIn: true })} />;
-  return <Shell />;
+  const reload = () => void load({ ...session, signedIn: true });
+  if (path.startsWith('/invite/') && !DEMO) return <InvitePage token={path.slice(8)} onJoined={reload} />;
+  if (path.startsWith('/reset/') && !DEMO) return <ResetPage token={path.slice(7)} onDone={reload} />;
+  if (!session.signedIn) return session.accounts ? <AccountSignIn onDone={reload} mailResets={session.mailResets} oidc={session.oidc?.name} /> : <Login onDone={reload} />;
+  return <Shell session={session} onSession={reload} />;
+}
+
+function AccountSignIn({ onDone, mailResets, oidc }: { onDone: () => void; mailResets?: boolean; oidc?: string }) {
+  return (
+    <div className="login">
+      <div className="login-stack">
+        <div className="brand"><Logo /> Own Your Notes</div>
+        <AccountLogin onDone={onDone} mailResets={mailResets} oidc={oidc} />
+      </div>
+    </div>
+  );
 }
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -49,13 +86,43 @@ export function Logo() {
   );
 }
 
-function Shell() {
+function Shell({ session, onSession }: { session: Session; onSession: () => void }) {
   const path = usePath();
   const [tree, setTree] = useState<TreeItem[]>([]);
   const [save, setSave] = useState<{ s: SaveState; info?: string }>({ s: 'saved' });
   const [navOpen, setNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const refresh = useCallback(() => api.tree().then(setTree).catch(() => undefined), []);
+  const [offline, setOffline] = useState<number | null>(null); // when the copy shown was taken, while the server can't be reached
+  const refresh = useCallback(
+    () =>
+      api
+        .tree()
+        .then((t) => {
+          setTree(t);
+          setOffline(null);
+          if (!DEMO) {
+            void keepTree(t);
+            // Copy pages for offline reading once the app is idle.
+            const idle = (window as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 1500));
+            idle(() => void keepAll(t));
+          }
+        })
+        .catch(async (e) => {
+          if (DEMO || !unreachable(e)) return;
+          const k = await keptTree();
+          if (k) {
+            setTree(k.value);
+            setOffline(k.at);
+          }
+        }),
+    [],
+  );
+  // Back online: refresh the sidebar (and with it the offline copies).
+  useEffect(() => {
+    const on = () => void refresh();
+    window.addEventListener('online', on);
+    return () => window.removeEventListener('online', on);
+  }, [refresh]);
 
   useEffect(() => {
     void refresh();
@@ -75,7 +142,8 @@ function Shell() {
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      // In the editor with text selected, Cmd/Ctrl+K makes a link (the editor handles it and says so).
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.defaultPrevented) {
         e.preventDefault();
         setSearchOpen(true);
       }
@@ -86,20 +154,39 @@ function Shell() {
 
   useEffect(() => setNavOpen(false), [path]);
 
-  const newPage = async (parentId: string | null = null, kind: 'page' | 'database' = 'page') => {
-    const p = await api.create({ parentId, kind, title: '' });
-    await refresh();
-    navigate(`/p/${p.id}`);
+  // While a new page is being made, the old page is taken off screen so typing can't land in it.
+  const [creating, setCreating] = useState(false);
+  const newPage = async (parentId: string | null = null, kind: 'page' | 'database' = 'page', section?: 'workspace' | 'private') => {
+    setCreating(true);
+    try {
+      const p = await api.create({ parentId, kind, title: '', section });
+      navigate(`/p/${p.id}`);
+      void refresh();
+    } finally {
+      setCreating(false);
+    }
   };
 
   let main: React.ReactNode;
-  if (path.startsWith('/p/')) {
+  if (creating) main = <div className="loading">Making a new page…</div>;
+  else if (path.startsWith('/p/')) {
     const id = path.slice(3);
     main = <PageView key={id} id={id} tree={tree} onTreeChange={refresh} onSaveState={(s, info) => setSave({ s, info })} />;
-  } else if (path === '/trash') main = <Trash onChange={refresh} />;
+  } else if (path === '/inbox') main = <Inbox />;
+  else if (path === '/trash') main = <Trash onChange={refresh} />;
+  else if (path === '/templates') main = <Templates onChange={refresh} />;
+  else if (path === '/share' && !DEMO) main = <ShareScreen tree={tree} onSaved={refresh} />;
+  else if (path === '/new' && !DEMO) main = <NewPageRoute onCreated={refresh} />;
   else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
   else if (path === '/safety' && !DEMO) main = <Safety />;
-  else main = <Home tree={tree} onNew={() => newPage()} />;
+  else if (path === '/connect' && !DEMO) main = <ConnectApps />;
+  else if (path === '/people' && !DEMO) main = <People session={session} onSession={onSession} />;
+  else if (path === '/ai') main = <AiSettingsPage />;
+  else if (path === '/ask') main = <AskPage />;
+  else if (path.startsWith('/ask/')) {
+    const pid = path.slice(5);
+    main = <AskPage key={pid} pageId={pid} pageTitle={tree.find((t) => t.id === pid)?.title} />;
+  } else main = <Home tree={tree} onNew={() => newPage()} />;
 
   return (
     <div className={`shell ${navOpen ? 'nav-open' : ''}`}>
@@ -107,31 +194,61 @@ function Shell() {
         <div className="side-head">
           <a className="brand" href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }}><Logo /> Own Your Notes</a>
         </div>
+        <WorkspaceSwitcher session={session} />
         <button className="search-btn" onClick={() => setSearchOpen(true)}>
           Search <kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
+        <InboxLink />
+        <button className="search-btn ask-btn" onClick={() => navigate('/ask')}>✦ Ask your notes</button>
         <div className="side-new">
           <button className="btn-primary" onClick={() => newPage()}>New page</button>
           <button className="btn-secondary" onClick={() => newPage(null, 'database')} title="New database">New database</button>
         </div>
-        <Tree tree={tree} current={path.startsWith('/p/') ? path.slice(3) : null} onNewChild={(id) => newPage(id)} onMoved={refresh} />
+        <Tree
+          tree={tree}
+          current={path.startsWith('/p/') ? path.slice(3) : null}
+          onNewChild={(id) => newPage(id)}
+          onMoved={refresh}
+          sections={!!session.accounts}
+          canAddShared={(session.workspaces ?? []).find((w) => w.id === currentWs.get())?.role !== 'guest'}
+          onNewIn={(sec) => newPage(null, 'page', sec)}
+        />
         <nav className="side-foot">
-          {!DEMO && <SideLink to="/import">Import from Notion</SideLink>}
+          {!DEMO && <SideLink to="/people">People</SideLink>}
+          {!DEMO && session.isAdmin && <SideLink to="/import">Import from Notion</SideLink>}
+          <SideLink to="/templates">Templates</SideLink>
           <SideLink to="/trash">Trash</SideLink>
-          {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
+          {!DEMO && session.isAdmin && <SideLink to="/safety">Backups and export</SideLink>}
+          {!DEMO && <SideLink to="/connect">Connect apps</SideLink>}
+          {(DEMO || !session.accounts || session.isAdmin) && <SideLink to="/ai">AI settings</SideLink>}
+          <ThemePick />
+          {!DEMO && <InstallApp />}
           {DEMO && <DemoNote />}
         </nav>
       </aside>
       <div className="scrim" onClick={() => setNavOpen(false)} />
       <main className="main">
         <header className="topbar">
-          <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages">Pages</button>
+          {!DEMO && <StandaloneBack />}
+          <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages"><span className="logo" aria-hidden="true"><i /><i /><i /></span> Pages</button>
+          {offline !== null && <span className="offline-pill" role="status">Offline: showing the copy on this device</span>}
           <SaveBadge s={save.s} info={save.info} />
         </header>
+        {!DEMO && <UpdateBanner />}
         {main}
       </main>
       {searchOpen && <Search onClose={() => setSearchOpen(false)} />}
     </div>
+  );
+}
+
+function InboxLink() {
+  const path = usePath();
+  const n = useUnread();
+  return (
+    <a href="/inbox" className={`inbox-link${path === '/inbox' ? ' here' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/inbox'); }}>
+      Inbox{n > 0 && <span className="inbox-count" aria-label={`${n} unread`}>{n}</span>}
+    </a>
   );
 }
 
@@ -147,7 +264,24 @@ function SaveBadge({ s, info }: { s: SaveState; info?: string }) {
   return <span className={`save save-${s}`} title={info} role="status" aria-live="polite">{text}</span>;
 }
 
-function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; current: string | null; onNewChild: (id: string) => void; onMoved: () => void }) {
+function Tree({
+  tree,
+  current,
+  onNewChild,
+  onMoved,
+  sections = false,
+  canAddShared = true,
+  onNewIn,
+}: {
+  tree: TreeItem[];
+  current: string | null;
+  onNewChild: (id: string) => void;
+  onMoved: () => void;
+  /** Once accounts are on: top-level pages are grouped into Workspace, Shared and Private. */
+  sections?: boolean;
+  canAddShared?: boolean;
+  onNewIn?: (section: 'workspace' | 'private') => void;
+}) {
   const kids = useMemo(() => {
     const m = new Map<string | null, TreeItem[]>();
     for (const t of tree) {
@@ -179,33 +313,66 @@ function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; curren
   }, [current, tree]);
   useEffect(() => localStorage.setItem('oyn:open', JSON.stringify([...open])), [open]);
 
-  const drop = async (target: string | null) => {
-    if (!drag || drag === target) return;
+  // Where a drag would land: above a page, below it, or inside it (top, bottom or middle of the row).
+  const [hover, setHover] = useState<{ id: string; zone: Zone } | null>(null);
+  const byId = useMemo(() => new Map(tree.map((t) => [t.id, t])), [tree]);
+
+  const finish = () => {
+    setDrag(null);
+    setHover(null);
+  };
+  const drop = async (target: string | null, zone: Zone = 'inside') => {
+    const from = drag;
+    finish();
+    if (!from || from === target) return;
     try {
-      await api.move(drag, target);
+      if (!target) await api.place(from, null, null);
+      else if (zone === 'inside') await api.move(from, target);
+      else {
+        const t = byId.get(target)!;
+        const parent = t.parent_id ?? null;
+        const sibs = (kids.get(parent) ?? []).filter((x) => x.id !== from);
+        const i = sibs.findIndex((x) => x.id === target);
+        const before = zone === 'before' ? target : sibs[i + 1]?.id ?? null;
+        await api.place(from, parent, before);
+      }
     } catch (e) {
       alert((e as Error).message);
     }
-    setDrag(null);
     onMoved();
   };
 
-  const render = (parent: string | null, depth: number): React.ReactNode => (
-    <ul className="tree" role={depth === 0 ? 'tree' : 'group'}>
-      {(kids.get(parent) ?? []).map((t) => {
+  const favs = tree.filter((t) => t.favorite != null).sort((a, b) => a.favorite! - b.favorite!);
+
+  const render = (parent: string | null, depth: number, only?: TreeItem[], label = 'All pages'): React.ReactNode => (
+    <ul className="tree" role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? label : undefined}>
+      {(only ?? kids.get(parent) ?? []).map((t) => {
         const has = (kids.get(t.id) ?? []).length > 0;
         const isOpen = open.has(t.id);
+        const zone = drag && drag !== t.id && hover?.id === t.id ? hover.zone : null;
         return (
           <li key={t.id} role="treeitem" aria-expanded={has ? isOpen : undefined}>
             <div
-              className={`node ${current === t.id ? 'current' : ''}`}
+              className={`node ${current === t.id ? 'current' : ''} ${zone ? `drop-${zone}` : ''}`}
               style={{ paddingLeft: 6 + depth * 14 }}
               draggable
-              onDragStart={() => setDrag(t.id)}
-              onDragOver={(e) => e.preventDefault()}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', t.title || 'Untitled');
+                setDrag(t.id);
+              }}
+              onDragEnd={finish}
+              onDragOver={(e) => {
+                e.preventDefault();
+                const r = e.currentTarget.getBoundingClientRect();
+                const y = (e.clientY - r.top) / r.height;
+                const z: Zone = y < 0.28 ? 'before' : y > 0.72 ? 'after' : 'inside';
+                if (hover?.id !== t.id || hover.zone !== z) setHover({ id: t.id, zone: z });
+              }}
               onDrop={(e) => {
                 e.preventDefault();
-                void drop(t.id);
+                e.stopPropagation();
+                void drop(t.id, hover?.id === t.id ? hover.zone : 'inside');
               }}
             >
               <button
@@ -222,8 +389,8 @@ function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; curren
                 {isOpen ? '▾' : '▸'}
               </button>
               <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
-                {t.kind === 'database' && <span className="tag-db">DB</span>}
-                {t.title || 'Untitled'}
+                {t.icon ? <span className="node-icon" aria-hidden="true">{t.icon}</span> : t.kind === 'database' && <span className="tag-db">DB</span>}
+                <span className="node-title">{t.title || 'Untitled'}</span>
               </a>
               <button className="add-child" aria-label="Add a page inside" title="Add a page inside" onClick={() => onNewChild(t.id)}>+</button>
             </div>
@@ -235,8 +402,112 @@ function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; curren
   );
   return (
     <div className="tree-wrap" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.target === e.currentTarget) void drop(null); }}>
-      {render(null, 0)}
-      {drag && <div className="drop-top" onDragOver={(e) => e.preventDefault()} onDrop={() => void drop(null)}>Drop here to move to the top level</div>}
+      {favs.length > 0 && (
+        <section className="favs" aria-label="Favorites">
+          <h2 className="side-label">Favorites</h2>
+          <ul className="tree">
+            {favs.map((t) => (
+              <li key={t.id}>
+                <div className={`node ${current === t.id ? 'current' : ''}`} style={{ paddingLeft: 6 }}>
+                  <span className="twisty" aria-hidden="true" />
+                  <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
+                    {t.icon ? <span className="node-icon" aria-hidden="true">{t.icon}</span> : <span className="node-icon" aria-hidden="true">·</span>}
+                    <span className="node-title">{t.title || 'Untitled'}</span>
+                  </a>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!sections && favs.length > 0 && <h2 className="side-label">Pages</h2>}
+      {!sections && render(null, 0)}
+      {sections &&
+        (['workspace', 'shared', 'private'] as const).map((sec) => {
+          const roots = (kids.get(null) ?? []).filter((t) => (t.section ?? 'private') === sec);
+          const name = sec === 'workspace' ? 'Workspace' : sec === 'shared' ? 'Shared with you' : 'Private';
+          const canAdd = sec === 'private' || (sec === 'workspace' && canAddShared);
+          if (!roots.length && sec === 'shared') return null;
+          if (!roots.length && sec === 'workspace' && !canAddShared) return null;
+          return (
+            <section key={sec} className="tree-sec" aria-label={name}>
+              <div className="side-label-row">
+                <h2 className="side-label">{name}</h2>
+                {canAdd && onNewIn && (
+                  <button className="add-child" aria-label={`New page in ${name}`} title={`New page in ${name}`} onClick={() => onNewIn(sec)}>+</button>
+                )}
+              </div>
+              {roots.length ? render(null, 0, roots, name) : <p className="side-empty">{sec === 'workspace' ? 'Pages here are shared with everyone in the workspace.' : 'Only you can see pages here.'}</p>}
+            </section>
+          );
+        })}
+      {drag && <div className="drop-top" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void drop(null); }}>Drop here to move to the end of the top level</div>}
+    </div>
+  );
+}
+
+type Zone = 'before' | 'after' | 'inside';
+
+function Templates({ onChange }: { onChange: () => void }) {
+  const [list, setList] = useState<{ id: string; title: string; icon: string | null; updated_at: number }[] | null>(null);
+  const load = () => api.templates().then(setList).catch(() => setList([]));
+  useEffect(() => { void load(); }, []);
+  return (
+    <div className="screen">
+      <h1>Templates</h1>
+      <p className="lede">A template is a page you copy to start new ones, like meeting notes or a weekly review. On a new empty page, pick one to fill it in.</p>
+      {list === null ? (
+        <p className="muted">Loading…</p>
+      ) : !list.length ? (
+        <div className="card">
+          <p><strong>No templates yet.</strong></p>
+          <p className="muted">Open any page, choose More, then Save as template. Or start one here.</p>
+        </div>
+      ) : (
+        <ul className="tpl-list">
+          {list.map((t) => (
+            <li key={t.id} className="card tpl-row">
+              <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
+                {t.icon && <span aria-hidden="true">{t.icon} </span>}
+                <strong>{t.title || 'Untitled'}</strong>
+              </a>
+              <span className="tpl-actions">
+                <button
+                  className="btn-primary btn-small"
+                  onClick={async () => {
+                    const p = await api.duplicate(t.id);
+                    onChange();
+                    navigate(`/p/${p.id}`);
+                  }}
+                >
+                  Use
+                </button>
+                <button
+                  className="btn-secondary btn-small"
+                  aria-label={`Move template ${t.title || 'Untitled'} to trash`}
+                  onClick={async () => {
+                    await api.trash(t.id);
+                    void load();
+                  }}
+                >
+                  Move to trash
+                </button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>
+        <button
+          className="btn-secondary"
+          onClick={async () => {
+            const tpl = await api.create({ title: '', template: true });
+            navigate(`/p/${tpl.id}`);
+          }}
+        >
+          New template
+        </button>
+      </p>
     </div>
   );
 }
@@ -301,6 +572,7 @@ function Home({ tree, onNew }: { tree: TreeItem[]; onNew: () => void }) {
           <button className="btn-primary" onClick={onNew}>New page</button>
           {!DEMO && <button className="btn-secondary" onClick={() => navigate('/import')}>Import from Notion</button>}
         </div>
+        {!DEMO && <p className="trust">Every page is kept three ways: every saved version, a plain Markdown file in your data folder, and a daily snapshot.</p>}
       </div>
     );
   return (
@@ -360,6 +632,8 @@ function Import({ onDone }: { onDone: () => void }) {
   return (
     <div className="screen">
       <h1>Import from Notion</h1>
+      <NotionApiImport onDone={onDone} />
+      <h2 className="import-alt">Or upload Notion’s export</h2>
       <ol className="steps">
         <li className="card"><span className="step">1</span><div><strong>Export from Notion</strong><p className="muted">In Notion open Settings, then General, then Export all workspace content. Choose HTML or Markdown & CSV and include everything. If you see “Create folders for subpages”, leave it on so your page structure comes across.</p></div></li>
         <li className="card"><span className="step">2</span><div><strong>Download the .zip</strong><p className="muted">Notion emails you a link. Large workspaces can take a while. Don’t unzip it.</p></div></li>
@@ -391,23 +665,120 @@ function Import({ onDone }: { onDone: () => void }) {
         </button>
       </div>
       {err && <div className="error-banner" role="alert">{err}</div>}
-      {report && (
-        <div className="card report">
-          <h3>Import finished</h3>
-          <ul>
-            <li>{report.pages} pages</li>
-            <li>{report.databases} databases with {report.rows} rows</li>
-            <li>{report.attachments} images and files</li>
-          </ul>
-          {report.warnings.length > 0 && (
-            <details>
-              <summary>{report.warnings.length} things to check</summary>
-              <ul className="small">{report.warnings.slice(0, 200).map((w: string, k: number) => <li key={k}>{w}</li>)}</ul>
-            </details>
+      {report && <ImportReportCard report={{ ...report, phase: 'done' }} title="Import finished" />}
+    </div>
+  );
+}
+
+function ImportReportCard({ report, title }: { report: any; title: string }) {
+  return (
+    <div className="card report">
+      <h3>{title}</h3>
+      <ul>
+        <li>{report.pages} pages</li>
+        <li>{report.databases} databases with {report.rows} rows</li>
+        {report.inlineDatabases > 0 && <li>{report.inlineDatabases} shown inside their page, as in Notion</li>}
+        <li>{report.attachments} images and files</li>
+      </ul>
+      {report.warnings?.length > 0 && (
+        <details>
+          <summary>{report.warnings.length === 1 ? '1 thing to check' : `${report.warnings.length} things to check`}</summary>
+          <ul className="small">{report.warnings.slice(0, 200).map((w: string, k: number) => <li key={k}>{w}</li>)}</ul>
+        </details>
+      )}
+      {report.phase === 'done' && report.rootId && <button className="btn-secondary" onClick={() => navigate(`/p/${report.rootId}`)}>Open imported pages</button>}
+    </div>
+  );
+}
+
+/** Straight from Notion: paste a connection's API token, watch progress. */
+function NotionApiImport({ onDone }: { onDone: () => void }) {
+  const [token, setToken] = useState('');
+  const [job, setJob] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const running = !!job && (job.phase === 'connecting' || job.phase === 'reading' || job.phase === 'saving');
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    api.importNotionApiStatus().then((j) => j.phase !== 'idle' && setJob(j)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!running) return;
+    const t = window.setInterval(async () => {
+      try {
+        const j = await api.importNotionApiStatus();
+        setJob(j);
+        if (j.phase === 'done') done.current();
+      } catch {
+        /* keep polling */
+      }
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [running]);
+  const phaseText: Record<string, string> = {
+    connecting: 'Connecting to Notion…',
+    reading: 'Reading your pages from Notion…',
+    saving: 'Saving…',
+    done: 'Import finished',
+    failed: 'Import stopped',
+  };
+  return (
+    <section className="card api-import" aria-label="Import straight from Notion">
+      <h2>Straight from your Notion account</h2>
+      <p className="muted">No export, no zip. Takes about a minute for every 150 pages, because Notion limits how fast apps can read.</p>
+      <ol className="small steps-plain">
+        <li>Open Notion’s <a href="https://app.notion.com/developers/connections" target="_blank" rel="noreferrer">developer portal</a>, choose <b>New connection</b>, name it “Own Your Notes”, pick <b>API token</b> and create it.</li>
+        <li>On its <b>Content access</b> tab, choose <b>Edit access</b> and tick your top-level pages (everything inside them comes too).</li>
+        <li>Copy the <b>API token</b> from its <b>Configuration</b> tab and paste it below. It’s used for this import only and never saved.</li>
+      </ol>
+      <div className="api-row">
+        <input
+          type="password"
+          aria-label="Notion API token"
+          placeholder="Paste the API token"
+          value={token}
+          autoComplete="off"
+          onChange={(e) => setToken(e.target.value)}
+        />
+        <button
+          className="btn-primary"
+          disabled={!token.trim() || running}
+          onClick={async () => {
+            setErr('');
+            try {
+              setJob(await api.importNotionApi(token.trim()));
+              setToken('');
+            } catch (e) {
+              setErr((e as Error).message);
+            }
+          }}
+        >
+          {running ? 'Importing…' : 'Import from Notion'}
+        </button>
+      </div>
+      {err && <div className="error-banner" role="alert">{err}</div>}
+      {job && (
+        <div aria-live="polite">
+          {job.phase === 'failed' ? (
+            <div className="error-banner" role="alert">{job.error}</div>
+          ) : (
+            <ImportReportCard report={job} title={phaseText[job.phase] ?? ''} />
           )}
-          {report.rootId && <button className="btn-secondary" onClick={() => navigate(`/p/${report.rootId}`)}>Open imported pages</button>}
         </div>
       )}
+    </section>
+  );
+}
+
+function ThemePick() {
+  const choice = useThemeChoice();
+  return (
+    <div className="theme-pick" role="group" aria-label="Theme">
+      {(['light', 'dark', 'auto'] as const).map((c) => (
+        <button key={c} type="button" aria-pressed={choice === c} onClick={() => setTheme(c)}>
+          {c === 'light' ? 'Light' : c === 'dark' ? 'Dark' : 'Auto'}
+        </button>
+      ))}
     </div>
   );
 }

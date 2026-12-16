@@ -1,0 +1,68 @@
+/* Database cells and the column editor. Flat: 1px borders, no shadows. */
+
+/* status pills, by group (also used by CardProps on board, list and gallery cards) */
+.pill.status-todo { background: var(--surface); border-color: var(--line); color: var(--ink-2); }
+.pill.status-doing { background: var(--teal-tint); border-color: var(--teal); color: var(--teal-dark); }
+.pill.status-done { background: var(--accent-tint); border-color: var(--accent); color: var(--ink); }
+.pill.status-done::before { content: "✓ " / ""; }
+.pill.status-null { background: var(--surface); border-color: var(--line); color: var(--ink-2); }
+
+.status-group { display: grid; gap: 4px; margin: 0 0 12px; justify-items: start; }
+.status-opt { background: none; border: 1px solid transparent; border-radius: 10px; padding: 4px 6px; min-height: 36px; width: 100%; text-align: left; }
+.status-opt:hover { border-color: var(--line); background: var(--canvas); }
+.status-opt.on { border-color: var(--ink); }
+
+.status-edit { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 0; margin: 0 0 14px; min-width: 0; }
+.status-edit legend { padding: 0 6px; color: var(--ink-2); }
+.status-edit .lbl { margin-bottom: 10px; }
+
+/* people */
+.person-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px 1px 2px; white-space: nowrap; background: var(--surface); }
+.person-pill .avatar { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--teal); color: #fff; font-size: 11px; }
+
+/* files */
+.files-cell { flex-wrap: wrap; }
+.file-link { font-size: 13px; font-weight: 700; border: 1px solid var(--line); border-radius: 8px; padding: 1px 8px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 4px; }
+.file-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 4px 4px 12px; min-width: 0; }
+.file-list li a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.file-upload { position: relative; overflow: hidden; display: inline-flex; margin-bottom: 10px; cursor: pointer; }
+.file-upload input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file-linkform { display: flex; gap: 8px; margin-bottom: 10px; }
+.file-linkform .field { flex: 1; min-width: 0; }
+
+/* computed and formatted values */
+.cell.ro { display: block; color: var(--ink-2); cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell.num-show { text-align: right; font-variant-numeric: tabular-nums; cursor: text; }
+td .cell.ro { min-height: 40px; }
+
+/* column editor */
+.col-editor { max-height: 86vh; overflow-y: auto; }
+.date-pick .inline-lbl { padding: 6px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
+.formula-edit { margin-bottom: 14px; }
+.formula-edit .lbl { margin-bottom: 6px; }
+.formula-error { margin: 0 0 10px; }
+.formula-preview { margin: 0 0 10px; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; background: var(--canvas); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.chip { font: inherit; font-size: 13px; font-weight: 600; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; min-height: 30px; }
+.chip:hover { border-color: var(--accent); background: var(--accent-tint); }
+.formula-edit details summary { cursor: pointer; color: var(--ink-2); }
+.formula-edit details .chips { max-height: 160px; overflow-y: auto; }
+
+/* row properties on a row's own page */
+.row-props { display: grid; gap: 2px; margin: 0 0 18px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 8px 0; }
+.row-prop { display: grid; grid-template-columns: minmax(110px, 180px) minmax(0, 1fr); align-items: center; gap: 8px; min-height: 40px; }
+.row-prop > .name { color: var(--ink-2); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-prop > .val { min-width: 0; border-radius: 8px; }
+.row-prop > .val:hover { background: var(--canvas); }
+.row-prop .cell { padding: 6px 10px; min-height: 36px; }
+.row-prop .rel-cell { padding: 4px 10px; min-height: 36px; }
+.row-prop .check { margin: 8px 10px; }
+.row-props .error-banner { margin: 6px 0; }
+
+@media (max-width: 600px) {
+  .row-prop { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .row-prop > .name { font-size: 13px; padding: 4px 10px 0; }
+  .file-linkform { flex-wrap: wrap; }
+}

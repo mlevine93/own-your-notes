@@ -1,0 +1,41 @@
+:root {
+  --brand: #006778;
+  --accent: #ff7849;
+  --ink: #101820;
+  --muted: #5b6770;
+  --line: #e3e6e8;
+  --bg: #fafaf8;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #eef1f2; --muted: #a8b3b9; --line: #2c3439; --bg: #14191c; }
+}
+body { margin: 0; }
+main { max-width: 860px; margin: 0 auto; padding: 32px 24px; }
+header { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 18px; margin-bottom: 32px; }
+h1 { font-size: 26px; margin: 0 0 8px; }
+h2 { font-size: 18px; margin: 0 0 8px; }
+.muted { color: var(--muted); margin: 0 0 24px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.card { border: 2px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 8px; background: transparent; }
+.card p { margin: 0; line-height: 1.45; }
+.path { color: var(--muted); font-size: 13px; word-break: break-all; }
+label { font-size: 13px; font-weight: 600; margin-top: 4px; }
+input { font: inherit; padding: 10px 12px; border: 2px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+input:focus { outline: none; border-color: var(--brand); }
+button { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 2px solid var(--ink); background: transparent; color: inherit; cursor: pointer; margin-top: auto; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #101820; }
+button:disabled { opacity: 0.6; cursor: default; }
+.current { font-size: 13px; color: var(--brand); font-weight: 700; }
+.error { color: #c0392b; font-size: 14px; }
+.safe { background: rgba(0, 103, 120, 0.1); border-left: 4px solid var(--brand); padding: 12px 14px; border-radius: 6px; }
+code { font-size: 13px; word-break: break-all; }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.buttons button { margin-top: 0; }
+pre { white-space: pre-wrap; font-size: 12px; max-height: 260px; overflow: auto; background: rgba(127, 127, 127, 0.1); padding: 12px; border-radius: 6px; }
+#starting { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 15vh; color: var(--muted); }
+#starting[hidden], [hidden] { display: none !important; }
+.spinner { width: 32px; height: 32px; border: 4px solid var(--line); border-top-color: var(--brand); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

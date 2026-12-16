@@ -1,0 +1,115 @@
+// A copy of every page in this browser (IndexedDB), so notes can be read with no connection.
+// Pages are copied in the background after the sidebar loads, oldest change first, one at a time.
+// Editing offline still goes through the live document's own copy (y-indexeddb in PageView);
+// this copy is only for reading pages that were never opened on this device.
+import { api, type Page, type TreeItem } from './api';
+import { fileUrls } from './swlogic';
+
+const DB = 'oyn-offline';
+const PAGES = 'pages';
+const META = 'meta';
+
+let dbp: Promise<IDBDatabase> | null = null;
+function open(): Promise<IDBDatabase> {
+  return (dbp ??= new Promise((ok, bad) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => {
+      r.result.createObjectStore(PAGES);
+      r.result.createObjectStore(META);
+    };
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => bad(r.error);
+  }));
+}
+
+async function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await open();
+  return new Promise((ok, bad) => {
+    const t = db.transaction(store, mode);
+    const r = fn(t.objectStore(store));
+    t.oncomplete = () => ok(r.result);
+    t.onerror = () => bad(t.error);
+    t.onabort = () => bad(t.error);
+  });
+}
+
+export type Kept<T> = { at: number; value: T };
+
+export async function keepPage(p: Page) {
+  try {
+    await tx(PAGES, 'readwrite', (s) => s.put({ at: Date.now(), value: p } satisfies Kept<Page>, p.id));
+  } catch {
+    /* private mode or full: reading offline just won't have this page */
+  }
+}
+export async function keptPage(id: string): Promise<Kept<Page> | undefined> {
+  try {
+    return await tx(PAGES, 'readonly', (s) => s.get(id));
+  } catch {
+    return undefined;
+  }
+}
+export async function keepTree(tree: TreeItem[]) {
+  try {
+    await tx(META, 'readwrite', (s) => s.put({ at: Date.now(), value: tree } satisfies Kept<TreeItem[]>, 'tree'));
+  } catch {
+    /* ignore */
+  }
+}
+export async function keptTree(): Promise<Kept<TreeItem[]> | undefined> {
+  try {
+    return await tx(META, 'readonly', (s) => s.get('tree'));
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when the request never reached the server (as opposed to the server saying no). */
+export const unreachable = (e: unknown) => e instanceof TypeError || (e as { status?: number })?.status === 502 || (e as { status?: number })?.status === 503 || (e as { status?: number })?.status === 504;
+
+let running = false;
+let again: TreeItem[] | null = null;
+/** Copy every page that changed since it was last copied. Safe to call often. */
+export async function keepAll(tree: TreeItem[], onProgress?: (done: number, total: number) => void) {
+  if (running) {
+    again = tree;
+    return;
+  }
+  running = true;
+  try {
+    const stale: { t: TreeItem; gen?: string }[] = [];
+    for (const t of tree) {
+      const k = await keptPage(t.id);
+      if (!k || k.value.updated_at < t.updated_at) stale.push({ t, gen: k?.value.gen });
+    }
+    // Newest first: recently edited pages are the ones most likely to be needed offline.
+    stale.sort((a, b) => b.t.updated_at - a.t.updated_at);
+    let done = 0;
+    for (const { t, gen } of stale) {
+      try {
+        // Keep the name of this device's live copy if the page was opened here before.
+        const p = await api.pageCopy(t.id);
+        await keepPage(gen ? { ...p, gen } : p);
+        // Pictures and files on the page: fetching them lets the service worker (when there is one) keep them.
+        if (navigator.serviceWorker?.controller) for (const u of fileUrls(p)) await fetch(u).then((r) => r.blob()).catch(() => undefined);
+      } catch (e) {
+        if (unreachable(e)) break; // offline now: try again next time
+      }
+      onProgress?.(++done, stale.length);
+      await new Promise((r) => setTimeout(r, 50)); // stay out of the way of the editor
+    }
+  } finally {
+    running = false;
+    if (again) {
+      const next = again;
+      again = null;
+      void keepAll(next, onProgress);
+    }
+  }
+}
+
+/** Close this tab's handle on the reading copy, so it can be deleted (sign-out). */
+export async function closeOfflineCopy() {
+  if (dbp) (await dbp.catch(() => null))?.close();
+  dbp = null;
+}

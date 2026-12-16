@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from './store.js';
+import type { Column } from '../shared/dbcore.js';
 import type { Files } from './files.js';
-import { layout, pageMarkdown, databaseCsv } from './render.js';
+import { layout, pageMarkdown, databaseCsv, embeddedDatabases, withComputerCache } from './render.js';
 
 export function atomicWrite(file: string, data: string | Buffer) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -43,7 +44,7 @@ export class Mirror {
       this.again = true;
       return this.running;
     }
-    this.running = this.doSync()
+    this.running = withComputerCache(this.store, () => this.doSync())
       .catch((e) => {
         this.lastRun = { at: Date.now(), written: 0, removed: 0, error: String(e?.message ?? e) };
         console.error('[mirror] failed:', e);
@@ -86,9 +87,45 @@ export class Mirror {
       return encodeURI(path.posix.relative(fromDir, `_files/${fname}`));
     };
 
+    // A page showing a synced block is rewritten when the synced content changes.
+    const syncedSig = new Map<string, string>();
+    for (const r of db
+      .prepare(`SELECT p.id, r.content FROM pages p JOIN revisions r ON r.page_id = p.id AND r.rev_no = p.head_rev WHERE p.deleted_at IS NULL AND instr(r.content, '"sourceId":"') > 0`)
+      .all() as { id: string; content: string }[]) {
+      const ids = [...r.content.matchAll(/"sourceId":"([0-9a-f-]{36})"/g)].map((m) => m[1]);
+      syncedSig.set(r.id, ids.map((sid) => this.store.row(sid)?.updated_at ?? 0).join(','));
+    }
+
+    // A database's CSV (and its rows' front matter) shows formulas and rollups that depend on rows
+    // of linked databases, so they are rewritten whenever anything in those databases changes.
+    const dataSig = new Map<string, string>();
+    const sigOf = (dbId: string) => {
+      if (!dataSig.has(dbId)) {
+        const ids = this.store.dbBundle(dbId).map((d) => d.id);
+        const q = ids.map(() => '?').join(',');
+        const r = db
+          .prepare(`SELECT MAX(updated_at) m, COUNT(*) n FROM pages WHERE deleted_at IS NULL AND (id IN (${q}) OR parent_id IN (${q}))`)
+          .get(...ids, ...ids) as { m: number; n: number };
+        dataSig.set(dbId, `${r.m}.${r.n}`);
+      }
+      return dataSig.get(dbId)!;
+    };
     for (const [id, rel] of paths) {
       const row = this.store.row(id)!;
-      const sig = `${row.updated_at}:${layoutSig}`;
+      const parent = row.parent_id ? this.store.row(row.parent_id) : undefined;
+      // A row's front matter only depends on other rows through relations (and the rollups and
+      // formulas that read them); without any, editing one row doesn't rewrite all the others.
+      const linked = parent?.kind === 'database' && (JSON.parse(parent.schema || '[]') as Column[]).some((c) => c.type === 'relation' || c.type === 'rollup');
+      let dbSig = row.kind === 'database' ? sigOf(id) : linked ? sigOf(parent!.id) : '';
+      // Inline databases in a page are written into its Markdown as tables, so they count too.
+      if (row.kind === 'page') {
+        const head = db.prepare('SELECT content FROM revisions WHERE page_id = ? AND rev_no = ?').get(id, row.head_rev) as { content: string } | undefined;
+        if (head?.content.includes('"database"')) {
+          for (const e of embeddedDatabases(JSON.parse(head.content))) if (this.store.row(e)?.kind === 'database') dbSig += ':' + sigOf(e);
+        }
+      }
+      if (syncedSig.has(id)) dbSig += ':' + createHash('sha1').update(syncedSig.get(id)!).digest('hex').slice(0, 8);
+      const sig = `${row.updated_at}:${layoutSig}${dbSig ? ':' + dbSig : ''}`;
       const prev = known.get(id);
       const ext = row.kind === 'database' ? '.csv' : '.md';
       if (prev && prev.path === rel + ext && prev.rev === row.head_rev && prev.sig === sig) continue;
