@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -664,16 +665,65 @@ test('connect apps: connector address, copy, create and revoke an API token', as
   await expect(row).toContainText('Expires');
   await shot(page, '15-connect-apps.png');
 
+  // the token really works on the public API, and the list then shows it was used
+  const me = await page.request.get('/api/v1/me', { headers: { Authorization: `Bearer ${token}` } });
+  expect(me.status()).toBe(200);
+  expect((await me.json()).scopes).toEqual(['read', 'write']);
+
   // the token is shown once: gone after a reload, still listed
   await page.reload();
   await expect(page.getByText(token)).toHaveCount(0);
   await expect(row).toBeVisible();
+  await expect(row).not.toContainText('Never used');
   page.once('dialog', (d) => d.accept());
   await row.getByRole('button', { name: 'Revoke' }).click();
   await expect(row).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'API tokens' })).toBeVisible();
   await expect(row).toHaveCount(0);
+  expect((await page.request.get('/api/v1/me', { headers: { Authorization: `Bearer ${token}` } })).status()).toBe(401);
+});
+
+test('connect an AI app with OAuth: consent page, it shows under Connected apps, Sign out stops it', async ({ page }) => {
+  // The app registers itself, like Claude does.
+  const callback = 'http://127.0.0.1:9/callback';
+  const reg = await page.request.post('/oauth/register', { data: { client_name: 'Claude', redirect_uris: [callback], token_endpoint_auth_method: 'none' } });
+  expect(reg.status()).toBe(201);
+  const clientId = (await reg.json()).client_id;
+  const verifier = 'v'.repeat(20) + Math.random().toString(36).slice(2) + 'x'.repeat(30);
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  // The person sees the consent page in their browser and presses Allow.
+  let code = '';
+  await page.route('http://127.0.0.1:9/**', (r) => {
+    code = new URL(r.request().url()).searchParams.get('code') ?? '';
+    return r.fulfill({ body: 'back in the app' });
+  });
+  const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: callback, code_challenge: challenge, code_challenge_method: 'S256', state: 's1', scope: 'read write' });
+  await page.goto('/oauth/authorize?' + q);
+  await expect(page.getByText('Claude', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('127.0.0.1')).toBeVisible();
+  await expect(page.getByRole('checkbox')).toBeChecked();
+  await page.getByRole('button', { name: 'Allow' }).click();
+  await expect(page.getByText('back in the app')).toBeVisible();
+  expect(code).not.toBe('');
+  const tok = await page.request.post('/oauth/token', { form: { grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: callback, code_verifier: verifier } });
+  expect(tok.status()).toBe(200);
+  const access = (await tok.json()).access_token as string;
+
+  // The app can use the MCP server: list its tools.
+  const auth = { Authorization: `Bearer ${access}`, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' };
+  const init = await page.request.post('/mcp', { headers: auth, data: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } } } });
+  expect(init.status()).toBe(200);
+  const tools = await page.request.post('/mcp', { headers: { ...auth, 'MCP-Protocol-Version': '2025-11-25' }, data: { jsonrpc: '2.0', id: 2, method: 'tools/list' } });
+  expect((await tools.json()).result.tools.map((t: { name: string }) => t.name)).toContain('create_page');
+
+  // It is listed under Connected apps; Sign out stops it.
+  await page.goto('/connect');
+  const app = page.getByRole('list', { name: 'Connected apps' }).getByRole('listitem').filter({ hasText: 'Claude' });
+  await expect(app).toContainText('Read and write');
+  await app.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByText('No apps connected yet.')).toBeVisible();
+  expect((await page.request.get('/api/v1/me', { headers: { Authorization: `Bearer ${access}` } })).status()).toBe(401);
 });
 
 test('connect apps on a phone has no sideways scrolling', async ({ browser }) => {

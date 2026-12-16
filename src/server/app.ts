@@ -137,7 +137,7 @@ export function createApp(opts: AppOptions) {
     flush: (id) => collab.flush(id),
     beforeEmptyTrash: () => snapshots.take(),
   });
-  const apiDeps = { store, tokens, baseUrl, refresh: (id: string) => collab.refresh(id), beforeEmptyTrash: () => snapshots.take() };
+  const apiDeps = { store, tokens, baseUrl, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
   apiV1(app, apiDeps);
   mcpRoutes(app, apiDeps);
   oauthRoutes(app, { ...apiDeps, password: opts.password, isSignedIn: (c: Context) => !opts.password || verify(getCookie(c, 'oyn')) });

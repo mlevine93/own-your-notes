@@ -10,6 +10,8 @@ export type ApiDeps = {
   baseUrl: (c: Context) => string;
   /** Push a content change made outside live editing into open editors (in place). */
   refresh: (pageId: string) => unknown;
+  /** Write live-edited words of a page to storage first, so reads and changes never miss them. */
+  flush?: (pageId: string) => unknown;
   beforeEmptyTrash: () => unknown;
 };
 
