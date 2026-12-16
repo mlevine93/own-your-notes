@@ -51,7 +51,7 @@ describe('AI settings', () => {
     await req('PUT', '/api/ai/settings', { model: 'claude-opus-5-5' });
   });
   it('Test the key: works with a good key, explains a refused one', async () => {
-    expect(await (await req('POST', '/api/ai/test')).json()).toEqual({ ok: true, model: 'claude-opus-5-5' });
+    expect(await (await req('POST', '/api/ai/test')).json()).toEqual({ ok: true, model: 'claude-opus-5-5', source: 'server' });
     // Opus and Sonnet ask for server-side fallback; the request carries the beta header.
     expect(fake.seen.at(-1)!.beta).toContain('server-side-fallback-2026-07-01');
     expect(fake.seen.at(-1)!.body.fallbacks).toBe('default');

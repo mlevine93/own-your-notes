@@ -26,7 +26,7 @@ test.beforeAll(async () => {
   // A stand-in for Google sign-in, on this computer only.
   idp = await startFakeOidc();
   const oidcEnv = { OYN_PUBLIC_URL: base, OYN_OIDC_ISSUER: idp.issuer, OYN_OIDC_CLIENT_ID: idp.clientId, OYN_OIDC_CLIENT_SECRET: idp.clientSecret, OYN_OIDC_NAME: 'Acme SSO' };
-  server = spawn('node', ['dist/server.js'], { env: { ...process.env, ...oidcEnv, OYN_DATA_DIR: dir, PORT: String(port) }, stdio: 'ignore' });
+  server = spawn('node', ['dist/server.js'], { env: { ...process.env, ...oidcEnv, OYN_DATA_DIR: dir, PORT: String(port), OYN_ANTHROPIC_BASE_URL: `http://127.0.0.1:${port - 1}` }, stdio: 'ignore' });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${base}/api/health`).then((r) => r.ok, () => false)) return;
     await new Promise((r) => setTimeout(r, 100));
@@ -180,6 +180,46 @@ test('share a private page as view-only: the member can read it but not edit it'
   await expect(m.page.locator('.sidebar')).not.toContainText('Owner diary', { timeout: 10_000 });
   await expect(m.page.locator('.sidebar')).toContainText('Team roadmap');
   await expect(editor(m.page)).toHaveCount(0);
+  await o.ctx.close();
+  await m.ctx.close();
+});
+
+test('AI keys: the admin shares a server key or not; a member adds their own key', async ({ browser }) => {
+  // The stand-in for api.anthropic.com is the suite's (playwright.config.ts, base port + 2).
+  const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
+  await o.page.goto('/ai');
+  await o.page.getByLabel('Server Claude API key').fill('sk-ant-e2e-server-000000000000ssss');
+  await o.page.getByRole('button', { name: 'Save key' }).nth(1).click();
+  await expect(o.page.locator('.ai-settings').getByRole('status')).toHaveText('Server key saved.');
+  await expect(o.page.locator('.ai-settings').getByRole('note')).toHaveText(/use the key this server shares/);
+
+  const m = await fresh(browser, { storageState: JSON.parse(mayaState) });
+  await m.page.goto('/ai');
+  await expect(m.page.locator('.ai-settings').getByRole('note')).toHaveText(/use the key this server shares/);
+  await expect(m.page.getByLabel('Server Claude API key')).toHaveCount(0); // members can't change it
+  await expect(m.page.locator('main, .screen').first()).not.toContainText('ssss'); // or see any of it
+
+  // The admin stops sharing: Maya is told to add her own key, and AI refuses until she does.
+  await o.page.getByLabel(/Let people who haven’t added their own key/).uncheck();
+  await expect(o.page.getByLabel(/Let people who haven’t added their own key/)).not.toBeChecked();
+  await m.page.reload();
+  await expect(m.page.locator('.ai-settings').getByRole('note')).toHaveText('This server doesn’t share its key. Add your own to use AI.');
+
+  await m.page.getByLabel('Your Claude API key').fill('sk-ant-e2e-maya-0000000000000mmmm');
+  await m.page.getByRole('button', { name: 'Save key' }).click();
+  await expect(m.page.locator('.ai-settings').getByRole('status')).toHaveText('Your key is saved.');
+  await expect(m.page.locator('.ai-settings').getByRole('note')).toHaveText('Your AI requests use your own key.');
+  await expect(m.page.locator('.ai-settings')).toContainText('…mmmm');
+  await m.page.getByRole('button', { name: 'Test the key' }).click();
+  await expect(m.page.locator('.ai-settings').getByRole('status')).toHaveText(/It works\. .*with your key\./);
+  await m.page.getByRole('radiogroup', { name: 'Model for your key' }).getByLabel(/Claude Haiku 5\.5/).check();
+  await m.page.reload();
+  await expect(m.page.getByRole('radiogroup', { name: 'Model for your key' }).getByLabel(/Claude Haiku 5\.5/)).toBeChecked();
+  await shot(m.page, '46-ai-own-key.png');
+
+  await m.page.getByRole('button', { name: 'Remove my key' }).click();
+  await expect(m.page.locator('.ai-settings').getByRole('note')).toHaveText('This server doesn’t share its key. Add your own to use AI.');
+  await o.page.getByLabel(/Let people who haven’t added their own key/).check();
   await o.ctx.close();
   await m.ctx.close();
 });
