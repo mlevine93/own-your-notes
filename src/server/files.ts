@@ -1,0 +1,58 @@
+// Attachments. Bytes live on disk under data/files/<sha256>, named by content,
+// so the same image imported twice is stored once and a file is never overwritten.
+import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { DB } from './db.js';
+
+const MIME: Record<string, string> = {
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+  '.svg': 'image/svg+xml', '.pdf': 'application/pdf', '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime',
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.txt': 'text/plain', '.csv': 'text/csv',
+  '.zip': 'application/zip', '.json': 'application/json', '.md': 'text/markdown',
+};
+
+export function mimeFor(name: string) {
+  return MIME[path.extname(name).toLowerCase()] ?? 'application/octet-stream';
+}
+
+export type FileRow = { id: string; sha256: string; name: string; mime: string; size: number; page_id: string | null };
+
+export class Files {
+  dir: string;
+  constructor(private db: DB, dataDir: string) {
+    this.dir = path.join(dataDir, 'files');
+    fs.mkdirSync(this.dir, { recursive: true });
+  }
+
+  put(bytes: Buffer, name: string, pageId: string | null, mime?: string): FileRow {
+    const sha = createHash('sha256').update(bytes).digest('hex');
+    const dest = path.join(this.dir, sha);
+    if (!fs.existsSync(dest)) {
+      const tmp = dest + '.' + randomUUID() + '.tmp';
+      const fd = fs.openSync(tmp, 'w');
+      fs.writeSync(fd, bytes);
+      fs.fsyncSync(fd);
+      fs.closeSync(fd);
+      fs.renameSync(tmp, dest);
+    }
+    const row: FileRow = { id: randomUUID(), sha256: sha, name, mime: mime || mimeFor(name), size: bytes.length, page_id: pageId };
+    this.db
+      .prepare('INSERT INTO files (id, sha256, name, mime, size, page_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(row.id, row.sha256, row.name, row.mime, row.size, row.page_id, Date.now());
+    return row;
+  }
+
+  get(id: string): (FileRow & { path: string }) | undefined {
+    const r = this.db.prepare('SELECT * FROM files WHERE id = ?').get(id) as FileRow | undefined;
+    return r ? { ...r, path: path.join(this.dir, r.sha256) } : undefined;
+  }
+
+  all(): (FileRow & { path: string })[] {
+    return (this.db.prepare('SELECT * FROM files').all() as FileRow[]).map((r) => ({ ...r, path: path.join(this.dir, r.sha256) }));
+  }
+
+  static url(f: { id: string; name: string }) {
+    return `/files/${f.id}/${encodeURIComponent(f.name)}`;
+  }
+}

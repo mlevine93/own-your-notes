@@ -1,0 +1,418 @@
+// Page operations. All writes go through here so the safety rules live in one place.
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import type { DB } from './db.js';
+import { blocksToText, type Block } from './convert.js';
+
+export type ColumnType = 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'url';
+export type Column = { id: string; name: string; type: ColumnType; options?: string[] };
+export type PropValue = string | number | boolean | string[] | null;
+
+export type PageRow = {
+  id: string;
+  parent_id: string | null;
+  kind: 'page' | 'database';
+  title: string;
+  icon: string | null;
+  position: number;
+  head_rev: number;
+  props: string | null;
+  schema: string | null;
+  source_ref: string | null;
+  created_at: number;
+  updated_at: number;
+  deleted_at: number | null;
+};
+
+export type Page = Omit<PageRow, 'props' | 'schema'> & {
+  content: Block[];
+  props: Record<string, PropValue> | null;
+  schema: Column[] | null;
+};
+
+export type SaveInput = {
+  baseRev: number;
+  title?: string;
+  content?: Block[];
+  props?: Record<string, PropValue> | null;
+  icon?: string | null;
+  clientId?: string;
+};
+
+export type SaveResult =
+  | { ok: true; rev: number }
+  | { ok: false; conflict: true; head: number; savedAsRevision: number };
+
+/** Edits from the same device within this window fold into one history entry. */
+export const COALESCE_MS = 10 * 60 * 1000;
+
+export class NotFound extends Error {}
+export class BadRequest extends Error {}
+
+export class Store extends EventEmitter {
+  constructor(public db: DB, private now: () => number = Date.now) {
+    super();
+  }
+
+  private changed() {
+    this.emit('changed');
+  }
+
+  // ---------- reads ----------
+
+  row(id: string): PageRow | undefined {
+    return this.db.prepare('SELECT * FROM pages WHERE id = ?').get(id) as PageRow | undefined;
+  }
+
+  get(id: string): Page {
+    const r = this.row(id);
+    if (!r) throw new NotFound('Page not found');
+    const rev = this.db
+      .prepare('SELECT content FROM revisions WHERE page_id = ? AND rev_no = ?')
+      .get(id, r.head_rev) as { content: string } | undefined;
+    return {
+      ...r,
+      content: rev ? JSON.parse(rev.content) : [],
+      props: r.props ? JSON.parse(r.props) : null,
+      schema: r.schema ? JSON.parse(r.schema) : null,
+    };
+  }
+
+  /** Every live page with just what the sidebar needs. */
+  tree() {
+    return this.db
+      .prepare(
+        `SELECT p.id, p.parent_id, p.kind, p.title, p.icon, p.position, p.updated_at,
+                (parent.kind = 'database') AS is_row
+         FROM pages p LEFT JOIN pages parent ON parent.id = p.parent_id
+         WHERE p.deleted_at IS NULL ORDER BY p.position, p.created_at`,
+      )
+      .all()
+      .map((r: any) => ({ ...r, is_row: !!r.is_row }));
+  }
+
+  children(parentId: string | null): PageRow[] {
+    return this.db
+      .prepare(
+        `SELECT * FROM pages WHERE ${parentId ? 'parent_id = ?' : 'parent_id IS NULL'} AND deleted_at IS NULL ORDER BY position, created_at`,
+      )
+      .all(...(parentId ? [parentId] : [])) as PageRow[];
+  }
+
+  database(id: string) {
+    const page = this.get(id);
+    if (page.kind !== 'database') throw new BadRequest('Not a database');
+    const rows = this.children(id).map((r) => ({
+      id: r.id,
+      title: r.title,
+      icon: r.icon,
+      props: r.props ? JSON.parse(r.props) : {},
+      position: r.position,
+      updated_at: r.updated_at,
+    }));
+    return { page, rows };
+  }
+
+  // ---------- writes ----------
+
+  create(input: {
+    parentId?: string | null;
+    title?: string;
+    kind?: 'page' | 'database';
+    content?: Block[];
+    props?: Record<string, PropValue> | null;
+    schema?: Column[] | null;
+    icon?: string | null;
+    sourceRef?: string | null;
+    position?: number;
+    source?: string;
+    id?: string;
+  }): Page {
+    const id = input.id ?? randomUUID();
+    const t = this.now();
+    const parentId = input.parentId ?? null;
+    if (parentId) {
+      const p = this.row(parentId);
+      if (!p || p.deleted_at) throw new BadRequest('Parent page does not exist');
+    }
+    const position =
+      input.position ??
+      ((this.db
+        .prepare(`SELECT MAX(position) m FROM pages WHERE ${parentId ? 'parent_id = ?' : 'parent_id IS NULL'}`)
+        .get(...(parentId ? [parentId] : [])) as { m: number | null }).m ?? 0) + 1;
+    const kind = input.kind ?? 'page';
+    const schema =
+      kind === 'database' ? input.schema ?? [{ id: 'title', name: 'Name', type: 'title' as const }] : null;
+    const title = input.title ?? '';
+    const content = input.content ?? [];
+    this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO pages (id, parent_id, kind, title, icon, position, head_rev, props, schema, source_ref, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id,
+          parentId,
+          kind,
+          title,
+          input.icon ?? null,
+          position,
+          input.props ? JSON.stringify(input.props) : null,
+          schema ? JSON.stringify(schema) : null,
+          input.sourceRef ?? null,
+          t,
+          t,
+        );
+      this.insertRevision(id, 1, title, content, input.props ?? null, input.source ?? 'create', null);
+      this.index(id, title, content);
+    })();
+    this.changed();
+    return this.get(id);
+  }
+
+  private insertRevision(
+    pageId: string,
+    revNo: number,
+    title: string,
+    content: Block[],
+    props: Record<string, PropValue> | null,
+    source: string,
+    clientId: string | null,
+  ) {
+    const t = this.now();
+    return this.db
+      .prepare(
+        `INSERT INTO revisions (page_id, rev_no, title, content, props, source, client_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(pageId, revNo, title, JSON.stringify(content), props ? JSON.stringify(props) : null, source, clientId, t, t);
+  }
+
+  private index(pageId: string, title: string, content: Block[]) {
+    this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
+    this.db.prepare('INSERT INTO pages_fts (page_id, title, body) VALUES (?, ?, ?)').run(pageId, title, blocksToText(content));
+  }
+
+  /**
+   * Save a new state of a page.
+   * - baseRev must equal the current head, otherwise the incoming state is kept as a
+   *   'conflict' revision (visible in history) and nothing is overwritten.
+   * - Saves from the same client within COALESCE_MS fold into the head revision.
+   */
+  save(id: string, input: SaveInput): SaveResult {
+    const result = this.db.transaction((): SaveResult => {
+      const r = this.row(id);
+      if (!r) throw new NotFound('Page not found');
+      const head = this.db
+        .prepare('SELECT * FROM revisions WHERE page_id = ? AND rev_no = ?')
+        .get(id, r.head_rev) as any;
+      const title = input.title ?? r.title;
+      const content: Block[] = input.content ?? (head ? JSON.parse(head.content) : []);
+      const props = input.props !== undefined ? input.props : r.props ? JSON.parse(r.props) : null;
+      const t = this.now();
+
+      if (input.baseRev !== r.head_rev) {
+        // Someone else saved first. Keep this version in history, do not touch head.
+        const info = this.db
+          .prepare(
+            `INSERT INTO revisions (page_id, rev_no, title, content, props, source, client_id, created_at, updated_at)
+             VALUES (?, -1, ?, ?, ?, 'conflict', ?, ?, ?)`,
+          )
+          .run(id, title, JSON.stringify(content), props ? JSON.stringify(props) : null, input.clientId ?? null, t, t);
+        return { ok: false, conflict: true, head: r.head_rev, savedAsRevision: Number(info.lastInsertRowid) };
+      }
+
+      const canFold =
+        head &&
+        head.source === 'edit' &&
+        input.clientId &&
+        head.client_id === input.clientId &&
+        t - head.created_at < COALESCE_MS;
+
+      let rev = r.head_rev;
+      if (canFold) {
+        this.db
+          .prepare('UPDATE revisions SET title = ?, content = ?, props = ?, updated_at = ? WHERE id = ?')
+          .run(title, JSON.stringify(content), props ? JSON.stringify(props) : null, t, head.id);
+        // A fold still counts as a new head so other devices detect the change.
+        rev = r.head_rev + 1;
+        this.db.prepare('UPDATE revisions SET rev_no = ? WHERE id = ?').run(rev, head.id);
+      } else {
+        rev = r.head_rev + 1;
+        this.insertRevision(id, rev, title, content, props, 'edit', input.clientId ?? null);
+      }
+      this.db
+        .prepare('UPDATE pages SET title = ?, props = ?, icon = ?, head_rev = ?, updated_at = ? WHERE id = ?')
+        .run(title, props ? JSON.stringify(props) : null, input.icon !== undefined ? input.icon : r.icon, rev, t, id);
+      this.index(id, title, content);
+      return { ok: true, rev };
+    })();
+    this.changed();
+    return result;
+  }
+
+  setSchema(id: string, schema: Column[]) {
+    const r = this.row(id);
+    if (!r || r.kind !== 'database') throw new BadRequest('Not a database');
+    if (!schema.some((c) => c.type === 'title')) throw new BadRequest('A database needs a title column');
+    const ids = new Set<string>();
+    for (const c of schema) {
+      if (!c.id || ids.has(c.id)) throw new BadRequest('Column ids must be unique');
+      ids.add(c.id);
+    }
+    // Removing a column never deletes row values; they stay in props and come back if re-added.
+    this.db.prepare('UPDATE pages SET schema = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(schema), this.now(), id);
+    this.changed();
+  }
+
+  move(id: string, parentId: string | null, position?: number) {
+    const r = this.row(id);
+    if (!r) throw new NotFound('Page not found');
+    if (parentId) {
+      let cur: string | null = parentId;
+      while (cur) {
+        if (cur === id) throw new BadRequest('Cannot move a page inside itself');
+        cur = (this.row(cur)?.parent_id ?? null) as string | null;
+      }
+    }
+    const pos =
+      position ??
+      ((this.db
+        .prepare(`SELECT MAX(position) m FROM pages WHERE ${parentId ? 'parent_id = ?' : 'parent_id IS NULL'}`)
+        .get(...(parentId ? [parentId] : [])) as { m: number | null }).m ?? 0) + 1;
+    this.db.prepare('UPDATE pages SET parent_id = ?, position = ?, updated_at = ? WHERE id = ?').run(parentId, pos, this.now(), id);
+    this.changed();
+  }
+
+  private subtree(id: string): string[] {
+    return (
+      this.db
+        .prepare(
+          `WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT p.id FROM pages p JOIN t ON p.parent_id = t.id) SELECT id FROM t`,
+        )
+        .all(id) as { id: string }[]
+    ).map((x) => x.id);
+  }
+
+  /** Moves a page and everything under it to the trash. Reversible. */
+  trash(id: string) {
+    const r = this.row(id);
+    if (!r) throw new NotFound('Page not found');
+    const t = this.now();
+    this.db.transaction(() => {
+      for (const pid of this.subtree(id)) {
+        this.db.prepare('UPDATE pages SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').run(t, pid);
+      }
+    })();
+    this.changed();
+  }
+
+  restore(id: string) {
+    const r = this.row(id);
+    if (!r || !r.deleted_at) throw new NotFound('Page is not in the trash');
+    const stamp = r.deleted_at;
+    this.db.transaction(() => {
+      // Restore everything that was trashed together with it.
+      for (const pid of this.subtree(id)) {
+        this.db.prepare('UPDATE pages SET deleted_at = NULL WHERE id = ? AND deleted_at = ?').run(pid, stamp);
+      }
+      // If its parent is still in the trash (or gone), put it at the top level.
+      if (r.parent_id) {
+        const p = this.row(r.parent_id);
+        if (!p || p.deleted_at) this.db.prepare('UPDATE pages SET parent_id = NULL WHERE id = ?').run(id);
+      }
+    })();
+    this.changed();
+  }
+
+  trashList() {
+    // Only the top of each trashed group.
+    return this.db
+      .prepare(
+        `SELECT p.id, p.title, p.kind, p.deleted_at FROM pages p
+         LEFT JOIN pages parent ON parent.id = p.parent_id
+         WHERE p.deleted_at IS NOT NULL AND (parent.id IS NULL OR parent.deleted_at IS NULL OR parent.deleted_at != p.deleted_at)
+         ORDER BY p.deleted_at DESC`,
+      )
+      .all();
+  }
+
+  /** The only hard delete in the app. Called only from an explicit user action. */
+  emptyTrash(ids?: string[]) {
+    const targets = ids?.length
+      ? ids.flatMap((i) => this.subtree(i)).filter((i) => this.row(i)?.deleted_at)
+      : (this.db.prepare('SELECT id FROM pages WHERE deleted_at IS NOT NULL').all() as { id: string }[]).map((x) => x.id);
+    this.db.transaction(() => {
+      this.db.pragma('foreign_keys = OFF');
+      for (const id of targets) {
+        this.db.prepare('DELETE FROM revisions WHERE page_id = ?').run(id);
+        this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(id);
+        this.db.prepare('DELETE FROM pages WHERE id = ?').run(id);
+      }
+      this.db.pragma('foreign_keys = ON');
+    })();
+    this.changed();
+    return targets.length;
+  }
+
+  history(id: string) {
+    return this.db
+      .prepare(
+        `SELECT id, rev_no, title, source, created_at, updated_at, length(content) AS size
+         FROM revisions WHERE page_id = ? ORDER BY updated_at DESC, id DESC`,
+      )
+      .all(id);
+  }
+
+  revision(id: string, revId: number) {
+    const r = this.db.prepare('SELECT * FROM revisions WHERE page_id = ? AND id = ?').get(id, revId) as any;
+    if (!r) throw new NotFound('Version not found');
+    return { ...r, content: JSON.parse(r.content), props: r.props ? JSON.parse(r.props) : null };
+  }
+
+  /** Restoring creates a new version; the versions in between stay in history. */
+  restoreRevision(id: string, revId: number): SaveResult {
+    const rev = this.revision(id, revId);
+    const r = this.row(id)!;
+    const t = this.now();
+    const next = r.head_rev + 1;
+    this.db.transaction(() => {
+      this.insertRevision(id, next, rev.title, rev.content, rev.props, 'restore', null);
+      this.db
+        .prepare('UPDATE pages SET title = ?, props = ?, head_rev = ?, updated_at = ? WHERE id = ?')
+        .run(rev.title, rev.props ? JSON.stringify(rev.props) : null, next, t, id);
+      this.index(id, rev.title, rev.content);
+    })();
+    this.changed();
+    return { ok: true, rev: next };
+  }
+
+  search(q: string, limit = 30) {
+    const terms = q
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((w) => '"' + w.replace(/"/g, '""') + '"*');
+    if (!terms.length) return [];
+    return this.db
+      .prepare(
+        `SELECT f.page_id AS id, p.title, p.kind,
+                snippet(pages_fts, 2, '[[', ']]', '…', 12) AS snippet
+         FROM pages_fts f JOIN pages p ON p.id = f.page_id
+         WHERE pages_fts MATCH ? AND p.deleted_at IS NULL
+         ORDER BY bm25(pages_fts, 0, 8, 1) LIMIT ?`,
+      )
+      .all(terms.join(' '), limit);
+  }
+
+  stats() {
+    const one = (sql: string) => (this.db.prepare(sql).get() as { n: number }).n;
+    return {
+      pages: one('SELECT COUNT(*) n FROM pages WHERE deleted_at IS NULL'),
+      trashed: one('SELECT COUNT(*) n FROM pages WHERE deleted_at IS NOT NULL'),
+      revisions: one('SELECT COUNT(*) n FROM revisions'),
+      files: one('SELECT COUNT(*) n FROM files'),
+    };
+  }
+}

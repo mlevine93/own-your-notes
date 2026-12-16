@@ -1,0 +1,186 @@
+// Safety nets that run beside the database:
+//  1. Markdown mirror: every page is also kept as a plain .md file (databases as .csv)
+//     in data/markdown, so notes stay readable even without this app.
+//  2. Snapshots: a full copy of the database in data/backups on a schedule.
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Store } from './store.js';
+import type { Files } from './files.js';
+import { layout, pageMarkdown, databaseCsv } from './render.js';
+
+export function atomicWrite(file: string, data: string | Buffer) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  const fd = fs.openSync(tmp, 'w');
+  fs.writeSync(fd, typeof data === 'string' ? Buffer.from(data, 'utf8') : data);
+  fs.fsyncSync(fd);
+  fs.closeSync(fd);
+  fs.renameSync(tmp, file);
+}
+
+export class Mirror {
+  dir: string;
+  private timer: NodeJS.Timeout | null = null;
+  private running: Promise<void> | null = null;
+  private again = false;
+  lastRun: { at: number; written: number; removed: number; error?: string } | null = null;
+
+  constructor(private store: Store, private files: Files, dataDir: string, private delayMs = 1500) {
+    this.dir = path.join(dataDir, 'markdown');
+    fs.mkdirSync(this.dir, { recursive: true });
+    store.on('changed', () => this.schedule());
+  }
+
+  schedule() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.sync(), this.delayMs);
+  }
+
+  /** Bring data/markdown in line with the database. Safe to call any time. */
+  async sync(): Promise<void> {
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    this.running = this.doSync()
+      .catch((e) => {
+        this.lastRun = { at: Date.now(), written: 0, removed: 0, error: String(e?.message ?? e) };
+        console.error('[mirror] failed:', e);
+      })
+      .finally(() => {
+        this.running = null;
+        if (this.again) {
+          this.again = false;
+          void this.sync();
+        }
+      });
+    return this.running;
+  }
+
+  private async doSync() {
+    const db = this.store.db;
+    const paths = layout(this.store);
+    const layoutSig = createHash('sha1').update(JSON.stringify([...paths.entries()].sort())).digest('hex').slice(0, 12);
+    const known = new Map(
+      (db.prepare('SELECT page_id, path, rev, sig FROM mirror').all() as { page_id: string; path: string; rev: number; sig: string }[]).map((r) => [r.page_id, r]),
+    );
+    let written = 0;
+    let removed = 0;
+    const filesDir = path.join(this.dir, '_files');
+    const linkedFiles = new Set<string>();
+    const fileHref = (fileId: string, name: string, fromDir: string) => {
+      const f = this.files.get(fileId);
+      if (!f) return `/files/${fileId}/${encodeURIComponent(name)}`;
+      const fname = `${fileId.slice(0, 8)}-${name.replace(/[\\/:*?"<>|]/g, '-')}`;
+      linkedFiles.add(fname);
+      const target = path.join(filesDir, fname);
+      if (!fs.existsSync(target)) {
+        fs.mkdirSync(filesDir, { recursive: true });
+        try {
+          fs.linkSync(f.path, target);
+        } catch {
+          fs.copyFileSync(f.path, target);
+        }
+      }
+      return encodeURI(path.posix.relative(fromDir, `_files/${fname}`));
+    };
+
+    for (const [id, rel] of paths) {
+      const row = this.store.row(id)!;
+      const sig = `${row.updated_at}:${layoutSig}`;
+      const prev = known.get(id);
+      const ext = row.kind === 'database' ? '.csv' : '.md';
+      if (prev && prev.path === rel + ext && prev.rev === row.head_rev && prev.sig === sig) continue;
+      if (row.kind === 'database') {
+        atomicWrite(path.join(this.dir, rel + '.csv'), databaseCsv(this.store, id));
+      } else {
+        atomicWrite(path.join(this.dir, rel + '.md'), await pageMarkdown(this.store, id, paths, fileHref));
+      }
+      if (prev && prev.path !== rel + ext) {
+        removed += this.removeFile(prev.path);
+      }
+      db.prepare('INSERT OR REPLACE INTO mirror (page_id, path, rev, sig) VALUES (?, ?, ?, ?)').run(id, rel + ext, row.head_rev, sig);
+      written++;
+    }
+    for (const [id, prev] of known) {
+      if (!paths.has(id)) {
+        removed += this.removeFile(prev.path);
+        db.prepare('DELETE FROM mirror WHERE page_id = ?').run(id);
+      }
+    }
+    this.lastRun = { at: Date.now(), written, removed };
+  }
+
+  /** Only ever removes a file this mirror wrote, and never leaves the mirror folder. */
+  private removeFile(rel: string): number {
+    const abs = path.resolve(this.dir, rel);
+    if (!abs.startsWith(path.resolve(this.dir) + path.sep)) return 0;
+    const stillUsed = this.store.db.prepare('SELECT 1 FROM mirror WHERE path = ? LIMIT 2').all(rel).length > 1;
+    if (stillUsed) return 0;
+    try {
+      fs.unlinkSync(abs);
+      // Tidy empty folders left behind.
+      let d = path.dirname(abs);
+      while (d.startsWith(path.resolve(this.dir) + path.sep) && fs.readdirSync(d).length === 0) {
+        fs.rmdirSync(d);
+        d = path.dirname(d);
+      }
+      return 1;
+    } catch {
+      return 0;
+    }
+  }
+}
+
+export class Snapshots {
+  dir: string;
+  private timer: NodeJS.Timeout | null = null;
+  constructor(private store: Store, dataDir: string, private keep = 14, private everyMs = 24 * 3600 * 1000) {
+    this.dir = path.join(dataDir, 'backups');
+    fs.mkdirSync(this.dir, { recursive: true });
+  }
+
+  list() {
+    return fs
+      .readdirSync(this.dir)
+      .filter((f) => /^notes-.*\.db$/.test(f))
+      .sort()
+      .map((f) => ({ name: f, size: fs.statSync(path.join(this.dir, f)).size }));
+  }
+
+  /** Consistent copy of the live database, even while it is being written to. */
+  take(): string {
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    let name = `notes-${stamp}.db`;
+    let n = 1;
+    while (fs.existsSync(path.join(this.dir, name))) name = `notes-${stamp}-${n++}.db`;
+    const dest = path.join(this.dir, name);
+    this.store.db.prepare('VACUUM INTO ?').run(dest);
+    this.prune();
+    return name;
+  }
+
+  private prune() {
+    const all = this.list();
+    for (const f of all.slice(0, Math.max(0, all.length - this.keep))) fs.unlinkSync(path.join(this.dir, f.name));
+  }
+
+  start() {
+    const last = this.list().at(-1);
+    const lastAt = last ? fs.statSync(path.join(this.dir, last.name)).mtimeMs : 0;
+    if (Date.now() - lastAt > this.everyMs && this.store.stats().pages > 0) this.take();
+    this.timer = setInterval(() => {
+      try {
+        this.take();
+      } catch (e) {
+        console.error('[snapshot] failed:', e);
+      }
+    }, this.everyMs);
+    this.timer.unref();
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer);
+  }
+}

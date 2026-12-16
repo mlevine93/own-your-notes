@@ -1,0 +1,110 @@
+// Runs the importer against two real Notion exports (see test/fixtures/NOTICE.md).
+import { describe, it, expect } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { openDb } from '../src/server/db.js';
+import { Store } from '../src/server/store.js';
+import { Files } from '../src/server/files.js';
+import { extractNotionExport } from '../src/server/import/unzip.js';
+import { importNotionFolder, parseNotionDate, inferType } from '../src/server/import/notion.js';
+import { parseCsv } from '../src/server/import/csv.js';
+import { blocksToText } from '../src/server/convert.js';
+
+const fx = (n: string) => path.join(__dirname, 'fixtures', n);
+
+async function run(zip: string) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-imp-'));
+  const db = openDb(dir);
+  const store = new Store(db);
+  const files = new Files(db, dir);
+  const src = await extractNotionExport(zip, path.join(dir, 'x'));
+  const report = await importNotionFolder(store, files, src);
+  return { store, files, report };
+}
+
+describe('Notion Markdown & CSV export', () => {
+  it('imports every page, the database and its rows', async () => {
+    const { store, report } = await run(fx('notion-markdown-export.zip'));
+    expect(report.format).toBe('markdown');
+    // 281 files in the zip: 1 index.html, 2 CSVs for one database, 278 .md files
+    // (8 normal pages + 270 row pages). The CSV has 269 rows; 11 row pages use relative
+    // dates like "@Today" as titles and are matched to CSV rows by their values.
+    expect(report.databases).toBe(1);
+    expect(report.rows).toBe(270);
+    expect(report.pages).toBe(8);
+    const tree = store.tree() as any[];
+    expect(tree.filter((p) => !p.parent_id).map((p) => p.title)).toEqual(
+      expect.arrayContaining(['Home', 'Journal', 'Project Planner', 'Weekly To-do List', 'Getting Started on Mobile', 'Habit Tracker']),
+    );
+  });
+
+  it('keeps database columns with sensible types and values', async () => {
+    const { store } = await run(fx('notion-markdown-export.zip'));
+    const dbPage = (store.tree() as any[]).find((p) => p.kind === 'database');
+    const { page, rows } = store.database(dbPage.id);
+    expect(page.schema!.map((c) => [c.name, c.type])).toEqual([
+      ['Date', 'title'],
+      ['Ran today', 'checkbox'],
+      ['Meditated', 'checkbox'],
+      ['Practiced guitar', 'checkbox'],
+      ['Full date', 'date'],
+    ]);
+    const row = rows.find((r) => r.title === '@May 2, 2025')!;
+    expect(row.props).toMatchObject({ c1: false, c2: false, c3: false, c4: '2025-05-02T06:10' });
+    // Property lines are moved into columns, not left in the page body.
+    expect(blocksToText(store.get(row.id).content)).not.toContain('Ran today: No');
+  });
+
+  it('turns links between exported pages into in-app links', async () => {
+    const { store } = await run(fx('notion-markdown-export.zip'));
+    const home = (store.tree() as any[]).find((p) => p.title === 'Home' && !p.parent_id);
+    const json = JSON.stringify(store.get(home.id).content);
+    const myTasks = (store.tree() as any[]).find((p) => p.title === 'My tasks');
+    expect(json).toContain(`/p/${myTasks.id}`);
+  });
+});
+
+describe('Notion HTML export', () => {
+  it('imports pages, attachments, to-dos, toggles and callouts', async () => {
+    const { store, report, files } = await run(fx('notion-html-export.zip'));
+    expect(report.format).toBe('html');
+    expect(report.pages).toBe(4);
+    expect(report.attachments).toBe(5);
+    expect(files.all()).toHaveLength(5);
+    const ref = (store.tree() as any[]).find((p) => p.title === 'Block Reference');
+    const types = store.get(ref.id).content.map((b) => b.type);
+    for (const t of ['heading', 'checkListItem', 'toggleListItem', 'bulletListItem', 'numberedListItem', 'codeBlock', 'quote']) expect(types).toContain(t);
+    const att = (store.tree() as any[]).find((p) => p.title === 'Attachment Tests');
+    const urls = JSON.stringify(store.get(att.id).content).match(/\/files\/[0-9a-f-]{36}\//g) ?? [];
+    expect(urls.length).toBeGreaterThanOrEqual(5);
+    // Pages link to each other in-app.
+    const top = (store.tree() as any[]).find((p) => p.title === 'Notion-Testspace');
+    expect(JSON.stringify(store.get(top.id).content)).toContain(`/p/${ref.id}`);
+  });
+});
+
+describe('import helpers', () => {
+  it('parses Notion dates', () => {
+    expect(parseNotionDate('December 4, 2024 8:45 AM')).toBe('2024-12-04T08:45');
+    expect(parseNotionDate('May 2, 2025 12:10 PM')).toBe('2025-05-02T12:10');
+    expect(parseNotionDate('January 1, 2025 12:05 AM')).toBe('2025-01-01T00:05');
+    expect(parseNotionDate('@March 1, 2025')).toBe('2025-03-01');
+    expect(parseNotionDate('Smarch 1, 2025')).toBeNull();
+    expect(parseNotionDate('hello')).toBeNull();
+  });
+  it('infers column types conservatively', () => {
+    expect(inferType(['Yes', 'No', ''])).toBe('checkbox');
+    expect(inferType(['1', '2.5', '1,000'])).toBe('number');
+    expect(inferType(['Todo', 'Done', 'Todo', 'Doing', 'Done'])).toBe('select');
+    expect(inferType(['a, b', 'c', 'a, b', 'c'])).toBe('text');
+    expect(inferType(['one-off note', 'another'])).toBe('text');
+  });
+  it('parses CSV with quotes, newlines and BOM', () => {
+    expect(parseCsv('﻿a,b\r\n"x, y","line1\nline2"\r\n"he said ""hi""",\r\n')).toEqual([
+      ['a', 'b'],
+      ['x, y', 'line1\nline2'],
+      ['he said "hi"', ''],
+    ]);
+  });
+});

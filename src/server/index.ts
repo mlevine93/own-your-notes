@@ -1,0 +1,52 @@
+// Entry point: `node dist/server.js` (or `npm start`).
+// Also a tiny CLI: `node dist/server.js import <notion-export.zip>`.
+import { serve } from '@hono/node-server';
+import path from 'node:path';
+import fs from 'node:fs';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { createApp } from './app.js';
+import { extractNotionExport } from './import/unzip.js';
+import { importNotionFolder } from './import/notion.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dataDir = process.env.OYN_DATA_DIR || path.resolve('data');
+const webDir = process.env.OYN_WEB_DIR || path.join(here, 'web');
+const port = Number(process.env.PORT || 3000);
+const password = process.env.OYN_PASSWORD || undefined;
+// Without a password, only this computer can reach the app.
+const host = process.env.OYN_HOST || (password ? '0.0.0.0' : '127.0.0.1');
+
+const { app, store, files, mirror, snapshots, close } = createApp({ dataDir, webDir, password });
+
+const [cmd, arg] = process.argv.slice(2);
+if (cmd === 'import') {
+  if (!arg) throw new Error('Usage: import <notion-export.zip or folder>');
+  const src = path.resolve(arg);
+  let dir = src;
+  if (fs.statSync(src).isFile()) {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-import-'));
+    await extractNotionExport(src, dir);
+  }
+  snapshots.take();
+  const report = await importNotionFolder(store, files, dir);
+  await mirror.sync();
+  console.log(JSON.stringify(report, null, 2));
+  close();
+  process.exit(0);
+} else {
+  snapshots.start();
+  void mirror.sync();
+  serve({ fetch: app.fetch, port, hostname: host }, () => {
+    console.log(`Own Your Notes is running at http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
+    console.log(`Data folder: ${dataDir}`);
+    if (!password) console.log('No OYN_PASSWORD set, so it only accepts connections from this computer.');
+  });
+  const stop = async () => {
+    await mirror.sync();
+    close();
+    process.exit(0);
+  };
+  process.on('SIGINT', stop);
+  process.on('SIGTERM', stop);
+}
