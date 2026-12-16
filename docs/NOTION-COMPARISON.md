@@ -105,7 +105,7 @@ Last updated: 2026-12-16, 19:45 UTC (everything merged today: API + connector, d
 ## Who is closing what (parallel work since 2026-12-16)
 Merged into main today: API + connector (PR 2), teams/sharing/comments (PR 3), databases (PR 4, 6, 7), phone/desktop apps + AI (PR 5), per-person AI keys (PR 8). Still open:
 - Databases thread: Person linked to workspace accounts, calendar drag on phones, offline databases.
-- Teams thread: teamspaces, link sharing and access requests are built (open PR from branch claude/project-thread-oykwd6); SAML/SCIM skipped for now.
+- Teams thread: teamspaces, link sharing and access requests are in PR 12; SAML/SCIM skipped for now.
 - QA thread ("Stress-test Own Your Notes like a Notion veteran"): finds and fixes rough edges in daily use.
 - Hosted launch and pricing thread: plan only, nothing bought.
 - Website: PR 1, private preview, not deployed.
