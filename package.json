@@ -11,7 +11,9 @@
     "typecheck": "tsc -p .",
     "e2e": "playwright test",
     "build:demo": "vite build -c vite.demo.config.ts",
-    "check:slop": "node scripts/slop-check.mjs"
+    "check:slop": "node scripts/slop-check.mjs",
+    "desktop:dev": "npm run build && npm ci --prefix desktop && npm --prefix desktop run dev",
+    "desktop:build": "npm run build && npm ci --prefix desktop && npm --prefix desktop run build"
   },
   "keywords": [],
   "author": "",
