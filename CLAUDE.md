@@ -28,12 +28,15 @@ Run `.claude/skills/verify/SKILL.md` before every commit. Progress and next step
 - **Live editing (Yjs + Hocuspocus, MIT)**: page bodies are CRDT documents, so two devices merge instead of conflicting. The merged state is saved as a normal revision every ~1.5s (max 10s), so history, search and the Markdown mirror are unchanged. Changes made outside live editing (restore, import, old clients) are applied *in place* to the stored Yjs doc (y-prosemirror diff), never by rebuilding it, so offline browser copies still merge. `ydocs.gen` changes only if the doc is created from scratch; browsers name their offline copy by gen so they never merge into an unrelated document.
 - **Titles and database cells use PATCH (last write wins, each write is a version)** instead of baseRev checks, because live saves bump head_rev constantly.
 - **Hocuspocus v4 handleConnection does not attach socket listeners**: collab.ts forwards message/close/pong itself. Don't add onAuthenticate (the provider sends no token, so sync would hang); auth is the cookie check at upgrade.
+- **Public API + MCP connector share one layer (src/server/api/notes.ts)**: REST (/api/v1) and MCP (/mcp) call the same code, which flushes live edits first, saves through Store.save (so the old state is always a version) and refreshes open editors. AI edits use clientId `app:<grant>`, so one app's edits fold like one device's.
+- **OAuth is built in (src/server/api/oauth.ts)** because claude.ai and ChatGPT custom connectors only take OAuth (DCR or client metadata documents) or no auth; ChatGPT can't send API keys. Personal tokens are for Claude Code, Desktop and scripts. Only token hashes are stored. Claude requires a 401 with `WWW-Authenticate: Bearer resource_metadata=...` to start sign-in.
 - **License: AGPL-3.0, plus a commercial license** (Mack approved 2026-12-16). Needs a CLA before outside contributions.
 
 - **Accent color: coral #ff7849** (Mack approved 2026-12-16). Teal #006778 stays the brand color; ink text on coral passes contrast (6.85:1). Variables are --accent, --accent-dark, --accent-tint.
 
 ## Layout
 - src/server: db.ts (schema), store.ts (all writes), mirror.ts (Markdown mirror + snapshots), render.ts, convert.ts, files.ts, import/ (Notion), app.ts (HTTP API), index.ts (entry + `import` CLI)
+- src/server/api: tokens.ts, oauth.ts (sign-in for Claude/ChatGPT), notes.ts (shared rules), v1.ts (REST), mcp.ts (MCP tools). Reference: docs/API.md
 - src/server/collab.ts: live editing (Hocuspocus/Yjs over /collab WebSocket). Saves merged state as normal revisions.
 - src/web: React app. Page body syncs through Yjs with an IndexedDB copy; titles/database values go through PATCH with a localStorage queue (api.ts MetaSaver).
 - test: vitest. e2e: Playwright.

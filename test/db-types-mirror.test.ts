@@ -135,3 +135,43 @@ describe('database property types in the Markdown mirror', () => {
     expect(back.backCol).toBeUndefined();
   });
 });
+
+// The public REST API (/api/v1) reads computed values and accepts the newer column types.
+import { createApp } from '../src/server/app.js';
+describe('REST API with the newer column types', () => {
+  it('reads formulas, writes status, person, email, files and date ranges, refuses computed columns', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-rest-types-'));
+    const made = createApp({ dataDir: dir, publicUrl: 'https://notes.example.com', password: 'pw' });
+    try {
+      const token = made.tokens.createPersonal('t', ['read', 'write']).token;
+      const call = async (method: string, url: string, body?: unknown) => {
+        const r = await made.app.request(url, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+        return { status: r.status, json: (await r.json()) as any };
+      };
+      const db = made.store.create({ kind: 'database', title: 'Jobs' });
+      made.store.setSchema(db.id, [
+        { id: 'title', name: 'Job', type: 'title' },
+        { id: 'h', name: 'Hours', type: 'number' },
+        { id: 'st', name: 'Stage', type: 'status', options: ['Lead', 'Won'], groups: { Lead: 'todo', Won: 'done' } },
+        { id: 'who', name: 'Owner', type: 'person' },
+        { id: 'em', name: 'Email', type: 'email' },
+        { id: 'f', name: 'Docs', type: 'files' },
+        { id: 'd', name: 'When', type: 'date' },
+        { id: 'x', name: 'Double', type: 'formula', formula: 'prop("Hours") * 2' },
+      ]);
+      const r = await call('POST', `/api/v1/databases/${db.id}/rows`, {
+        values: { Job: 'Roof', Hours: 3, Stage: 'Won', Owner: ['Ana'], Email: 'ana@example.com', Docs: ['https://example.com/a.pdf'], When: '2026-12-01/2026-12-03' },
+      });
+      expect(r.status).toBe(201);
+      expect(r.json.values).toMatchObject({ Job: 'Roof', Hours: 3, Stage: 'Won', Owner: ['Ana'], Email: 'ana@example.com', Docs: [{ name: 'a.pdf', url: 'https://example.com/a.pdf' }], When: '2026-12-01/2026-12-03', Double: 6 });
+      const q = await call('GET', `/api/v1/databases/${db.id}/rows`);
+      expect(q.json.rows[0].values.Double).toBe(6);
+      const bad = await call('POST', `/api/v1/databases/${db.id}/rows`, { values: { Double: 1 } });
+      expect(bad.status).toBe(400);
+      expect(bad.json.message).toContain('computed');
+    } finally {
+      await made.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

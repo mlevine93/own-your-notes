@@ -87,6 +87,10 @@ the usual `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connec
 > Not yet tested by us: the Caddy and nginx setups above. Everything else on this page was run end to end
 > (see "How this guide was tested").
 
+## Connect Claude or ChatGPT
+
+Once the app has a public https address, set `OYN_PUBLIC_URL` to it and open **Connect apps** in the sidebar. It shows your connector address and the steps for Claude, ChatGPT and Claude Code. Details in [API.md](API.md).
+
 ## Settings
 
 | Variable | Default | Meaning |
@@ -95,6 +99,7 @@ the usual `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connec
 | `PORT` | 3000 | Port inside the container |
 | `OYN_DATA_DIR` | `/data` | Where everything is stored |
 | `OYN_HOST` | `0.0.0.0` in Docker | Address to listen on |
+| `OYN_PUBLIC_URL` | none | Your public https address, e.g. `https://notes.example.com`. Needed to connect Claude or ChatGPT (see [API.md](API.md)) |
 | `OYN_ALLOW_NO_PASSWORD` | off | Set to `1` only if something in front of the app already handles sign-in |
 
 ## Without Docker

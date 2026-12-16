@@ -18,6 +18,10 @@ import { NotionApiImporter, explain, type ApiImportProgress } from './import/not
 import { layout, pageMarkdown, databaseCsv } from './render.js';
 import { Collab } from './collab.js';
 import { pageRoutes } from './routes.js';
+import { Tokens, parseScopes } from './api/tokens.js';
+import { apiV1 } from './api/v1.js';
+import { mcpRoutes } from './api/mcp.js';
+import { oauthRoutes } from './api/oauth.js';
 
 export type AppOptions = {
   dataDir: string;
@@ -26,6 +30,11 @@ export type AppOptions = {
   mirrorDelayMs?: number;
   snapshotEveryMs?: number;
   collabDebounceMs?: number;
+  /**
+   * The address people and apps use to reach this server from outside, e.g. https://notes.example.com.
+   * Needed for Claude / ChatGPT sign-in (OAuth). Without it the address is taken from each request.
+   */
+  publicUrl?: string;
   /** Tests only: talk to a stand-in for api.notion.com. */
   notionApi?: { fetch?: typeof fetch; baseUrl?: string; retryDelayMs?: number };
 };
@@ -63,6 +72,15 @@ export function createApp(opts: AppOptions) {
   );
 
   const app = new Hono();
+  const tokens = new Tokens(db);
+  /** Public address of this server, without a trailing slash. */
+  const baseUrl = (c: Context) => {
+    if (opts.publicUrl) return opts.publicUrl.replace(/\/+$/, '');
+    const u = new URL(c.req.url);
+    const proto = c.req.header('x-forwarded-proto')?.split(',')[0].trim() || u.protocol.replace(':', '');
+    const host = c.req.header('x-forwarded-host')?.split(',')[0].trim() || c.req.header('host') || u.host;
+    return `${proto}://${host}`;
+  };
 
   app.onError((err, c) => {
     if (err instanceof NotFound) return c.json({ error: err.message }, 404);
@@ -92,11 +110,26 @@ export function createApp(opts: AppOptions) {
   };
   app.use('/api/*', async (c, next) => {
     if (c.req.path === '/api/session' || c.req.path === '/api/login' || c.req.path === '/api/health') return next();
+    // The public API checks its own bearer tokens (see api/v1.ts).
+    if (c.req.path === '/api/v1' || c.req.path.startsWith('/api/v1/')) return next();
     return guard(c, next) as never;
   });
   app.use('/files/*', guard as never);
 
   app.get('/api/health', (c) => c.json({ ok: true }));
+
+  // ----- access for other apps (Settings > Connect apps). Signed-in people only. -----
+  app.get('/api/tokens', (c) => c.json({ ...tokens.list(), baseUrl: baseUrl(c), mcpUrl: `${baseUrl(c)}/mcp`, publicUrlSet: !!opts.publicUrl }));
+  app.post('/api/tokens', async (c) => {
+    const b: any = await c.req.json().catch(() => ({}));
+    const days = Number(b.expiresInDays);
+    const expiresAt = Number.isFinite(days) && days > 0 ? Date.now() + days * 86400_000 : null;
+    return c.json(tokens.createPersonal(String(b.name ?? ''), parseScopes(Array.isArray(b.scopes) ? b.scopes.join(' ') : b.scopes, ['read']), expiresAt), 201);
+  });
+  app.delete('/api/tokens/:id', (c) => {
+    if (!tokens.revoke(c.req.param('id')) && !tokens.revokeGrant(c.req.param('id'))) throw new NotFound('Token not found');
+    return c.json({ ok: true });
+  });
 
   pageRoutes(app, store, {
     gen: (id) => collab.gen(id),
@@ -104,6 +137,11 @@ export function createApp(opts: AppOptions) {
     flush: (id) => collab.flush(id),
     beforeEmptyTrash: () => snapshots.take(),
   });
+  const apiDeps = { store, tokens, baseUrl, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
+  apiV1(app, apiDeps);
+  mcpRoutes(app, apiDeps);
+  oauthRoutes(app, { ...apiDeps, password: opts.password, isSignedIn: (c: Context) => !opts.password || verify(getCookie(c, 'oyn')) });
+
   app.get('/api/pages/:id/markdown', async (c) => {
     const id = c.req.param('id');
     collab.flush(id);
@@ -259,5 +297,5 @@ export function createApp(opts: AppOptions) {
     snapshots.stop();
     db.close();
   };
-  return { app, store, files, mirror, snapshots, db, collab, close };
+  return { app, store, files, mirror, snapshots, db, collab, tokens, close };
 }

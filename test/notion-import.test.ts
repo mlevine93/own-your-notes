@@ -74,13 +74,61 @@ describe('Notion HTML export', () => {
     expect(files.all()).toHaveLength(5);
     const ref = (store.tree() as any[]).find((p) => p.title === 'Block Reference');
     const types = store.get(ref.id).content.map((b) => b.type);
-    for (const t of ['heading', 'checkListItem', 'toggleListItem', 'bulletListItem', 'numberedListItem', 'codeBlock', 'quote']) expect(types).toContain(t);
+    for (const t of ['heading', 'checkListItem', 'toggleListItem', 'bulletListItem', 'numberedListItem', 'codeBlock', 'quote', 'callout', 'equation', 'toc']) expect(types).toContain(t);
+    const refJson = JSON.stringify(store.get(ref.id).content);
+    expect(refJson).not.toContain('\u27e6oyn'); // no marker left behind
+    const callouts = store.get(ref.id).content.filter((b) => b.type === 'callout') as any[];
+    expect(callouts[0].props).toEqual({ icon: '💡', tone: 'gray' });
+    expect(callouts[0].content[0].text).toBe('This is a callout block with an emoji icon…');
+    expect(callouts.find((c) => c.content[0]?.text === 'This is a callout block with no icon…').props.icon).toBe('');
+    const eq = store.get(ref.id).content.find((b) => b.type === 'equation') as any;
+    expect(eq.props.latex).toContain('f(\\theta)=e^{i\\theta}');
+    // inline equations inside text, and callouts nested in callouts
+    const fmt = (store.tree() as any[]).find((p) => p.title === 'Formatting Tests');
+    const fc = JSON.stringify(store.get(fmt.id).content);
+    expect(fc).toContain('{"type":"text","text":"where ","styles":{}},{"type":"math","props":{"latex":"t"}},{"type":"text","text":" is time.","styles":{}}');
+    expect(fc).toContain('Title for Double-Nested Callout');
+    expect(fc).not.toContain('\u27e6oyn');
     const att = (store.tree() as any[]).find((p) => p.title === 'Attachment Tests');
     const urls = JSON.stringify(store.get(att.id).content).match(/\/files\/[0-9a-f-]{36}\//g) ?? [];
     expect(urls.length).toBeGreaterThanOrEqual(5);
     // Pages link to each other in-app.
     const top = (store.tree() as any[]).find((p) => p.title === 'Notion-Testspace');
     expect(JSON.stringify(store.get(top.id).content)).toContain(`/p/${ref.id}`);
+  });
+});
+
+describe('Notion HTML export: page icons and covers', () => {
+  // Header markup as Notion's HTML export writes it (class names match the export's own CSS in
+  // the real fixture: .page-header-icon, .page-header-icon-with-cover, .icon, .page-cover-image).
+  it('keeps emoji icons, covers from inside the export and cover links', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-imp-'));
+    const src = path.join(dir, 'export');
+    const a = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const b = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    fs.mkdirSync(path.join(src, `Deals ${a}`), { recursive: true });
+    fs.writeFileSync(path.join(src, `Deals ${a}`, 'cover.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const page = (title: string, header: string) =>
+      `<html><head><meta charset="utf-8"/></head><body><article class="page sans">` +
+      `<header>${header}<h1 class="page-title">${title}</h1></header><div class="page-body"><p>Body of ${title}</p></div></article></body></html>`;
+    fs.writeFileSync(
+      path.join(src, `Deals ${a}.html`),
+      page('Deals', `<img class="page-cover-image" src="Deals%20${a}/cover.png" style="object-position:center 50%"/><div class="page-header-icon page-header-icon-with-cover"><span class="icon">🏢</span></div>`),
+    );
+    fs.writeFileSync(
+      path.join(src, `Brokers ${b}.html`),
+      page('Brokers', `<img class="page-cover-image" src="https://www.notion.so/images/page-cover/gradients_8.png"/><div class="page-header-icon page-header-icon-with-cover"><img class="icon" src="Brokers%20${b}/logo.png"/></div>`),
+    );
+    const db = openDb(dir);
+    const store = new Store(db);
+    const files = new Files(db, dir);
+    const report = await importNotionFolder(store, files, src);
+    const get = (t: string) => store.get((store.tree() as any[]).find((p) => p.title === t).id);
+    expect(get('Deals').icon).toBe('🏢');
+    expect(get('Deals').cover).toMatch(/^\/files\/[0-9a-f-]{36}\/cover\.png$/);
+    expect(get('Brokers').cover).toBe('https://www.notion.so/images/page-cover/gradients_8.png');
+    expect(get('Brokers').icon).toBeNull();
+    expect(report.warnings.join('\n')).toContain('"Brokers" has a picture as its icon');
   });
 });
 

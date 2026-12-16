@@ -86,6 +86,15 @@ export class Mirror {
       return encodeURI(path.posix.relative(fromDir, `_files/${fname}`));
     };
 
+    // A page showing a synced block is rewritten when the synced content changes.
+    const syncedSig = new Map<string, string>();
+    for (const r of db
+      .prepare(`SELECT p.id, r.content FROM pages p JOIN revisions r ON r.page_id = p.id AND r.rev_no = p.head_rev WHERE p.deleted_at IS NULL AND instr(r.content, '"sourceId":"') > 0`)
+      .all() as { id: string; content: string }[]) {
+      const ids = [...r.content.matchAll(/"sourceId":"([0-9a-f-]{36})"/g)].map((m) => m[1]);
+      syncedSig.set(r.id, ids.map((sid) => this.store.row(sid)?.updated_at ?? 0).join(','));
+    }
+
     // A database's CSV (and its rows' front matter) shows formulas and rollups that depend on rows
     // of linked databases, so they are rewritten whenever anything in those databases changes.
     const dataSig = new Map<string, string>();
@@ -111,6 +120,7 @@ export class Mirror {
           for (const e of embeddedDatabases(JSON.parse(head.content))) if (this.store.row(e)?.kind === 'database') dbSig += ':' + sigOf(e);
         }
       }
+      if (syncedSig.has(id)) dbSig += ':' + createHash('sha1').update(syncedSig.get(id)!).digest('hex').slice(0, 8);
       const sig = `${row.updated_at}:${layoutSig}${dbSig ? ':' + dbSig : ''}`;
       const prev = known.get(id);
       const ext = row.kind === 'database' ? '.csv' : '.md';

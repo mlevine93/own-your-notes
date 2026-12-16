@@ -7,9 +7,10 @@ import { randomUUID } from 'node:crypto';
 import { JSDOM } from 'jsdom';
 import type { Store, Column, ColumnType, PropValue } from '../store.js';
 import { Files } from '../files.js';
-import { markdownToBlocks, htmlToBlocks, rewriteUrls, type Block } from '../convert.js';
+import { markdownToBlocks, rewriteUrls, type Block } from '../convert.js';
 import { parseCsv } from './csv.js';
 import type { DatabaseColumnsReport } from './notion-api.js';
+import { notionHtmlToBlocks } from './notion-html.js';
 
 const ID_RE = /^(.*?)\s*([0-9a-f]{32})(_all)?$/i;
 
@@ -26,6 +27,8 @@ type Node = {
   newId: string;
   order: number;
   props?: Record<string, PropValue>;
+  icon?: string | null; // emoji from the HTML export's page header
+  cover?: string | null; // a link, or an uploaded copy of a picture inside the export
 };
 
 export type ImportReport = {
@@ -280,6 +283,13 @@ export class NotionImporter {
         const doc = dom.window.document;
         const t = doc.querySelector('.page-title')?.textContent?.trim();
         if (t) n.title = t;
+        // Page icon and cover from the header (the Markdown export has neither).
+        const head = doc.querySelector('.page-header-icon');
+        const emoji = head?.querySelector('.icon:not(img)')?.textContent?.trim();
+        if (emoji) n.icon = emoji;
+        else if (head?.querySelector('img')) this.report.warnings.push(`"${n.title}" has a picture as its icon; only emoji icons are kept, so it has no icon here.`);
+        const coverSrc = doc.querySelector('img.page-cover-image')?.getAttribute('src')?.trim();
+        if (coverSrc) n.cover = /^https?:\/\//i.test(coverSrc) ? coverSrc : (this.resolveLink(coverSrc, baseDir, n.newId) ?? null);
         for (const tr of doc.querySelectorAll('table.properties tr')) {
           const k = tr.querySelector('th')?.textContent?.trim();
           const td = tr.querySelector('td');
@@ -298,13 +308,9 @@ export class NotionImporter {
               li.insertBefore(input, li.firstChild);
             }
           }
-          for (const fig of body.querySelectorAll('figure.callout')) {
-            const bq = doc.createElement('blockquote');
-            bq.innerHTML = fig.querySelector('div:last-child')?.innerHTML ?? fig.innerHTML;
-            fig.replaceWith(bq);
-          }
         }
-        blocks = await htmlToBlocks(body?.innerHTML ?? '');
+        // Callouts, equations, table of contents and columns are kept as such.
+        blocks = body ? await notionHtmlToBlocks(body) : [];
       } else {
         let md = raw;
         const lines = md.split(/\r?\n/);
@@ -537,6 +543,8 @@ export class NotionImporter {
           parentId: parentNewId,
           kind: n.kind,
           title: n.title,
+          icon: n.icon ?? null,
+          cover: n.cover ?? null,
           content: blocks,
           props,
           schema,

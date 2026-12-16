@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -150,6 +151,8 @@ test('import straight from Notion with an API token (against a stand-in for Noti
   await page.locator('.inside a', { hasText: 'Team wiki' }).click();
   await expect(editor(page)).toContainText('Tuesdays 2pm');
   await expect(editor(page).locator('img[src^="/files/"]')).toHaveCount(1);
+  await expect(editor(page).locator('.oyn-column')).toHaveCount(2); // Notion's columns stay columns
+  await expect(editor(page).locator('.oyn-column').nth(1)).toContainText('Right column');
   await editor(page).locator('a.mention', { hasText: 'Projects' }).first().click();
   await expect(page.getByLabel('Page title')).toHaveValue('Projects');
   await expect(page.locator('.view-tabs')).toContainText('Board');
@@ -372,6 +375,122 @@ test('table of contents lists the headings, follows edits, and jumps to a headin
   await expect(toc.getByRole('link')).toHaveText(['Market', 'Returns']);
   await toc.getByRole('link', { name: 'Returns' }).click();
   await expect(editor(page).getByRole('heading', { name: 'Returns' })).toBeInViewport();
+});
+
+test('offline: pages never opened on this device can still be read', async ({ page, context }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  // the app copies every page in the background; wait until it has them all
+  const count = await page.evaluate(() => fetch('/api/tree').then((r) => r.json()).then((t) => t.length));
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            new Promise<number>((ok) => {
+              const r = indexedDB.open('oyn-offline');
+              r.onsuccess = () => {
+                const q = r.result.transaction('pages').objectStore('pages').count();
+                q.onsuccess = () => ok(q.result);
+                q.onerror = () => ok(0);
+              };
+              r.onerror = () => ok(0);
+            }),
+        ),
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThanOrEqual(count);
+  await context.setOffline(true);
+  await page.locator('ul.tree[role=tree] a', { hasText: 'Underwriting math' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Can’t reach the server' })).toBeVisible();
+  await expect(page.getByText('Read only for now')).toBeVisible({ timeout: 10_000 });
+  await expect(editor(page)).toContainText('Cap rate is');
+  await expect(editor(page)).toHaveAttribute('contenteditable', 'false');
+  await context.setOffline(false);
+});
+
+test('columns: put blocks side by side, kept after reload and in the Markdown file', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Pros and cons');
+  await page.getByLabel('Page title').press('Enter');
+  await page.keyboard.type('/2 columns');
+  await page.getByRole('option', { name: /^2 columns/ }).click();
+  const cols = editor(page).locator('.oyn-column');
+  await expect(cols).toHaveCount(2);
+  await page.keyboard.type('Strong rent growth');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('New roof in 2024');
+  await cols.nth(1).locator('.bn-inline-content').first().click();
+  await page.keyboard.type('Deferred maintenance');
+  await waitSaved(page);
+  await page.reload();
+  await expect(cols).toHaveCount(2);
+  await expect(cols.nth(0)).toContainText('Strong rent growth');
+  await expect(cols.nth(0)).toContainText('New roof in 2024');
+  await expect(cols.nth(1)).toContainText('Deferred maintenance');
+  const [a, b] = [await cols.nth(0).boundingBox(), await cols.nth(1).boundingBox()];
+  expect(b!.x).toBeGreaterThan(a!.x + a!.width - 1); // side by side, not stacked
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(5);
+  await expect
+    .poll(() => {
+      const f = path.resolve(DATA, 'markdown/Pros and cons.md');
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+    }, { timeout: 10_000 })
+    .toMatch(/Strong rent growth[\s\S]*New roof in 2024[\s\S]*Deferred maintenance/);
+});
+
+test('synced block: same content on two pages, edit on either, Unsync keeps a copy', async ({ page }) => {
+  const md = (name: string) => {
+    const f = path.resolve(DATA, `markdown/${name}.md`);
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+  };
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Lease rules A');
+  await page.getByLabel('Page title').press('Enter');
+  await page.keyboard.type('/Synced block');
+  await page.getByRole('option', { name: /^Synced block/ }).click();
+  const synced = editor(page).locator('.synced');
+  await expect(synced).toHaveCount(1);
+  await synced.locator('.bn-editor .bn-inline-content').first().click();
+  await page.keyboard.type('Pets allowed with deposit');
+  // Typing stays inside the synced content: the page around it gets no stray text.
+  await expect(synced).toContainText('Pets allowed with deposit');
+  await expect.poll(() => md('Lease rules A'), { timeout: 15_000 }).toContain('Pets allowed with deposit');
+  expect(md('Lease rules A').split('Pets allowed with deposit').length - 1).toBe(1);
+
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Lease rules B');
+  await page.getByLabel('Page title').press('Enter');
+  await page.keyboard.type('/synced pets');
+  await page.getByRole('option', { name: /^Synced: Pets allowed/ }).click();
+  const syncedB = editor(page).locator('.synced');
+  await expect(syncedB).toContainText('Pets allowed with deposit');
+  await expect(syncedB.locator('.synced-label')).toHaveText('Synced · on 2 pages');
+  await syncedB.locator('.bn-editor .bn-inline-content').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(', 2 max');
+  await expect.poll(() => md('Lease rules A'), { timeout: 15_000 }).toContain('Pets allowed with deposit, 2 max');
+
+  await page.locator('.tree').getByText('Lease rules A', { exact: true }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Lease rules A');
+  await expect(editor(page).locator('.synced')).toContainText('Pets allowed with deposit, 2 max');
+  await shot(page, 'synced-block.png');
+
+  await page.locator('.tree').getByText('Lease rules B', { exact: true }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Lease rules B');
+  await editor(page).locator('.synced').getByRole('button', { name: 'Unsync' }).click();
+  await expect(editor(page).locator('.synced')).toHaveCount(0);
+  await expect(editor(page)).toContainText('Pets allowed with deposit, 2 max');
+  await waitSaved(page);
+  await page.reload();
+  await expect(editor(page).locator('.synced')).toHaveCount(0);
+  await expect(editor(page)).toContainText('Pets allowed with deposit, 2 max');
+  // The synced content's own page never shows in the sidebar.
+  await expect(page.locator('.tree')).not.toContainText('Synced block');
 });
 
 test('dark mode: pick it, it stays after reload, Auto follows the device', async ({ page }) => {
@@ -630,4 +749,120 @@ test('relation and multi-select columns: link a row from another database, tag i
   expect(csv).toContain('Dana Broker,Oak Ridge,Hot lead');
   await r2.locator('.link-pill').click();
   await expect(page.getByLabel('Page title')).toHaveValue('Oak Ridge');
+});
+
+test('connect apps: connector address, copy, create and revoke an API token', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  await page.locator('.side-foot a', { hasText: 'Connect apps' }).click();
+  await expect(page).toHaveURL(/\/connect$/);
+  await expect(page.getByRole('heading', { name: 'Connect apps', level: 1 })).toBeVisible();
+  const addr = page.getByRole('textbox', { name: 'Connector address' });
+  await expect(addr).toHaveValue(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/);
+  // no public address set, and this one is on this computer only
+  await expect(page.getByText(/needs a public https address/)).toBeVisible();
+  await expect(page.getByText(/on the web can’t reach this address/)).toBeVisible();
+  await page.getByRole('button', { name: 'Copy connector address' }).click();
+  await expect(page.locator('.copy-btn', { hasText: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await addr.inputValue());
+  await expect(page.getByLabel('Claude Code command', { exact: true })).toHaveText(`claude mcp add --transport http own-your-notes ${await addr.inputValue()}`);
+  await expect(page.getByText('No apps connected yet.')).toBeVisible();
+
+  // create a Read and write token
+  const form = page.getByRole('form', { name: 'New API token' });
+  await form.getByLabel('Name').fill('Sync script');
+  await form.getByLabel('Access').selectOption({ label: 'Read and write' });
+  await form.getByLabel('Expires').selectOption({ label: 'In 30 days' });
+  await form.getByRole('button', { name: 'Create token' }).click();
+  const shown = page.locator('code[aria-label="New API token"]');
+  await expect(shown).toHaveText(/^oyn_\S{20,}$/);
+  const token = (await shown.textContent())!;
+  await expect(page.getByText(/Copy it now\. It won.t be shown again\./)).toBeVisible();
+  await page.getByRole('button', { name: 'Copy API token' }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(token);
+  const row = page.getByRole('list', { name: 'API tokens' }).getByRole('listitem').filter({ hasText: 'Sync script' });
+  await expect(row).toContainText(`…${token.slice(-4)}`);
+  await expect(row).toContainText('Read and write');
+  await expect(row).toContainText('Never used');
+  await expect(row).toContainText('Expires');
+  await shot(page, '15-connect-apps.png');
+
+  // the token really works on the public API, and the list then shows it was used
+  const me = await page.request.get('/api/v1/me', { headers: { Authorization: `Bearer ${token}` } });
+  expect(me.status()).toBe(200);
+  expect((await me.json()).scopes).toEqual(['read', 'write']);
+
+  // the token is shown once: gone after a reload, still listed
+  await page.reload();
+  await expect(page.getByText(token)).toHaveCount(0);
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText('Never used');
+  page.once('dialog', (d) => d.accept());
+  await row.getByRole('button', { name: 'Revoke' }).click();
+  await expect(row).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'API tokens' })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect((await page.request.get('/api/v1/me', { headers: { Authorization: `Bearer ${token}` } })).status()).toBe(401);
+});
+
+test('connect an AI app with OAuth: consent page, it shows under Connected apps, Sign out stops it', async ({ page }) => {
+  // The app registers itself, like Claude does.
+  const callback = 'http://127.0.0.1:9/callback';
+  const reg = await page.request.post('/oauth/register', { data: { client_name: 'Claude', redirect_uris: [callback], token_endpoint_auth_method: 'none' } });
+  expect(reg.status()).toBe(201);
+  const clientId = (await reg.json()).client_id;
+  const verifier = 'v'.repeat(20) + Math.random().toString(36).slice(2) + 'x'.repeat(30);
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  // The person sees the consent page in their browser and presses Allow.
+  let code = '';
+  await page.route('http://127.0.0.1:9/**', (r) => {
+    code = new URL(r.request().url()).searchParams.get('code') ?? '';
+    return r.fulfill({ body: 'back in the app' });
+  });
+  const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: callback, code_challenge: challenge, code_challenge_method: 'S256', state: 's1', scope: 'read write' });
+  await page.goto('/oauth/authorize?' + q);
+  await expect(page.getByText('Claude', { exact: false }).first()).toBeVisible();
+  await expect(page.getByText('127.0.0.1')).toBeVisible();
+  await expect(page.getByRole('checkbox')).toBeChecked();
+  await page.getByRole('button', { name: 'Allow' }).click();
+  await expect(page.getByText('back in the app')).toBeVisible();
+  expect(code).not.toBe('');
+  const tok = await page.request.post('/oauth/token', { form: { grant_type: 'authorization_code', code, client_id: clientId, redirect_uri: callback, code_verifier: verifier } });
+  expect(tok.status()).toBe(200);
+  const access = (await tok.json()).access_token as string;
+
+  // The app can use the MCP server: list its tools.
+  const auth = { Authorization: `Bearer ${access}`, Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json' };
+  const init = await page.request.post('/mcp', { headers: auth, data: { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } } } });
+  expect(init.status()).toBe(200);
+  const tools = await page.request.post('/mcp', { headers: { ...auth, 'MCP-Protocol-Version': '2025-11-25' }, data: { jsonrpc: '2.0', id: 2, method: 'tools/list' } });
+  expect((await tools.json()).result.tools.map((t: { name: string }) => t.name)).toContain('create_page');
+
+  // It is listed under Connected apps; Sign out stops it.
+  await page.goto('/connect');
+  const app = page.getByRole('list', { name: 'Connected apps' }).getByRole('listitem').filter({ hasText: 'Claude' });
+  await expect(app).toContainText('Read and write');
+  await app.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByText('No apps connected yet.')).toBeVisible();
+  expect((await page.request.get('/api/v1/me', { headers: { Authorization: `Bearer ${access}` } })).status()).toBe(401);
+});
+
+test('connect apps on a phone has no sideways scrolling', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto('/connect');
+  await expect(page.getByRole('heading', { name: 'Connect apps', level: 1 })).toBeVisible();
+  const form = page.getByRole('form', { name: 'New API token' });
+  await form.getByLabel('Name').fill('Phone check');
+  await form.getByRole('button', { name: 'Create token' }).click();
+  await expect(page.locator('code[aria-label="New API token"]')).toHaveText(/^oyn_/);
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await shot(page, '16-connect-apps-phone.png');
+  // tidy up so later runs start clean
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('list', { name: 'API tokens' }).getByRole('listitem').filter({ hasText: 'Phone check' }).getByRole('button', { name: 'Revoke' }).click();
+  await expect(page.getByText('No API tokens yet.')).toBeVisible();
+  await ctx.close();
 });
