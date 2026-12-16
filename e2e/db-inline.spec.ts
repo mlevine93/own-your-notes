@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // Inline databases and linked views: a database shown inside a page (the "database" editor block).
-const DATA = `.data-e2e-${process.env.E2E_PORT || 3917}`;
+const DATA = `.data-e2e-${process.env.OYN_E2E_PORT || process.env.E2E_PORT || 3917}`;
 const shots = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: path.join(shots, name), fullPage: false });

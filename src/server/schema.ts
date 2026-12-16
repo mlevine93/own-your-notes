@@ -111,6 +111,149 @@ export const MIGRATIONS: string[] = [
     created_at    INTEGER NOT NULL
   );
   `,
+  `
+  -- Pages published to the web: /pub/<slug>. subpages = 1 also shows every page under it.
+  CREATE TABLE published (
+    page_id      TEXT PRIMARY KEY REFERENCES pages(id),
+    slug         TEXT NOT NULL UNIQUE,
+    subpages     INTEGER NOT NULL DEFAULT 1,
+    indexable    INTEGER NOT NULL DEFAULT 0,
+    published_by TEXT,
+    published_at INTEGER NOT NULL
+  );
+  `,
+  `
+  -- People, workspaces and sharing. A fresh or upgraded install has one workspace and one owner;
+  -- until the owner turns on accounts (sets an email and password) the app works exactly as before.
+  CREATE TABLE users (
+    id         TEXT PRIMARY KEY,
+    email      TEXT UNIQUE COLLATE NOCASE,
+    name       TEXT NOT NULL,
+    password   TEXT,                                -- scrypt hash; NULL until accounts are on
+    color      TEXT,
+    is_admin   INTEGER NOT NULL DEFAULT 0,          -- runs this server: backups, export, import
+    created_at INTEGER NOT NULL,
+    disabled_at INTEGER
+  );
+  CREATE TABLE sessions (
+    id         TEXT PRIMARY KEY,                    -- SHA-256 of the cookie value
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE workspaces (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    icon       TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE members (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    user_id      TEXT NOT NULL REFERENCES users(id),
+    role         TEXT NOT NULL,                     -- owner | admin | member | guest
+    created_at   INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, user_id)
+  );
+  -- Who can open a page. Applies to the page and everything inside it.
+  CREATE TABLE page_perms (
+    page_id    TEXT NOT NULL REFERENCES pages(id),
+    subject    TEXT NOT NULL,                       -- 'user:<id>' or 'workspace' (every member)
+    role       TEXT NOT NULL,                       -- view | comment | edit | full
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (page_id, subject)
+  );
+  CREATE TABLE invites (
+    id           TEXT PRIMARY KEY,
+    token        TEXT NOT NULL UNIQUE,              -- SHA-256 of the secret in the link
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    role         TEXT NOT NULL,                     -- member | admin | guest
+    page_id      TEXT,                              -- guests: the page they are invited to
+    page_role    TEXT,
+    email        TEXT,
+    created_by   TEXT,
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL,
+    used_at      INTEGER,
+    used_by      TEXT
+  );
+  CREATE TABLE favorites (
+    user_id  TEXT NOT NULL,
+    page_id  TEXT NOT NULL,
+    position REAL NOT NULL,
+    PRIMARY KEY (user_id, page_id)
+  );
+  ALTER TABLE pages ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'default';
+  ALTER TABLE pages ADD COLUMN created_by TEXT;
+  CREATE INDEX pages_ws ON pages(workspace_id);
+  INSERT INTO users (id, name, is_admin, created_at) VALUES ('owner', 'Owner', 1, CAST(strftime('%s','now') AS INTEGER) * 1000);
+  INSERT INTO workspaces (id, name, created_at) VALUES ('default', 'My notes', CAST(strftime('%s','now') AS INTEGER) * 1000);
+  INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ('default', 'owner', 'owner', CAST(strftime('%s','now') AS INTEGER) * 1000);
+  INSERT INTO favorites (user_id, page_id, position) SELECT 'owner', id, favorite FROM pages WHERE favorite IS NOT NULL;
+  `,
+  `
+  -- Comments: a thread on the whole page (block_id NULL) or on some text of one block.
+  -- quote is the text that was selected; if it is edited away the thread stays, marked as on removed text.
+  CREATE TABLE comment_threads (
+    id          TEXT PRIMARY KEY,
+    page_id     TEXT NOT NULL REFERENCES pages(id),
+    block_id    TEXT,
+    quote       TEXT,
+    created_by  TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    resolved_at INTEGER,
+    resolved_by TEXT,
+    deleted_at  INTEGER                             -- set when its last comment is deleted
+  );
+  CREATE INDEX comment_threads_page ON comment_threads(page_id, created_at);
+  CREATE TABLE comments (
+    id         TEXT PRIMARY KEY,
+    thread_id  TEXT NOT NULL REFERENCES comment_threads(id),
+    author_id  TEXT NOT NULL,
+    body       TEXT NOT NULL,                       -- plain text; <@userId> marks a person mention
+    created_at INTEGER NOT NULL,
+    edited_at  INTEGER,
+    deleted_at INTEGER
+  );
+  CREATE INDEX comments_thread ON comments(thread_id, created_at);
+  -- Inbox: someone mentioned you (in a page or a comment) or replied in a thread you are part of.
+  CREATE TABLE inbox (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    kind       TEXT NOT NULL,                       -- mention | comment_mention | reply
+    page_id    TEXT NOT NULL,
+    thread_id  TEXT,
+    comment_id TEXT,
+    actor_id   TEXT,
+    snippet    TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    read_at    INTEGER
+  );
+  CREATE INDEX inbox_user ON inbox(user_id, created_at);
+  `,
+  `
+  -- 1 = only the people and grants set on this page (and pages inside it) apply; access from pages above stops here.
+  ALTER TABLE pages ADD COLUMN restricted INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE password_resets (
+    token      TEXT PRIMARY KEY,                    -- SHA-256 of the secret in the link
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    created_by TEXT,                                -- an admin, or NULL when asked for by email
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at    INTEGER
+  );
+  `,
+  `
+  -- Sign-in through an outside provider (Google or any OpenID Connect server the self-hoster sets up).
+  CREATE TABLE user_identities (
+    issuer     TEXT NOT NULL,
+    subject    TEXT NOT NULL,                       -- the provider's id for the person ("sub")
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    email      TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (issuer, subject)
+  );
+  CREATE INDEX user_identities_user ON user_identities(user_id);
+  `,
 ];
 
 export function migrate(db: Migratable) {

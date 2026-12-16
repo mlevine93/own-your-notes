@@ -75,7 +75,10 @@ export function useEditorAi(editor: any, pageId: string) {
     />
   );
 
-  return { dialog, slashItem, toolbar };
+  // The AI button alone, for a page toolbar that adds its own buttons (Comment).
+  const button = <AiButton onClick={() => open(true)} />;
+
+  return { dialog, slashItem, toolbar, button };
 }
 
 function AiButton({ onClick }: { onClick: () => void }) {

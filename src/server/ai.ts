@@ -5,7 +5,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Store, BadRequest, NotFound, type Column } from './store.js';
 import { ASK_SYSTEM, WRITE_SYSTEM, FILL_SYSTEM, REFUSED, keywords, rankPages, writeRequest, fillMessage, isEmptyValue, valueSchema, WRITE_ACTIONS } from '../shared/ai.js';
 
@@ -25,8 +26,10 @@ export type AiDeps = {
   dataDir: string;
   refresh: (id: string) => unknown;
   flush: (id: string) => unknown;
-  /** Who may read which page. Everything, until accounts arrive. */
-  canView?: (id: string) => boolean;
+  /** Who may read / change which page, and who runs the server (sets the key). Everything, without accounts. */
+  canView?: (id: string, c: Context) => boolean;
+  canEdit?: (id: string, c: Context) => boolean;
+  isAdmin?: (c: Context) => boolean;
   /** Tests only: a stand-in for api.anthropic.com. */
   baseURL?: string;
 };
@@ -116,8 +119,18 @@ export class Ai {
   flush(id: string) {
     return this.deps.flush(id);
   }
+  // The request being answered, so every check below is for the person asking.
+  readonly req = new AsyncLocalStorage<Context>();
   viewable(id: string) {
-    return this.deps.canView ? this.deps.canView(id) : true;
+    const c = this.req.getStore();
+    return this.deps.canView && c ? this.deps.canView(id, c) : !this.deps.canView;
+  }
+  editable(id: string) {
+    const c = this.req.getStore();
+    return this.deps.canEdit && c ? this.deps.canEdit(id, c) : !this.deps.canEdit;
+  }
+  admin(c: Context) {
+    return this.deps.isAdmin ? this.deps.isAdmin(c) : true;
   }
 }
 
@@ -184,8 +197,12 @@ const PER_PAGE = 24_000; // characters of one page given to Claude
 const TOTAL = 160_000; // characters of notes per question
 
 export function aiRoutes(app: Hono, ai: Ai) {
+  app.use('/api/ai/*', (c, next) => ai.req.run(c, next));
   app.get('/api/ai/settings', (c) => c.json(ai.settings()));
-  app.put('/api/ai/settings', async (c) => c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown })));
+  app.put('/api/ai/settings', async (c) => {
+    if (!ai.admin(c)) return c.json({ error: 'Only the person who runs this server can change the AI key or model.' }, 403);
+    return c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown }));
+  });
 
   // A tiny request, so the person knows the key works before relying on it.
   app.post('/api/ai/test', async (c) => {
@@ -202,6 +219,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
     const b = (await c.req.json().catch(() => ({}))) as { pageId?: unknown };
     const id = typeof b.pageId === 'string' ? b.pageId : '';
     if (!ai.store.row(id) || !ai.viewable(id)) throw new NotFound('Page not found');
+    if (!ai.editable(id)) return c.json({ error: 'You can read this page but not change it.' }, 403);
     await ai.flush(id);
     ai.store.checkpoint(id);
     return c.json({ ok: true });
@@ -333,6 +351,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
     const dbId = typeof b.databaseId === 'string' ? b.databaseId : '';
     const dbRow = ai.store.row(dbId);
     if (!dbRow || dbRow.kind !== 'database' || dbRow.deleted_at || !ai.viewable(dbId)) throw new NotFound('Database not found');
+    if (!ai.editable(dbId)) return c.json({ error: 'You can read this database but not change it.' }, 403);
     const cols: Column[] = dbRow.schema ? JSON.parse(dbRow.schema) : [];
     const col = cols.find((x) => x.id === b.columnId);
     if (!col) throw new BadRequest('Pick a column');
@@ -345,7 +364,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
     const onlyEmpty = b.onlyEmpty !== false;
     const wanted = Array.isArray(b.rowIds) ? new Set(b.rowIds.filter((x): x is string => typeof x === 'string')) : null;
     const all = ai.store.database(dbId).rows as { id: string; title: string; props: Record<string, unknown> }[];
-    const rows = all.filter((r) => (!wanted || wanted.has(r.id)) && ai.viewable(r.id) && (!onlyEmpty || isEmptyValue(r.props?.[col.id])));
+    const rows = all.filter((r) => (!wanted || wanted.has(r.id)) && ai.editable(r.id) && (!onlyEmpty || isEmptyValue(r.props?.[col.id])));
     if (rows.length > 500) throw new BadRequest('That’s more than 500 rows. Filter the view or fill in parts.');
 
     return ndjson(async (send, signal) => {

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 // Each checkout's browser tests use their own data folder (see playwright.config.ts).
-const DATA = `.data-e2e-${process.env.E2E_PORT || 3917}`;
+const DATA = `.data-e2e-${process.env.OYN_E2E_PORT || process.env.E2E_PORT || 3917}`;
 
 const shots = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
@@ -231,6 +231,7 @@ test('slash command creates a page inside and links to it', async ({ page }) => 
   await expect(page.getByLabel('Page title')).toHaveValue('Untitled');
   await page.getByLabel('Page title').fill('Rent comps');
   await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('Comp set A');
   await waitSaved(page);
   await expect(page.locator('.crumbs')).toContainText('Deal pipeline');
@@ -756,6 +757,373 @@ test('relation and multi-select columns: link a row from another database, tag i
   expect(csv).toContain('Dana Broker,Oak Ridge,Hot lead');
   await r2.locator('.link-pill').click();
   await expect(page.getByLabel('Page title')).toHaveValue('Oak Ridge');
+});
+
+test('publish a page with a page inside; strangers can read it without signing in; unpublish takes it down', async ({ page, browser, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Launch notes');
+  await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.type('Ship date is Friday');
+  await waitSaved(page);
+  const rootUrl = page.url();
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Add a page inside' }).click();
+  await expect(page).not.toHaveURL(rootUrl);
+  await expect(page.getByLabel('Page title')).toHaveValue('');
+  await page.getByLabel('Page title').fill('Launch FAQ');
+  await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.type('Pricing stays free');
+  await waitSaved(page);
+  await page.goto(rootUrl);
+  await expect(editor(page)).toContainText('Ship date');
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Publish to the web' });
+  await expect(panel.getByLabel('Include pages inside')).toBeChecked();
+  await panel.getByRole('button', { name: 'Publish to the web' }).click();
+  const link = panel.getByLabel('Public link');
+  await expect(link).toHaveValue(/\/pub\/launch-notes-[a-z0-9]{6}$/);
+  const url = await link.inputValue();
+  await expect(page.getByRole('button', { name: 'Published' })).toBeVisible();
+  await shot(page, '20-publish-panel.png');
+
+  await panel.getByRole('button', { name: 'Copy link' }).click();
+  await expect(panel.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+
+  const pageId = rootUrl.split('/p/')[1];
+  await panel.getByLabel('Let search engines list it').check();
+  await expect.poll(async () => (await (await page.request.get(`/api/pages/${pageId}/publish`)).json()).indexable).toBe(true);
+
+  const [opened] = await Promise.all([context.waitForEvent('page'), panel.getByRole('link', { name: 'Open' }).click()]);
+  await opened.waitForLoadState();
+  expect(opened.url()).toBe(url);
+  await opened.close();
+
+  // A stranger: fresh browser, no cookies, phone set to dark mode.
+  const stranger = await browser.newContext({ colorScheme: 'dark' });
+  const pub = await stranger.newPage();
+  await expect.poll(async () => { await pub.goto(url); return pub.locator('article').textContent(); }, { timeout: 15_000 }).toContain('Ship date is Friday');
+  await expect(pub.getByRole('heading', { level: 1 })).toHaveText('Launch notes');
+  await expect(pub.locator('meta[name="robots"]')).toHaveCount(0);
+  expect(await pub.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(15, 21, 27)');
+  await pub.getByRole('link', { name: 'Launch FAQ' }).click();
+  await expect(pub.getByRole('heading', { level: 1 })).toHaveText('Launch FAQ');
+  await expect(pub.locator('article')).toContainText('Pricing stays free');
+  await expect(pub.locator('.crumbs a', { hasText: 'Launch notes' })).toBeVisible();
+  const subUrl = pub.url();
+  await shot(pub, '21-public-page.png');
+
+  // Turn off pages inside: the page inside is no longer public.
+  await panel.getByLabel('Include pages inside').uncheck();
+  await expect.poll(async () => (await stranger.request.get(subUrl)).status()).toBe(404);
+
+  await panel.getByRole('button', { name: 'Unpublish' }).click();
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeVisible();
+  const gone = await pub.goto(url);
+  expect(gone?.status()).toBe(404);
+  await expect(pub.getByRole('heading', { level: 1 })).toHaveText('This page isn’t published');
+  await stranger.close();
+});
+
+test('publish panel fits a phone screen', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open pages' }).click();
+  await page.locator('.tree a', { hasText: 'Launch notes' }).click();
+  await expect(editor(page)).toContainText('Ship date');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Publish to the web' });
+  await expect(panel.getByRole('button', { name: 'Publish to the web' })).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(400); // let the drawer finish closing
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await shot(page, '22-publish-phone.png');
+  await ctx.close();
+});
+
+test('presence: two devices see each other on a page, a remote cursor shows a name, closing one removes it', async ({ browser }) => {
+  const EDGE_WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
+  const ctxA = await browser.newContext(); // headless Chrome on Linux
+  const ctxB = await browser.newContext({ userAgent: EDGE_WIN }); // separate storage = separate device
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+  await a.goto('/');
+  await a.getByRole('button', { name: 'New page' }).first().click();
+  await a.getByLabel('Page title').fill('Here together');
+  await expect(editor(a)).toBeVisible();
+  await a.keyboard.press('Enter');
+  await a.keyboard.type('Shared notes');
+  await waitSaved(a);
+  // Nobody else yet.
+  await expect(a.locator('.here')).toHaveCount(0);
+
+  await b.goto(a.url());
+  await expect(editor(b)).toContainText('Shared notes');
+  const fromB = a.locator('.here-avatar[title="Edge on Windows"]');
+  await expect(fromB).toBeVisible({ timeout: 10_000 });
+  await expect(fromB).toHaveText('EW');
+  await expect(fromB).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(fromB).toHaveCSS('border-top-width', '1px');
+  const fromA = b.locator('.here-avatar[title="Chrome on Linux"]');
+  await expect(fromA).toHaveText('CL');
+  await expect(b.locator('.here-avatar')).toHaveCount(1);
+
+  // The same device in a second tab shows once, and does not show itself.
+  const b2 = await ctxB.newPage();
+  await b2.goto(a.url());
+  await expect(editor(b2)).toContainText('Shared notes');
+  await expect(b2.locator('.here-avatar')).toHaveCount(1);
+  await expect(b2.locator('.here-avatar[title="Chrome on Linux"]')).toBeVisible();
+  await expect(a.locator('.here-avatar')).toHaveCount(1);
+
+  // Typing on A shows A's cursor with its name, in A's color, on B.
+  await editor(a).getByText('Shared notes').click();
+  await a.keyboard.press('End');
+  await a.keyboard.type(' plus more');
+  await expect(editor(b)).toContainText('Shared notes plus more', { timeout: 10_000 });
+  const label = b.locator('.bn-collaboration-cursor__base[data-active] .bn-collaboration-cursor__label', { hasText: 'Chrome on Linux' });
+  await a.keyboard.type('!');
+  await expect(label).toBeVisible({ timeout: 5_000 });
+  await expect(label).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const avatarColor = await fromA.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect(label).toHaveCSS('background-color', avatarColor);
+  await shot(b, '30-presence.png');
+
+  // Phone width in dark mode: the row fits without sideways scrolling, and "+N" appears past four people.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+  const p = await phone.newPage();
+  await p.goto(a.url());
+  await expect(editor(p)).toContainText('Shared notes');
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(p.locator('.here-avatar')).toHaveCount(2);
+  const extra = await Promise.all([0, 1, 2].map(() => browser.newContext()));
+  for (const ctx of extra) {
+    const x = await ctx.newPage();
+    await x.goto(a.url());
+    await expect(editor(x)).toContainText('Shared notes');
+  }
+  // A sees B, the phone and three more: four avatars and "+1".
+  await expect(a.locator('.here-avatar')).toHaveCount(5, { timeout: 10_000 });
+  await expect(a.locator('.here-more')).toHaveText('+1');
+  // The phone sees A, B and three more: on a narrow screen three avatars and "+2", still no sideways scroll.
+  await expect(p.locator('.here-more')).toHaveText('+2', { timeout: 10_000 });
+  await expect(p.locator('.here-avatar')).toHaveCount(4);
+  expect(await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  // Every page button still fits on screen next to the avatars.
+  const more = await p.getByRole('button', { name: 'More' }).boundingBox();
+  expect(more!.x + more!.width).toBeLessThanOrEqual(382);
+  await shot(p, '31-presence-phone-dark.png');
+  for (const ctx of extra) await ctx.close();
+  await phone.close();
+  await expect(a.locator('.here-avatar')).toHaveCount(1, { timeout: 10_000 });
+
+  // Closing one of B's two tabs keeps B; closing the device removes it.
+  await b2.close();
+  await a.waitForTimeout(500);
+  await expect(fromB).toBeVisible();
+  await ctxB.close();
+  await expect(a.locator('.here-avatar')).toHaveCount(0, { timeout: 10_000 });
+  await ctxA.close();
+});
+
+test('comments: select text, comment, reply, resolve; still there after reload; page discussion', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Budget review');
+  await expect(editor(page)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('The budget needs another look before Friday');
+  await waitSaved(page);
+  // Select a word: the formatting toolbar offers Comment.
+  await editor(page).getByText('The budget needs').dblclick({ position: { x: 40, y: 8 } });
+  const quote = await page.evaluate(() => window.getSelection()!.toString().trim());
+  expect(quote.length).toBeGreaterThan(1);
+  await page.locator('.bn-formatting-toolbar').getByRole('button', { name: 'Comment' }).click();
+  const panel = page.getByRole('complementary', { name: 'Comments' });
+  await panel.getByLabel('New comment').fill('Is 40k enough?');
+  await panel.getByRole('button', { name: 'Comment', exact: true }).click();
+  const thread = panel.locator('.c-thread[data-thread]').first();
+  await expect(thread).toContainText('Is 40k enough?');
+  await expect(thread.locator('.c-quote-text')).toHaveText(quote);
+  await expect(thread.locator('.c-removed')).toHaveCount(0);
+  // The commented text is highlighted in the page (without changing the page).
+  await expect.poll(() => page.evaluate(() => (CSS as any).highlights.get('oyn-comment-active')?.size ?? 0)).toBe(1);
+  await expect(page.getByRole('button', { name: /^Comments/ })).toContainText('1');
+  // Reply.
+  await thread.getByLabel('Reply').fill('Probably not, ask finance');
+  await thread.getByRole('button', { name: 'Reply' }).click();
+  await expect(thread.locator('.c-comment')).toHaveCount(2);
+  // Edit your own reply.
+  await thread.locator('.c-comment').nth(1).getByRole('button', { name: 'Edit' }).click();
+  await thread.getByLabel('Edit comment').fill('Probably not, ask finance today');
+  await thread.getByRole('button', { name: 'Save' }).click();
+  await expect(thread.locator('.c-comment').nth(1)).toContainText('ask finance today');
+  await expect(thread.locator('.c-comment').nth(1)).toContainText('edited');
+  await shot(page, '32-comments.png');
+  // Resolve: it moves to Resolved.
+  await thread.getByRole('button', { name: 'Resolve' }).click();
+  await expect(panel.locator('.c-thread[data-thread]')).toHaveCount(0);
+  await panel.getByRole('tab', { name: 'Resolved' }).click();
+  await expect(panel.locator('.c-thread[data-thread]')).toHaveCount(1);
+  await expect(panel).toContainText('Resolved by');
+  // Comment on the whole page, at its foot.
+  const discussion = page.getByRole('region', { name: 'Discussion' });
+  await discussion.getByLabel('Add a comment to this page').fill('Overall this looks right');
+  await discussion.getByRole('button', { name: 'Comment' }).click();
+  await expect(discussion.locator('.c-thread')).toContainText('Overall this looks right');
+  // Reload: all still there.
+  await page.reload();
+  await expect(editor(page)).toContainText('another look');
+  await expect(page.getByRole('region', { name: 'Discussion' })).toContainText('Overall this looks right');
+  await page.getByRole('button', { name: /^Comments/ }).click();
+  await page.getByRole('complementary', { name: 'Comments' }).getByRole('tab', { name: 'Resolved' }).click();
+  const again = page.getByRole('complementary', { name: 'Comments' }).locator('.c-thread[data-thread]');
+  await expect(again).toContainText('Is 40k enough?');
+  await expect(again).toContainText('ask finance today');
+  // Reopen, then delete the reply.
+  await again.getByRole('button', { name: 'Reopen' }).click();
+  await page.getByRole('complementary', { name: 'Comments' }).getByRole('tab', { name: 'Open' }).click();
+  const open = page.getByRole('complementary', { name: 'Comments' }).locator('.c-thread[data-thread]', { hasText: 'Is 40k' });
+  page.once('dialog', (d) => void d.accept());
+  await open.locator('.c-comment').nth(1).getByRole('button', { name: 'Delete' }).click();
+  await expect(open.locator('.c-comment')).toHaveCount(1);
+  // Delete the text it was on: the thread stays, marked as on removed text.
+  await editor(page).getByText('The budget needs').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.type('Rewritten');
+  await waitSaved(page);
+  await expect(open.locator('.c-removed')).toHaveText('On removed text', { timeout: 15_000 });
+  await page.getByRole('complementary', { name: 'Comments' }).getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('complementary', { name: 'Comments' })).toHaveCount(0);
+});
+
+test('@ mentions a person: a chip in the page, kept after reload, @Name in Markdown; and in a comment', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.tree a', { hasText: 'Budget review' }).click();
+  await expect(editor(page)).toContainText('Rewritten');
+  await editor(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Owner: @Own');
+  await expect(page.locator('.bn-suggestion-menu-item', { hasText: 'Person' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await waitSaved(page);
+  await expect(editor(page).locator('.person-mention')).toHaveText('@Owner');
+  await page.reload();
+  await expect(editor(page).locator('.person-mention')).toHaveText('@Owner');
+  await expect
+    .poll(() => {
+      const f = path.resolve(DATA, 'markdown/Budget review.md');
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+    }, { timeout: 10_000 })
+    .toContain('Owner: @Owner');
+  // In a comment: type @, pick the person.
+  const discussion = page.getByRole('region', { name: 'Discussion' });
+  const box = discussion.getByLabel('Add a comment to this page');
+  await box.fill('Over to ');
+  await box.press('End');
+  await box.pressSequentially('@Ow');
+  await discussion.getByRole('option', { name: 'Owner' }).click();
+  await box.pressSequentially('for sign-off');
+  await discussion.getByRole('button', { name: 'Comment' }).click();
+  await expect(discussion.locator('.c-body .person-mention')).toHaveText('@Owner');
+  await expect(discussion).toContainText('Over to @Owner for sign-off');
+  await shot(page, '33-person-mention.png');
+});
+
+test('comments on a phone: in the More menu, the panel fits, dark mode', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open pages' }).click();
+  await page.locator('.tree a', { hasText: 'Budget review' }).click();
+  await expect(editor(page)).toContainText('Rewritten');
+  await expect(page.locator('.bar-actions').getByRole('button', { name: /^Comments/ })).toBeHidden();
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: /^Comments/ }).click();
+  const panel = page.getByRole('complementary', { name: 'Comments' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+  await expect(panel.locator('.c-thread[data-thread]').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await shot(page, '34-comments-phone-dark.png');
+  await ctx.close();
+});
+
+test('inbox and a commenter: two people on their own server', async ({ browser }) => {
+  // Turning on accounts changes the whole server, so this runs on a separate one with its own data folder.
+  const { spawn } = await import('node:child_process');
+  const port = Number(process.env.OYN_E2E_PORT || process.env.E2E_PORT || 3917) + 4; // +1 fake Notion, +2 fake Claude, +3 team.spec
+  const dir = path.resolve(`.data-e2e-team-${port}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  const server = spawn('node', ['dist/server.js'], { env: { ...process.env, OYN_DATA_DIR: dir, PORT: String(port) }, stdio: 'ignore' });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    for (let i = 0; i < 100; i++) {
+      if (await fetch(`${base}/api/health`).then((r) => r.ok, () => false)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const ownerCtx = await browser.newContext({ baseURL: base });
+    const owner = await ownerCtx.newPage();
+    expect((await owner.request.post('/api/setup', { data: { name: 'Olive', email: 'olive@example.com', password: 'owner-password-1' } })).ok()).toBe(true);
+    const inv = await (await owner.request.post('/api/workspaces/default/invites', { data: { role: 'member' } })).json();
+    const caraCtx = await browser.newContext({ baseURL: base });
+    const cara = await caraCtx.newPage();
+    expect((await cara.request.post(`/api/invites/${inv.token}/accept`, { data: { name: 'Cara', email: 'cara@example.com', password: 'member-password-1' } })).ok()).toBe(true);
+    const caraId = (await (await cara.request.get('/api/session')).json()).me.id;
+    // Olive writes a page and lets Cara comment on it (read-only editor for Cara).
+    const pg = await (await owner.request.post('/api/pages', { data: { title: 'Launch plan', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'We launch on the first of March', styles: {} }] }] } })).json();
+    expect((await owner.request.put(`/api/pages/${pg.id}/sharing`, { data: { subject: `user:${caraId}`, role: 'comment' } })).ok()).toBe(true);
+
+    await cara.goto(`/p/${pg.id}`);
+    await expect(editor(cara)).toContainText('first of March');
+    await expect(editor(cara)).toHaveAttribute('contenteditable', 'false');
+    await editor(cara).getByText('We launch on').dblclick({ position: { x: 30, y: 8 } });
+    await cara.locator('.bn-formatting-toolbar').getByRole('button', { name: 'Comment' }).click();
+    const panel = cara.getByRole('complementary', { name: 'Comments' });
+    const box = panel.getByLabel('New comment');
+    await box.pressSequentially('Can we move it? @Ol');
+    await panel.getByRole('option', { name: 'Olive' }).click();
+    await panel.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(panel.locator('.c-thread[data-thread]')).toContainText('Can we move it? @Olive');
+    // A commenter can't resolve someone else's thread, but can resolve their own: the button shows.
+    await expect(panel.getByRole('button', { name: 'Resolve' })).toBeVisible();
+
+    // Olive's inbox shows it; opening it lands on the thread.
+    await owner.goto('/');
+    await expect(owner.locator('.inbox-link .inbox-count')).toHaveText('1');
+    await owner.locator('.inbox-link').click();
+    const item = owner.locator('.inbox-item').first();
+    await expect(item).toContainText('Cara mentioned you in a comment on Launch plan');
+    await expect(item).toContainText('Can we move it? @Olive');
+    await item.click();
+    await expect(owner.getByLabel('Page title')).toHaveValue('Launch plan');
+    const ownerPanel = owner.getByRole('complementary', { name: 'Comments' });
+    await expect(ownerPanel.locator('.c-thread.active')).toContainText('Can we move it?');
+    await expect(owner.locator('.inbox-link .inbox-count')).toHaveCount(0);
+    // Olive replies; Cara sees it appear without reloading, and gets an inbox item.
+    await ownerPanel.locator('.c-thread.active').getByLabel('Reply').fill('Yes, the 15th');
+    await ownerPanel.locator('.c-thread.active').getByRole('button', { name: 'Reply' }).click();
+    await expect(panel.locator('.c-thread[data-thread]')).toContainText('Yes, the 15th', { timeout: 10_000 });
+    await cara.goto('/inbox');
+    await expect(cara.locator('.inbox-item.unread')).toContainText('Olive replied to a comment on Launch plan');
+    await cara.getByRole('button', { name: 'Mark all as read' }).click();
+    await expect(cara.locator('.inbox-item.unread')).toHaveCount(0);
+    await expect(cara.locator('.inbox-link .inbox-count')).toHaveCount(0);
+    await shot(cara, '35-inbox.png');
+    await ownerCtx.close();
+    await caraCtx.close();
+  } finally {
+    server.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('connect apps: connector address, copy, create and revoke an API token', async ({ page, context }) => {

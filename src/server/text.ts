@@ -17,6 +17,7 @@ export function blocksToText(blocks: Block[]): string {
     const o = c as Record<string, unknown>;
     if (typeof o.text === 'string') return o.text;
     if (o.type === 'mention') return String((o.props as Record<string, unknown> | undefined)?.title ?? '');
+    if (o.type === 'person') return `@${String((o.props as Record<string, unknown> | undefined)?.name ?? '')}`;
     if (o.content) return inline(o.content);
     if (o.type === 'tableContent' && Array.isArray(o.rows)) {
       return (o.rows as { cells: unknown[] }[])
