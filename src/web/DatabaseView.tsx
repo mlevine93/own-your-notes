@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError, clientId, type Column } from './api';
+import { api, ApiError, type Column } from './api';
 import { navigate } from './router';
 
 type Row = { id: string; title: string; props: Record<string, any>; head_rev: number; position: number; updated_at: number };
@@ -64,7 +64,7 @@ export function DatabaseView({ id, onTreeChange }: { id: string; onTreeChange: (
       const cur = rowsRef.current.find((r) => r.id === rowId);
       if (!cur) return;
       try {
-        const res = await api.save(rowId, { baseRev: cur.head_rev, title: cur.title, props: cur.props, clientId });
+        const res = await api.patch(rowId, { title: cur.title, props: cur.props });
         setRows((rs) => {
           const n = rs.map((r) => (r.id === rowId ? { ...r, head_rev: res.rev } : r));
           rowsRef.current = n;

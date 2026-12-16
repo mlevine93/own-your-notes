@@ -36,59 +36,57 @@ test('write a page; it survives a reload and appears as a Markdown file', async 
   await shot(page, '02-page.png');
 });
 
-test('an edit made while the server is unreachable is kept and saved later', async ({ page }) => {
+test('an edit made while offline is kept on the device and synced later', async ({ page, context }) => {
   await page.goto('/');
   await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();
   await expect(editor(page)).toContainText('Austin');
-  await page.route('**/api/pages/*', (r) => (r.request().method() === 'PUT' ? r.abort() : r.continue()));
+  await waitSaved(page);
+  await context.setOffline(true);
   await editor(page).click();
   await page.keyboard.press('Control+End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Typed while offline');
-  await expect(page.locator('.save')).toHaveText('Not saved yet', { timeout: 10_000 });
+  await expect(page.locator('.save')).toHaveText('Not saved yet', { timeout: 15_000 });
   await shot(page, '03-offline.png');
-  // Simulate closing the tab before the network comes back.
-  await page.unroute('**/api/pages/*');
-  await page.goto('about:blank');
-  await page.goto('/');
-  await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();
-  await expect(editor(page)).toContainText('Typed while offline');
-  await waitSaved(page);
-  // Confirm the server has it, not just this browser.
-  const id = page.url().split('/p/')[1];
-  const res = await page.request.get(`/api/pages/${id}`);
-  expect(JSON.stringify(await res.json())).toContain('Typed while offline');
+  // Close the tab while still offline, then come back online and reopen.
+  await page.close();
+  await context.setOffline(false);
+  const again = await context.newPage();
+  await again.goto('/');
+  await again.locator('.tree a', { hasText: 'Deal pipeline' }).click();
+  await expect(editor(again)).toContainText('Typed while offline');
+  await waitSaved(again);
+  // The server has it, not just this browser.
+  const id = again.url().split('/p/')[1];
+  await expect.poll(async () => JSON.stringify(await (await again.request.get(`/api/pages/${id}`)).json()), { timeout: 15_000 }).toContain('Typed while offline');
 });
 
-test('two devices editing the same page: nothing is lost', async ({ browser }) => {
-  const a = await browser.newPage();
-  const b = await browser.newPage(); // separate context = separate device
+test('two devices editing the same page see each other live and both edits are kept', async ({ browser }) => {
+  const ctxA = await browser.newContext();
+  const ctxB = await browser.newContext(); // separate storage = separate device
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
   await a.goto('/');
   await a.locator('.tree a', { hasText: 'Deal pipeline' }).click();
-  const url = a.url();
-  const bCtx = await browser.newContext();
-  const b2 = await bCtx.newPage();
-  await b2.goto(url);
-  await expect(editor(b2)).toContainText('Austin');
+  await expect(editor(a)).toContainText('Austin');
+  await b.goto(a.url());
+  await expect(editor(b)).toContainText('Austin');
   await editor(a).click();
   await a.keyboard.press('Control+End');
-  await a.keyboard.type(' LAPTOP-EDIT');
-  await waitSaved(a);
-  await editor(b2).click();
-  await b2.keyboard.press('Control+End');
-  await b2.keyboard.type(' PHONE-EDIT');
-  await expect(b2.locator('.notice').first()).toContainText('changed somewhere else', { timeout: 10_000 });
-  await shot(b2, '04-conflict.png');
-  const id = url.split('/p/')[1];
-  const hist = await (await a.request.get(`/api/pages/${id}/history`)).json();
-  const conflict = hist.find((h: any) => h.source === 'conflict');
-  expect(conflict).toBeTruthy();
-  const rev = await (await a.request.get(`/api/pages/${id}/history/${conflict.id}`)).json();
-  expect(JSON.stringify(rev.content)).toContain('PHONE-EDIT');
-  const head = await (await a.request.get(`/api/pages/${id}`)).json();
-  expect(JSON.stringify(head.content)).toContain('LAPTOP-EDIT');
-  await b.close();
-  await bCtx.close();
+  await a.keyboard.press('Enter');
+  await a.keyboard.type('LAPTOP-EDIT');
+  await editor(b).click();
+  await b.keyboard.press('Control+Home');
+  await b.keyboard.type('PHONE-EDIT ');
+  await expect(editor(a)).toContainText('PHONE-EDIT', { timeout: 10_000 });
+  await expect(editor(b)).toContainText('LAPTOP-EDIT', { timeout: 10_000 });
+  await shot(b, '04-live.png');
+  const id = a.url().split('/p/')[1];
+  await expect
+    .poll(async () => JSON.stringify(await (await a.request.get(`/api/pages/${id}`)).json()), { timeout: 15_000 })
+    .toMatch(/PHONE-EDIT[\s\S]*LAPTOP-EDIT/);
+  await ctxA.close();
+  await ctxB.close();
 });
 
 test('restore an older version from History', async ({ page }) => {

@@ -17,7 +17,7 @@ const password = process.env.OYN_PASSWORD || undefined;
 // Without a password, only this computer can reach the app.
 const host = process.env.OYN_HOST || (password ? '0.0.0.0' : '127.0.0.1');
 
-const { app, store, files, mirror, snapshots, close } = createApp({ dataDir, webDir, password });
+const { app, store, files, mirror, snapshots, collab, close } = createApp({ dataDir, webDir, password });
 
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === 'import') {
@@ -32,19 +32,21 @@ if (cmd === 'import') {
   const report = await importNotionFolder(store, files, dir);
   await mirror.sync();
   console.log(JSON.stringify(report, null, 2));
-  close();
+  await close();
   process.exit(0);
 } else {
   snapshots.start();
   void mirror.sync();
-  serve({ fetch: app.fetch, port, hostname: host }, () => {
+  const server = serve({ fetch: app.fetch, port, hostname: host }, () => {
     console.log(`Own Your Notes is running at http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
     console.log(`Data folder: ${dataDir}`);
     if (!password) console.log('No OYN_PASSWORD set, so it only accepts connections from this computer.');
   });
+  collab.attach(server as never);
   const stop = async () => {
-    await mirror.sync();
-    close();
+    await collab.flushAll();
+    await mirror.sync().catch(() => undefined);
+    await close();
     process.exit(0);
   };
   process.on('SIGINT', stop);

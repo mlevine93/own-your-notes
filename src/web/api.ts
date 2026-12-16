@@ -23,6 +23,7 @@ export type Page = {
   schema: Column[] | null;
   created_at: number;
   updated_at: number;
+  gen?: string;
 };
 
 export class ApiError extends Error {
@@ -53,6 +54,8 @@ export const api = {
   create: (b: { parentId?: string | null; title?: string; kind?: 'page' | 'database'; props?: any }) => req<Page>('POST', '/api/pages', b),
   save: (id: string, b: { baseRev: number; title?: string; content?: any[]; props?: any; clientId: string }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PUT', `/api/pages/${id}`, b, { keepalive }),
+  patch: (id: string, b: { title?: string; props?: any; icon?: string | null }, keepalive = false) =>
+    req<{ ok: true; rev: number }>('PATCH', `/api/pages/${id}`, { ...b, clientId }, { keepalive }),
   move: (id: string, parentId: string | null, position?: number) => req('POST', `/api/pages/${id}/move`, { parentId, position }),
   trash: (id: string) => req('DELETE', `/api/pages/${id}`),
   restore: (id: string) => req('POST', `/api/pages/${id}/restore`),
@@ -120,87 +123,36 @@ export const pending = {
 
 export type SaveState = 'saved' | 'saving' | 'offline' | 'conflict' | 'error';
 
-/** One saver per open page. Sends at most one request at a time, always the newest state. */
-export class Saver {
-  baseRev: number;
-  state: SaveState = 'saved';
+/** Saves a page title (or other small fields). Kept in browser storage until the server confirms. */
+export class MetaSaver {
   private timer: number | null = null;
-  private inflight: Promise<void> | null = null;
-  private latest: Pending | null = null;
-  private retryMs = 1000;
-  onState: (s: SaveState, info?: string) => void = () => {};
-  onRev: (rev: number) => void = () => {};
-
-  constructor(public pageId: string, baseRev: number) {
-    this.baseRev = baseRev;
+  private latest: { title?: string } | null = null;
+  constructor(public pageId: string, private onSaved: () => void, private onFail: () => void) {
+    const left = localStorage.getItem('oyn:meta:' + pageId);
+    if (left) {
+      this.latest = JSON.parse(left);
+      void this.flush();
+    }
   }
-
-  private set(s: SaveState, info?: string) {
-    this.state = s;
-    this.onState(s, info);
-  }
-
-  /** Record a change. It is on disk in the browser immediately and sent shortly after. */
-  change(patch: { title?: string; content?: any[]; props?: any }) {
-    const prev = this.latest ?? pending.get(this.pageId);
-    this.latest = { ...(prev && prev.baseRev === this.baseRev ? prev : {}), ...patch, pageId: this.pageId, baseRev: this.baseRev, at: Date.now() };
-    pending.set(this.latest);
-    if (this.state !== 'conflict') this.set('saving');
+  change(p: { title?: string }) {
+    this.latest = { ...this.latest, ...p };
+    try { localStorage.setItem('oyn:meta:' + this.pageId, JSON.stringify(this.latest)); } catch { /* full */ }
     if (this.timer) clearTimeout(this.timer);
-    this.timer = window.setTimeout(() => void this.flush(), 700);
+    this.timer = window.setTimeout(() => void this.flush(), 500);
   }
-
-  get dirty() {
-    return !!this.latest || !!this.inflight;
-  }
-
-  async flush(keepalive = false): Promise<void> {
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
-    if (this.inflight) {
-      await this.inflight;
-      if (this.latest) return this.flush(keepalive);
-      return;
-    }
+  async flush(keepalive = false) {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
     const p = this.latest;
     if (!p) return;
     this.latest = null;
-    this.inflight = (async () => {
-      try {
-        const r = await api.save(this.pageId, { baseRev: this.baseRev, title: p.title, content: p.content, props: p.props, clientId }, keepalive);
-        this.baseRev = r.rev;
-        this.onRev(r.rev);
-        pending.clear(this.pageId, p.at);
-        // newer edits made while this one was in flight carry the old baseRev; fix it up
-        if (this.latest) {
-          this.latest.baseRev = r.rev;
-          pending.set(this.latest);
-        }
-        this.retryMs = 1000;
-        if (!this.latest) this.set('saved');
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 409) {
-          pending.clear(this.pageId, p.at);
-          this.set('conflict', 'This page was changed somewhere else. Your version is kept in History.');
-          return;
-        }
-        if (e instanceof ApiError && e.status === 404) {
-          this.set('error', 'This page no longer exists. Your last edit is kept in this browser.');
-          return;
-        }
-        // Network or server trouble: keep the edit and try again.
-        if (!this.latest) this.latest = p;
-        this.set('offline', 'Not saved to the server yet. Kept in this browser and retrying.');
-        const wait = this.retryMs;
-        this.retryMs = Math.min(this.retryMs * 2, 30000);
-        this.timer = window.setTimeout(() => void this.flush(), wait);
-      } finally {
-        this.inflight = null;
-      }
-    })();
-    await this.inflight;
-    if (this.latest && this.state !== 'offline' && this.state !== 'conflict') return this.flush(keepalive);
+    try {
+      await api.patch(this.pageId, p, keepalive);
+      if (!this.latest) localStorage.removeItem('oyn:meta:' + this.pageId);
+      this.onSaved();
+    } catch {
+      this.latest = { ...p, ...(this.latest ?? {}) };
+      this.onFail();
+      this.timer = window.setTimeout(() => void this.flush(), 3000);
+    }
   }
 }

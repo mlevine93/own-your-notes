@@ -2,7 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems } from '@blocknote/core';
-import { api, pending, Saver, type Page, type SaveState, type TreeItem } from './api';
+import { CollaborationExtension } from '@blocknote/core/yjs';
+import * as Y from 'yjs';
+import { HocuspocusProvider } from '@hocuspocus/provider';
+import { IndexeddbPersistence } from 'y-indexeddb';
+import { api, pending, clientId, MetaSaver, type Page, type SaveState, type TreeItem } from './api';
+
+const FRAGMENT = 'document-store';
 import { DatabaseView } from './DatabaseView';
 import { HistoryPanel } from './HistoryPanel';
 import { navigate } from './router';
@@ -135,70 +141,110 @@ function PageMenu({ page, onTreeChange }: { page: Page; onTreeChange: () => void
   );
 }
 
-function Editor({ page, tree, onTreeChange, onSaveState, onReload }: {
+function deviceName() {
+  const ua = navigator.userAgent;
+  if (/iPhone/.test(ua)) return 'iPhone';
+  if (/iPad/.test(ua)) return 'iPad';
+  if (/Android/.test(ua)) return 'Android';
+  if (/Mac/.test(ua)) return 'Mac';
+  if (/Windows/.test(ua)) return 'Windows';
+  return 'Another device';
+}
+const COLORS = ['#006778', '#c4901c', '#157f3d', '#8a5a00', '#4a5361', '#b42318'];
+
+type Live = { doc: Y.Doc; provider: HocuspocusProvider; idb: IndexeddbPersistence };
+
+/** Opens the shared live document for a page, with an offline copy in this browser. */
+function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => void) {
+  const [live, setLive] = useState<Live | null>(null);
+  const [ready, setReady] = useState(false);
+  const [offlineEmpty, setOfflineEmpty] = useState(false);
+  useEffect(() => {
+    const doc = new Y.Doc();
+    const idb = new IndexeddbPersistence(`oyn:${page.id}:${page.gen}`, doc);
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const provider = new HocuspocusProvider({
+      url: `${proto}//${location.host}/collab?client=${encodeURIComponent(clientId)}`,
+      name: page.id,
+      document: doc,
+    });
+    let done = false;
+    const go = () => {
+      if (!done) {
+        done = true;
+        setReady(true);
+      }
+    };
+    provider.on('synced', go);
+    // Offline: open the copy kept in this browser, if it has the page.
+    const t = window.setTimeout(() => {
+      void idb.whenSynced.then(() => {
+        if (doc.getXmlFragment(FRAGMENT).length > 0 || page.content.length === 0) go();
+        else setOfflineEmpty(true);
+      });
+    }, 2500);
+    let ws = 'connecting';
+    let everConnected = false;
+    const status = (e?: { status?: string }) => {
+      if (e?.status) ws = e.status;
+      if (ws === 'connected') everConnected = true;
+      const down = ws === 'disconnected' || (ws === 'connecting' && everConnected);
+      if (!down && ws !== 'connected') onSaveState('saving');
+      else if (provider.unsyncedChanges > 0) onSaveState(down ? 'offline' : 'saving', 'Saved on this device. It will sync when the server is reachable.');
+      else if (down) onSaveState('offline', 'Not connected. Edits are saved on this device and will sync when the server is reachable.');
+      else onSaveState('saved');
+    };
+    provider.on('unsyncedChanges', status);
+    provider.on('status', status);
+    // The browser knows before the socket does: drop and resume the connection with it.
+    const off = () => provider.disconnect();
+    const on = () => void provider.connect();
+    window.addEventListener('offline', off);
+    window.addEventListener('online', on);
+    setLive({ doc, provider, idb });
+    return () => {
+      window.removeEventListener('offline', off);
+      window.removeEventListener('online', on);
+      clearTimeout(t);
+      provider.destroy();
+      void idb.destroy();
+      doc.destroy();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page.id, page.gen]);
+  return { live, ready, offlineEmpty };
+}
+
+function Editor({ page, tree, onTreeChange, onSaveState }: {
   page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void; onReload: () => void;
 }) {
-  const [conflict, setConflict] = useState(false);
-  const saver = useMemo(() => {
-    const s = new Saver(page.id, page.head_rev);
-    s.onState = (st, info) => {
-      setConflict(st === 'conflict');
-      onSaveState(st, info);
-    };
-    return s;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page.id]);
+  const { live, ready, offlineEmpty } = useLiveDoc(page, onSaveState);
   const [title, setTitle] = useState(page.title);
   const titleRef = useRef<HTMLTextAreaElement>(null);
-  const titleDirty = useRef(false);
-  saver.onRev = () => {
-    // Refresh the sidebar and breadcrumbs once a new title has reached the server.
-    if (titleDirty.current) {
-      titleDirty.current = false;
-      onTreeChange();
-    }
-  };
+  const meta = useMemo(
+    () => new MetaSaver(page.id, onTreeChange, () => onSaveState('offline', 'Title not saved yet. Kept in this browser and retrying.')),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [page.id],
+  );
 
-  const editor = useCreateBlockNote({
-    initialContent: page.content.length ? page.content : undefined,
-    uploadFile: async (file: File) => (await api.upload(file, page.id)).url,
-  });
-
-  // Finish an edit recovered from this browser.
   useEffect(() => {
+    // An edit saved by the older save system before live editing existed: send it so it lands in History.
     const left = pending.get(page.id);
-    onSaveState('saved');
-    if (left && left.baseRev === page.head_rev) {
-      saver.change({ title: left.title, content: left.content });
-    } else if (left) {
-      // Edited elsewhere since: keep the leftover edit as a version in History.
+    if (left?.content) {
       api
         .save(page.id, { baseRev: left.baseRev, title: left.title, content: left.content, clientId: 'recovered' })
         .catch(() => undefined)
         .finally(() => pending.clear(page.id, left.at));
     }
     if (!page.title && !page.content.length) titleRef.current?.focus();
-    const flushOnHide = () => {
-      if (document.visibilityState === 'hidden') void saver.flush(true);
-    };
-    const warn = (e: BeforeUnloadEvent) => {
-      if (saver.dirty) {
-        void saver.flush(true);
-        e.preventDefault();
-      }
-    };
-    const online = () => void saver.flush();
-    document.addEventListener('visibilitychange', flushOnHide);
-    window.addEventListener('beforeunload', warn);
-    window.addEventListener('online', online);
+    const hide = () => document.visibilityState === 'hidden' && void meta.flush(true);
+    document.addEventListener('visibilitychange', hide);
     return () => {
-      void saver.flush(true);
-      document.removeEventListener('visibilitychange', flushOnHide);
-      window.removeEventListener('beforeunload', warn);
-      window.removeEventListener('online', online);
+      void meta.flush(true);
+      document.removeEventListener('visibilitychange', hide);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saver]);
+  }, [page.id]);
 
   useEffect(() => {
     const el = titleRef.current;
@@ -207,6 +253,62 @@ function Editor({ page, tree, onTreeChange, onSaveState, onReload }: {
       el.style.height = el.scrollHeight + 'px';
     }
   }, [title]);
+
+  return (
+    <div
+      className="doc"
+      onClick={(e) => {
+        const a = (e.target as HTMLElement).closest('a');
+        const href = a?.getAttribute('href');
+        if (href && href.startsWith('/p/') && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+          e.preventDefault();
+          navigate(href);
+        }
+      }}
+    >
+      <textarea
+        ref={titleRef}
+        className="title-input"
+        rows={1}
+        value={title}
+        placeholder="Untitled"
+        aria-label="Page title"
+        onChange={(e) => {
+          const t = e.target.value.replace(/\n/g, ' ');
+          setTitle(t);
+          meta.change({ title: t });
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            (document.querySelector('.doc .bn-editor') as HTMLElement | null)?.focus();
+          }
+        }}
+      />
+      {page.kind === 'database' && <DatabaseView id={page.id} onTreeChange={onTreeChange} />}
+      {live && ready ? (
+        <LiveEditor key={page.id + page.gen} page={page} tree={tree} live={live} onTreeChange={onTreeChange} />
+      ) : offlineEmpty ? (
+        <div className="notice">Can’t reach the server and this page isn’t saved on this device yet. It will open as soon as the connection is back.</div>
+      ) : (
+        <div className="loading">Opening…</div>
+      )}
+      {page.kind === 'page' && <Inside tree={tree} id={page.id} />}
+    </div>
+  );
+}
+
+function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: TreeItem[]; live: Live; onTreeChange: () => void }) {
+  const editor = useCreateBlockNote({
+    uploadFile: async (file: File) => (await api.upload(file, page.id)).url,
+    extensions: [
+      CollaborationExtension({
+        fragment: live.doc.getXmlFragment(FRAGMENT),
+        provider: live.provider as never,
+        user: { name: deviceName(), color: COLORS[Math.abs(hash(clientId)) % COLORS.length] },
+      }),
+    ],
+  });
 
   const slashItems = async (query: string) => {
     const custom = [
@@ -219,7 +321,6 @@ function Editor({ page, tree, onTreeChange, onSaveState, onReload }: {
           const child = await api.create({ parentId: page.id, title: 'Untitled' });
           editor.insertInlineContent([{ type: 'link', href: `/p/${child.id}`, content: 'Untitled' }, ' ']);
           onTreeChange();
-          await saver.flush();
           navigate(`/p/${child.id}`);
         },
       },
@@ -239,55 +340,16 @@ function Editor({ page, tree, onTreeChange, onSaveState, onReload }: {
   };
 
   return (
-    <div
-      className="doc"
-      onClick={(e) => {
-        const a = (e.target as HTMLElement).closest('a');
-        const href = a?.getAttribute('href');
-        if (href && href.startsWith('/p/') && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
-          e.preventDefault();
-          void saver.flush();
-          navigate(href);
-        }
-      }}
-    >
-      <textarea
-        ref={titleRef}
-        className="title-input"
-        rows={1}
-        value={title}
-        placeholder="Untitled"
-        aria-label="Page title"
-        onChange={(e) => {
-          const t = e.target.value.replace(/\n/g, ' ');
-          setTitle(t);
-          titleDirty.current = true;
-          saver.change({ title: t });
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            editor.focus();
-          }
-        }}
-      />
-      {page.kind === 'database' && <DatabaseView id={page.id} onTreeChange={onTreeChange} />}
-      <BlockNoteView
-        editor={editor}
-        theme="light"
-        slashMenu={false}
-        onChange={() => saver.change({ content: editor.document as any[] })}
-      >
-        <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
-      </BlockNoteView>
-      {page.kind === 'page' && <Inside tree={tree} id={page.id} />}
-      {conflict && (
-        <div className="notice">
-          <button className="btn-secondary" onClick={onReload}>Load the newest version</button>
-        </div>
-      )}
-    </div>
+    <BlockNoteView editor={editor} theme="light" slashMenu={false}>
+      <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
+    </BlockNoteView>
   );
+}
+
+function hash(s: string) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return h;
 }
 
 function Inside({ tree, id }: { tree: TreeItem[]; id: string }) {

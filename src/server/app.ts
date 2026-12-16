@@ -15,6 +15,7 @@ import { Mirror, Snapshots } from './mirror.js';
 import { extractNotionExport } from './import/unzip.js';
 import { importNotionFolder, type ImportReport } from './import/notion.js';
 import { layout, pageMarkdown, databaseCsv } from './render.js';
+import { Collab } from './collab.js';
 
 export type AppOptions = {
   dataDir: string;
@@ -22,6 +23,7 @@ export type AppOptions = {
   password?: string;
   mirrorDelayMs?: number;
   snapshotEveryMs?: number;
+  collabDebounceMs?: number;
 };
 
 export function createApp(opts: AppOptions) {
@@ -45,6 +47,16 @@ export function createApp(opts: AppOptions) {
     const got = Buffer.from(s);
     return good.length === got.length && timingSafeEqual(good, got);
   };
+
+  const collab = new Collab(
+    store,
+    (cookieHeader) => {
+      if (!opts.password) return true;
+      const m = (cookieHeader ?? '').match(/(?:^|;\s*)oyn=([^;]+)/);
+      return !!m && verify(decodeURIComponent(m[1]));
+    },
+    opts.collabDebounceMs ?? 1500,
+  );
 
   const app = new Hono();
 
@@ -95,12 +107,31 @@ export function createApp(opts: AppOptions) {
     });
     return c.json(page, 201);
   });
-  app.get('/api/pages/:id', (c) => c.json(store.get(c.req.param('id'))));
+  app.get('/api/pages/:id', (c) => {
+    const page = store.get(c.req.param('id'));
+    return c.json({ ...page, gen: collab.gen(page.id) });
+  });
+  // Title, icon and database values. Last write wins; every write is still a version in History.
+  app.patch('/api/pages/:id', async (c) => {
+    const b: any = await c.req.json();
+    const id = c.req.param('id');
+    const row = store.row(id);
+    if (!row) throw new NotFound('Page not found');
+    const r = store.save(id, {
+      baseRev: row.head_rev,
+      ...(typeof b.title === 'string' ? { title: b.title } : {}),
+      ...(b.icon !== undefined ? { icon: b.icon } : {}),
+      ...(b.props && typeof b.props === 'object' ? { props: { ...(row.props ? JSON.parse(row.props) : {}), ...b.props } } : {}),
+      clientId: typeof b.clientId === 'string' ? `meta:${b.clientId}` : undefined,
+    });
+    return c.json(r);
+  });
   app.put('/api/pages/:id', async (c) => {
     const b: any = await c.req.json();
     if (typeof b.baseRev !== 'number') throw new BadRequest('baseRev is required');
     if (b.content !== undefined && !Array.isArray(b.content)) throw new BadRequest('content must be a list of blocks');
     const r = store.save(c.req.param('id'), b);
+    if (r.ok) await collab.refresh(c.req.param('id'));
     return c.json(r, r.ok ? 200 : 409);
   });
   app.post('/api/pages/:id/move', async (c) => {
@@ -118,7 +149,11 @@ export function createApp(opts: AppOptions) {
   });
   app.get('/api/pages/:id/history', (c) => c.json(store.history(c.req.param('id'))));
   app.get('/api/pages/:id/history/:rev', (c) => c.json(store.revision(c.req.param('id'), Number(c.req.param('rev')))));
-  app.post('/api/pages/:id/history/:rev/restore', (c) => c.json(store.restoreRevision(c.req.param('id'), Number(c.req.param('rev')))));
+  app.post('/api/pages/:id/history/:rev/restore', async (c) => {
+    const r = store.restoreRevision(c.req.param('id'), Number(c.req.param('rev')));
+    await collab.refresh(c.req.param('id'));
+    return c.json(r);
+  });
   app.get('/api/pages/:id/markdown', async (c) => {
     const id = c.req.param('id');
     const paths = layout(store);
@@ -260,9 +295,11 @@ export function createApp(opts: AppOptions) {
     });
   }
 
-  const close = () => {
+  const close = async () => {
+    await collab.flushAll();
+    await collab.hocuspocus.destroy().catch(() => undefined);
     snapshots.stop();
     db.close();
   };
-  return { app, store, files, mirror, snapshots, db, close };
+  return { app, store, files, mirror, snapshots, db, collab, close };
 }

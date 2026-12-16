@@ -1,0 +1,144 @@
+// Live editing: every open page is a Yjs document shared over a WebSocket (Hocuspocus).
+// Edits from all devices merge as they type. Every few seconds the merged state is saved
+// as a normal revision through Store.save, so history, search and the Markdown mirror
+// keep working exactly as before.
+import { Hocuspocus } from '@hocuspocus/server';
+import { WebSocketServer } from 'ws';
+import type { IncomingMessage, Server } from 'node:http';
+import type { Duplex } from 'node:stream';
+import { randomUUID } from 'node:crypto';
+import * as Y from 'yjs';
+import { ServerBlockNoteEditor } from '@blocknote/server-util';
+import { getDocument } from '@blocknote/server-util/dom';
+import type { Store } from './store.js';
+import type { Block } from './convert.js';
+
+export const FRAGMENT = 'document-store';
+
+let editor: ServerBlockNoteEditor | null = null;
+const ed = () => (editor ??= ServerBlockNoteEditor.create({}, getDocument()));
+
+const stripIds = (x: unknown): unknown =>
+  Array.isArray(x) ? x.map(stripIds) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'id').map(([k, v]) => [k, stripIds(v)])) : x;
+/** Same content? `live` comes from a Y.Doc; `stored` may lack ids or default props, so normalize it the same way. */
+const same = (live: unknown, stored: unknown) => {
+  const norm = ed().yDocToBlocks(ed().blocksToYDoc(stored as never, FRAGMENT), FRAGMENT);
+  return JSON.stringify(stripIds(live)) === JSON.stringify(stripIds(norm));
+};
+
+export class Collab {
+  hocuspocus: Hocuspocus;
+  private wss = new WebSocketServer({ noServer: true });
+
+  constructor(private store: Store, private isAllowed: (cookieHeader: string | undefined) => boolean, debounceMs = 1500) {
+    this.hocuspocus = new Hocuspocus({
+      debounce: debounceMs,
+      maxDebounce: 10_000,
+      quiet: true,
+      // Access is checked at the WebSocket upgrade (same cookie as the rest of the app).
+      onLoadDocument: async ({ documentName, document }) => {
+        const row = this.store.row(documentName);
+        if (!row || row.deleted_at) throw new Error('Page not found');
+        this.load(documentName, document);
+        return document;
+      },
+      onStoreDocument: async ({ documentName, document, lastContext }) => {
+        this.persist(documentName, document, (lastContext as any)?.clientId);
+      },
+    });
+  }
+
+  /** The generation id browsers use to name their offline copy. */
+  gen(pageId: string): string {
+    const r = this.store.db.prepare('SELECT gen FROM ydocs WHERE page_id = ?').get(pageId) as { gen: string } | undefined;
+    if (r) return r.gen;
+    // Create the shared document now so every browser starts from the same one.
+    const doc = new Y.Doc();
+    this.load(pageId, doc);
+    return (this.store.db.prepare('SELECT gen FROM ydocs WHERE page_id = ?').get(pageId) as { gen: string }).gen;
+  }
+
+  /** Fill `doc` from storage. If the page changed outside live editing, bring the doc up to date in place. */
+  private load(pageId: string, doc: Y.Doc) {
+    const page = this.store.get(pageId);
+    const row = this.store.db.prepare('SELECT * FROM ydocs WHERE page_id = ?').get(pageId) as any;
+    const frag = doc.getXmlFragment(FRAGMENT);
+    if (row) {
+      Y.applyUpdate(doc, new Uint8Array(row.state));
+      if (row.rev !== page.head_rev) {
+        const current = ed().yDocToBlocks(doc, FRAGMENT);
+        if (!same(current, page.content)) doc.transact(() => ed().blocksToYXmlFragment(page.content as never, frag), 'server');
+      }
+      this.saveState(pageId, doc, page.head_rev, row.gen);
+    } else {
+      if (page.content.length) doc.transact(() => ed().blocksToYXmlFragment(page.content as never, frag), 'server');
+      this.saveState(pageId, doc, page.head_rev, randomUUID());
+    }
+  }
+
+  private saveState(pageId: string, doc: Y.Doc, rev: number, gen?: string) {
+    const state = Buffer.from(Y.encodeStateAsUpdate(doc));
+    if (gen) {
+      this.store.db
+        .prepare('INSERT INTO ydocs (page_id, gen, state, rev, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(page_id) DO UPDATE SET state = excluded.state, rev = excluded.rev, updated_at = excluded.updated_at')
+        .run(pageId, gen, state, rev, Date.now());
+    } else {
+      this.store.db.prepare('UPDATE ydocs SET state = ?, rev = ?, updated_at = ? WHERE page_id = ?').run(state, rev, Date.now(), pageId);
+    }
+  }
+
+  /** Save the merged document as a revision (only when its content actually changed). */
+  persist(pageId: string, doc: Y.Doc, clientId?: string) {
+    const row = this.store.row(pageId);
+    if (!row) return;
+    const blocks = ed().yDocToBlocks(doc, FRAGMENT) as Block[];
+    let rev = row.head_rev;
+    if (!same(blocks, this.store.get(pageId).content)) {
+      const r = this.store.save(pageId, { baseRev: row.head_rev, content: blocks, clientId: `live:${clientId ?? 'unknown'}` });
+      if (r.ok) rev = r.rev;
+    }
+    this.saveState(pageId, doc, rev);
+  }
+
+  /** After a change made outside live editing (restore, import, old clients), update open documents. */
+  async refresh(pageId: string) {
+    const loaded = this.hocuspocus.documents.get(pageId);
+    if (!loaded) return; // brought up to date next time it opens
+    const page = this.store.get(pageId);
+    const current = ed().yDocToBlocks(loaded, FRAGMENT);
+    if (!same(current, page.content)) {
+      loaded.transact(() => ed().blocksToYXmlFragment(page.content as never, loaded.getXmlFragment(FRAGMENT)), 'server');
+    }
+    this.saveState(pageId, loaded, page.head_rev);
+  }
+
+  attach(server: Server) {
+    server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      if (url.pathname !== '/collab') return;
+      if (!this.isAllowed(req.headers.cookie)) {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      this.wss.handleUpgrade(req, socket, head, (ws) => {
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
+        const request = new Request(`http://localhost${req.url}`, { headers });
+        const conn = this.hocuspocus.handleConnection(ws as never, request, { clientId: url.searchParams.get('client') ?? undefined });
+        ws.on('message', (data: Buffer | ArrayBuffer | Buffer[]) => {
+          const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
+          conn.handleMessage(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
+        });
+        ws.on('close', (code: number, reason: Buffer) => conn.handleClose({ code, reason: reason.toString() }));
+        ws.on('pong', () => conn.touch());
+        ws.on('error', () => undefined);
+      });
+    });
+  }
+
+  /** Write every open document to storage now (used on shutdown). */
+  async flushAll() {
+    for (const [name, doc] of this.hocuspocus.documents) this.persist(name, doc);
+  }
+}

@@ -1,0 +1,12 @@
+import { HocuspocusProvider } from '@hocuspocus/provider';
+import * as Y from 'yjs';
+const page = await (await fetch('http://127.0.0.1:3999/api/pages', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'x' }) })).json();
+const g = await (await fetch(`http://127.0.0.1:3999/api/pages/${page.id}`)).json();
+console.log('gen', g.gen);
+const doc = new Y.Doc();
+const p = new HocuspocusProvider({ url: 'ws://127.0.0.1:3999/collab?client=t', name: page.id, document: doc });
+p.on('status', (e: any) => console.log('status', e.status));
+p.on('synced', () => console.log('synced'));
+p.on('close', (e: any) => console.log('close', e?.event?.code, e?.event?.reason));
+p.on('authenticationFailed', (e: any) => console.log('authfail', e));
+setTimeout(() => process.exit(0), 3000);

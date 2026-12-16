@@ -43,8 +43,9 @@ Back up that folder and you have everything.
 
 - Write pages with Notion-style blocks: headings, lists, to-dos, toggles, quotes, code, tables, images, files, `/` commands
 - Pages inside pages, drag to move in the sidebar, links between pages (`/` then type a page name)
-- Every edit saved; full version history with restore; edits from two devices never overwrite each other
-- Edits made while offline are kept in the browser and sent when the server is reachable
+- Live editing: two devices on the same page see each other's typing, and both edits are kept
+- Every edit saved; full version history with restore
+- Edits made offline are kept in the browser (IndexedDB) and sync when the connection is back, even after closing the tab
 - Trash with restore; permanent delete only when you type DELETE
 - Search across all pages
 - Databases: table view, add/hide columns, text, number, checkbox, date, select, link types, filter, sort
@@ -55,3 +56,9 @@ Back up that folder and you have everything.
 ## Develop
 
 `npm test` (unit), `npx playwright test` (browser), `npm run typecheck`. See `.claude/skills/verify/SKILL.md`.
+
+## License
+
+AGPL-3.0 (see LICENSE; text taken from the SPDX license list). If you want to run a modified version as a service
+without sharing your changes, a commercial license will be available. Outside contributions will need a contributor
+agreement so the commercial license stays possible; that agreement isn't written yet.

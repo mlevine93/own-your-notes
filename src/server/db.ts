@@ -65,6 +65,17 @@ const MIGRATIONS: string[] = [
 
   CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `,
+  `
+  -- Live-editing state (Yjs) per page. gen changes only if the state is rebuilt from scratch,
+  -- so browsers never merge offline edits into an unrelated document.
+  CREATE TABLE ydocs (
+    page_id    TEXT PRIMARY KEY REFERENCES pages(id),
+    gen        TEXT NOT NULL,
+    state      BLOB NOT NULL,
+    rev        INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function openDb(dataDir: string): DB {
