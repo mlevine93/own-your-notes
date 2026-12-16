@@ -270,6 +270,41 @@ export const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
+  `
+  -- Teamspaces: groups inside a workspace with their own pages and sidebar section.
+  -- Pages are shared with a teamspace through a 'team:<id>' grant in page_perms.
+  CREATE TABLE teamspaces (
+    id           TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    name         TEXT NOT NULL,
+    icon         TEXT,
+    closed       INTEGER NOT NULL DEFAULT 0,        -- 1 = only its owners add people; 0 = any member can join
+    created_by   TEXT,
+    created_at   INTEGER NOT NULL
+  );
+  CREATE INDEX teamspaces_ws ON teamspaces(workspace_id);
+  CREATE TABLE team_members (
+    team_id    TEXT NOT NULL REFERENCES teamspaces(id),
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    role       TEXT NOT NULL DEFAULT 'member',      -- owner | member
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (team_id, user_id)
+  );
+  CREATE INDEX team_members_user ON team_members(user_id);
+  -- Someone asked for access to a page they can't open.
+  CREATE TABLE access_requests (
+    id         TEXT PRIMARY KEY,
+    page_id    TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    role       TEXT NOT NULL,
+    message    TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    decided_at INTEGER,
+    decided_by TEXT,
+    outcome    TEXT                                 -- approved | declined
+  );
+  CREATE INDEX access_requests_page ON access_requests(page_id, decided_at);
+  `,
 ];
 
 export function migrate(db: Migratable) {

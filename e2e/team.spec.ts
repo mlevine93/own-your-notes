@@ -406,3 +406,151 @@ test('phone: Share panel and People screen fit, no sideways scrolling', async ({
   expect(await o.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await o.ctx.close();
 });
+
+const signIn = async (browser: Browser, email: string, password: string, opts: Parameters<Browser['newContext']>[0] = {}) => {
+  const s = await fresh(browser, opts);
+  await s.page.goto('/');
+  await s.page.getByLabel('Email', { exact: true }).fill(email);
+  await s.page.getByLabel('Password', { exact: true }).fill(password);
+  await s.page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(s.page.getByRole('region', { name: 'Workspace' })).toBeVisible();
+  return s;
+};
+
+test('teamspaces: make one, add a page to it, someone asks for access, approve it from the inbox, they join', async ({ browser }) => {
+  const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
+  await o.page.goto('/people');
+  await o.page.getByLabel('New teamspace name').fill('Acquisitions');
+  await o.page.getByRole('button', { name: 'Create teamspace' }).click();
+  await expect(o.page.getByRole('list', { name: 'Teamspaces' })).toContainText('Open · 1 member · you’re an owner');
+  // It gets its own section in the sidebar, and a page made there belongs to it.
+  const sec = o.page.getByRole('region', { name: 'Acquisitions' });
+  await expect(sec).toContainText('Pages here are shared with this teamspace’s members.');
+  await o.page.getByRole('button', { name: 'New page in Acquisitions' }).click();
+  await o.page.getByLabel('Page title').fill('Pipeline review');
+  await o.page.keyboard.press('Enter');
+  await expect(editor(o.page)).toBeFocused();
+  await o.page.keyboard.type('Three deals in diligence');
+  await waitSaved(o.page);
+  await expect(sec).toContainText('Pipeline review');
+  const pageUrl = o.page.url();
+  await o.page.getByRole('button', { name: 'Share' }).click();
+  await expect(o.page.getByRole('dialog', { name: 'Share' }).getByLabel('Access for Acquisitions')).toHaveValue('edit');
+  await o.page.keyboard.press('Escape');
+
+  // Maya isn't in the teamspace: the link shows a way to ask for access.
+  const m = await signIn(browser, 'maya@example.com', 'maya-password-2');
+  await expect(m.page.locator('.sidebar')).not.toContainText('Pipeline review');
+  await m.page.goto(pageUrl);
+  await expect(m.page.getByRole('heading', { name: 'You don’t have access to this page' })).toBeVisible();
+  await expect(m.page.locator('.sidebar')).not.toContainText('Three deals');
+  await m.page.getByLabel('Access you need').selectOption('edit');
+  await m.page.getByLabel('Note (optional)').fill('I’m running the Austin deal');
+  await m.page.getByRole('button', { name: 'Request access' }).click();
+  await expect(m.page.getByText('Request sent (can edit)')).toBeVisible();
+  // Coming back later still shows it as sent.
+  await m.page.reload();
+  await expect(m.page.getByText('Request sent (can edit)')).toBeVisible();
+
+  // The owner sees it in the inbox; opening it opens the Share menu with the request.
+  await o.page.getByRole('link', { name: /Inbox/ }).click();
+  const item = o.page.locator('.inbox-item', { hasText: 'asked for access to' });
+  await expect(item).toContainText('Maya Member asked for access to Pipeline review');
+  await expect(item).toContainText('I’m running the Austin deal');
+  await item.click();
+  const panel = o.page.getByRole('dialog', { name: 'Share' });
+  const asks = panel.getByRole('region', { name: 'Asked for access' });
+  await expect(asks).toContainText('Wants: can edit · “I’m running the Austin deal”');
+  await shot(o.page, '45-access-request.png');
+  await asks.getByRole('button', { name: 'Approve Maya Member' }).click();
+  await expect(panel.getByLabel('Access for Maya Member')).toHaveValue('edit');
+  await expect(panel.getByRole('region', { name: 'Asked for access' })).toHaveCount(0);
+
+  // Maya's open screen gets the page by itself (access changes reach open pages), and she can edit.
+  await expect(editor(m.page)).toContainText('Three deals', { timeout: 10_000 });
+  await expect(editor(m.page)).toHaveAttribute('contenteditable', 'true');
+  await m.page.getByRole('link', { name: /Inbox/ }).click();
+  await expect(m.page.locator('.inbox-item').first()).toContainText('Olive Owner gave you access to Pipeline review');
+
+  // She joins the open teamspace from People; it shows up in her sidebar.
+  await m.page.getByRole('link', { name: 'People' }).click();
+  const row = m.page.getByRole('list', { name: 'Teamspaces' }).locator('li', { hasText: 'Acquisitions' });
+  await row.getByRole('button', { name: 'Join' }).click();
+  await expect(row).toContainText('2 members · you’re a member');
+  await expect(m.page.getByRole('region', { name: 'Acquisitions' })).toContainText('Pipeline review');
+  await shot(m.page, '46-teamspaces.png');
+  // A closed teamspace stays hidden from people outside it.
+  await o.page.goto('/people');
+  await o.page.getByLabel('New teamspace name').fill('Board');
+  await o.page.getByLabel('Closed').check();
+  await o.page.getByRole('button', { name: 'Create teamspace' }).click();
+  await expect(o.page.getByRole('list', { name: 'Teamspaces' })).toContainText('Closed · 1 member');
+  await m.page.reload();
+  await expect(m.page.getByRole('list', { name: 'Teamspaces' })).not.toContainText('Board');
+  // Its owner adds Maya from Manage; now she sees it.
+  const board = o.page.getByRole('list', { name: 'Teamspaces' }).locator('li.team-li', { hasText: 'Board' });
+  await board.getByRole('button', { name: 'Manage' }).click();
+  await board.getByLabel('Add to Board').selectOption({ label: 'Maya Member' });
+  await board.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(board.getByRole('list', { name: 'Members of Board' })).toContainText('Maya Member');
+  await m.page.reload();
+  await expect(m.page.getByRole('list', { name: 'Teamspaces' })).toContainText('Board');
+  await expect(m.page.getByRole('region', { name: 'Board' })).toBeVisible();
+  await o.ctx.close();
+  await m.ctx.close();
+});
+
+test('link sharing: anyone in the workspace with the link can open a private page, view only', async ({ browser }) => {
+  const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
+  await o.page.goto('/');
+  await o.page.getByRole('button', { name: 'New page in Private' }).click();
+  await o.page.getByLabel('Page title').fill('Offsite plan');
+  await o.page.keyboard.press('Enter');
+  await expect(editor(o.page)).toBeFocused();
+  await o.page.keyboard.type('Lake house, March');
+  await waitSaved(o.page);
+  await o.page.getByRole('button', { name: 'Share' }).click();
+  const panel = o.page.getByRole('dialog', { name: 'Share' });
+  const link = await panel.getByLabel('Page link').inputValue();
+  expect(link).toBe(o.page.url());
+  await panel.getByLabel('Who can open it with the link').selectOption('wslink');
+  await expect(panel.getByLabel('Link gives')).toHaveValue('view');
+  await expect(panel.getByLabel('Link gives').locator('option')).toHaveText(['Can view', 'Can comment', 'Can edit']);
+
+  const m = await signIn(browser, 'maya@example.com', 'maya-password-2');
+  await expect(m.page.locator('.sidebar')).not.toContainText('Offsite plan');
+  await m.page.goto(link);
+  await expect(editor(m.page)).toContainText('Lake house');
+  await expect(editor(m.page)).toHaveAttribute('contenteditable', 'false');
+  // Back to "only people with access": her open page closes.
+  await panel.getByLabel('Who can open it with the link').selectOption('');
+  await expect(editor(m.page)).toHaveCount(0, { timeout: 10_000 });
+  await o.ctx.close();
+  await m.ctx.close();
+});
+
+test('phone: teamspaces, the request screen and the Share menu fit', async ({ browser }) => {
+  const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+  const o = await fresh(browser, { storageState: JSON.parse(ownerState), ...phone });
+  await o.page.goto('/people');
+  await expect(o.page.getByRole('list', { name: 'Teamspaces' })).toContainText('Acquisitions');
+  const board = o.page.getByRole('list', { name: 'Teamspaces' }).locator('li.team-li', { hasText: 'Board' });
+  await board.getByRole('button', { name: 'Manage' }).click();
+  await expect(board.getByRole('list', { name: 'Members of Board' })).toBeVisible();
+  await o.page.waitForTimeout(300);
+  expect(await o.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await o.page.getByRole('button', { name: 'Open pages' }).click();
+  await o.page.locator('.tree a', { hasText: 'Offsite plan' }).click();
+  await o.page.getByRole('button', { name: 'Share' }).click();
+  await expect(o.page.getByRole('dialog', { name: 'Share' }).getByLabel('Page link')).toBeVisible();
+  await o.page.waitForTimeout(300);
+  expect(await o.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await shot(o.page, '47-share-link-phone.png');
+  const url = o.page.url();
+  await o.ctx.close();
+  const m = await signIn(browser, 'maya@example.com', 'maya-password-2', phone);
+  await m.page.goto(url);
+  await expect(m.page.getByRole('button', { name: 'Request access' })).toBeVisible();
+  expect(await m.page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await m.ctx.close();
+});
