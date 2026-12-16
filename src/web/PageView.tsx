@@ -6,7 +6,7 @@ import { CollaborationExtension } from '@blocknote/core/yjs';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { IndexeddbPersistence } from 'y-indexeddb';
-import { api, pending, clientId, MetaSaver, flushMeta, type Page, type SaveState, type TreeItem } from './api';
+import { api, pending, clientId, MetaSaver, flushMeta, type Page, type PublishStatus, type SaveState, type TreeItem } from './api';
 
 const FRAGMENT = 'document-store';
 import { DatabaseView } from './DatabaseView';
@@ -82,6 +82,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         </nav>
         <div className="bar-actions">
           {!page.template && <FavButton id={page.id} tree={tree} onTreeChange={onTreeChange} />}
+          {!page.template && <PublishButton page={page} />}
           <button className="btn-quiet" onClick={() => setShowHistory((v) => !v)}>History</button>
           <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} />
         </div>
@@ -201,6 +202,121 @@ function FavButton({ id, tree, onTreeChange }: { id: string; tree: TreeItem[]; o
     >
       <span aria-hidden="true">{on ? '★' : '☆'}</span> Favorite
     </button>
+  );
+}
+
+/** Publish to the web: a public, read-only copy of the page at /pub/<slug>, served by this server. */
+function PublishButton({ page }: { page: Page }) {
+  const [open, setOpen] = useState(false);
+  const [st, setSt] = useState<PublishStatus | null>(null);
+  const [subpages, setSubpages] = useState(true);
+  const [indexable, setIndexable] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [copied, setCopied] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const linkRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    let alive = true;
+    setSt(null);
+    api.publishStatus(page.id).then((s) => alive && setSt(s)).catch(() => {});
+    return () => { alive = false; };
+  }, [page.id]);
+  useEffect(() => {
+    if (st?.published) {
+      setSubpages(st.subpages);
+      setIndexable(st.indexable);
+    }
+  }, [st]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  const run = async (fn: () => Promise<PublishStatus>) => {
+    setBusy(true);
+    setErr('');
+    try {
+      setSt(await fn());
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const on = !!st?.published;
+  const full = st?.published ? `${location.origin}${st.url}` : '';
+  const change = (o: { subpages?: boolean; indexable?: boolean }) => {
+    if (o.subpages !== undefined) setSubpages(o.subpages);
+    if (o.indexable !== undefined) setIndexable(o.indexable);
+    if (on) void run(() => api.publish(page.id, o));
+  };
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(full);
+    } catch {
+      // Plain http on a home network has no clipboard API: copy from the selected text instead.
+      linkRef.current?.select();
+      document.execCommand('copy');
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <div className="menu-wrap" ref={box}>
+      <button
+        className={`btn-quiet pub-btn ${on ? 'on' : ''}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {on && <span className="pub-dot" aria-hidden="true" />}
+        {on ? 'Published' : 'Publish'}
+      </button>
+      {open && (
+        <div className="menu pub-panel" role="dialog" aria-label="Publish to the web">
+          <p className="pub-lede">
+            {on ? 'Anyone with the link can read this page. They can’t edit it.' : 'Make a read-only copy of this page that anyone with the link can open, without signing in.'}
+          </p>
+          <label className="inline-lbl">
+            <input type="checkbox" checked={subpages} disabled={busy} onChange={(e) => change({ subpages: e.target.checked })} />
+            {page.kind === 'database' ? 'Include row pages' : 'Include pages inside'}
+          </label>
+          <label className="inline-lbl">
+            <input type="checkbox" checked={indexable} disabled={busy} onChange={(e) => change({ indexable: e.target.checked })} />
+            Let search engines list it
+          </label>
+          {st?.published ? (
+            DEMO ? (
+              <p className="small muted">The preview can’t serve public pages. On your own server this page is at {st.url}</p>
+            ) : (
+              <>
+                <input ref={linkRef} className="field slim" readOnly value={full} aria-label="Public link" onFocus={(e) => e.target.select()} />
+                <div className="pub-actions">
+                  <button type="button" className="btn-secondary btn-small" onClick={() => void copy()}>{copied ? 'Copied' : 'Copy link'}</button>
+                  <a className="btn-secondary btn-small" href={st.url} target="_blank" rel="noopener">Open</a>
+                  <button type="button" className="btn-secondary btn-small danger" disabled={busy} onClick={() => void run(() => api.unpublish(page.id))}>Unpublish</button>
+                </div>
+              </>
+            )
+          ) : (
+            <button type="button" className="btn-primary btn-small" disabled={busy || !st} onClick={() => void run(() => api.publish(page.id, { subpages, indexable }))}>
+              Publish to the web
+            </button>
+          )}
+          {DEMO && st?.published && (
+            <button type="button" className="btn-secondary btn-small danger" disabled={busy} onClick={() => void run(() => api.unpublish(page.id))}>Unpublish</button>
+          )}
+          {err && <p className="bad small">{err}</p>}
+        </div>
+      )}
+    </div>
   );
 }
 

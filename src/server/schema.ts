@@ -83,6 +83,17 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE pages ADD COLUMN template INTEGER NOT NULL DEFAULT 0; -- 1 = kept in Templates, not in the sidebar
   `,
+  `
+  -- Pages published to the web: /pub/<slug>. subpages = 1 also shows every page under it.
+  CREATE TABLE published (
+    page_id      TEXT PRIMARY KEY REFERENCES pages(id),
+    slug         TEXT NOT NULL UNIQUE,
+    subpages     INTEGER NOT NULL DEFAULT 1,
+    indexable    INTEGER NOT NULL DEFAULT 0,
+    published_by TEXT,
+    published_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function migrate(db: Migratable) {

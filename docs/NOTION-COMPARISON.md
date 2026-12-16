@@ -75,7 +75,7 @@ Last updated: 2026-12-16, 17:30 UTC (after icons, dark mode, reorder, favorites,
 | Real-time co-editing | Yes | Page bodies merge live between devices and after offline edits (Yjs) | Have (browser tests: two devices, offline then reconnect) |
 | Comments, mentions | Yes | No | Missing |
 | Permissions, guests | Yes | No | Missing |
-| Publish page to web | Notion Sites | No | Missing |
+| Publish page to web | Notion Sites: custom domains, site themes, analytics | Publish a page (and optionally every page inside it) to a read-only link at /pub/... on your own server: no sign-in for readers, no scripts, search engines kept out unless you allow them, unpublish takes it down at once. Only people who can reach your server can open it, so a server with no password (this computer only) needs a password or a reverse proxy first. No custom domains, themes or visitor counts | Partial (unit + browser tests) |
 
 ## 6. Platforms
 

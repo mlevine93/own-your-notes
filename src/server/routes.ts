@@ -1,7 +1,8 @@
 // Page, history, trash, search and database routes. No Node-only imports, so the in-browser
 // preview (src/demo) serves the exact same API from the same code.
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
 import { Store, NotFound, BadRequest, type Column } from './store.js';
+import { Publisher } from './publish.js';
 
 export type RouteHooks = {
   gen: (id: string) => string | undefined;
@@ -9,6 +10,8 @@ export type RouteHooks = {
   /** Write any live-edited words of the page to storage first (no-op without live editing). */
   flush?: (id: string) => unknown;
   beforeEmptyTrash: () => unknown;
+  /** May this request publish or unpublish the page? Defaults to yes (one user per server today). */
+  canPublish?: (c: Context, pageId: string) => boolean;
 };
 
 export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
@@ -128,6 +131,40 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     if (b.confirm !== 'DELETE') throw new BadRequest('Type DELETE to confirm');
     hooks.beforeEmptyTrash(); // one last safety copy before the only hard delete in the app
     return c.json({ deleted: store.emptyTrash(Array.isArray(b.ids) ? b.ids : undefined) });
+  });
+
+  // ----- publish to the web (the public pages themselves are served by app.ts at /pub/...) -----
+  const publisher = new Publisher(store);
+  const pubStatus = (id: string) => {
+    const p = publisher.status(id);
+    return p
+      ? { published: true, slug: p.slug, url: `/pub/${p.slug}`, subpages: p.subpages, indexable: p.indexable, published_at: p.published_at }
+      : { published: false };
+  };
+  const mayPublish = (c: Context, id: string) => {
+    const row = store.row(id);
+    if (!row || row.deleted_at) throw new NotFound('Page not found');
+    return hooks.canPublish ? hooks.canPublish(c, id) : true;
+  };
+  app.get('/api/pages/:id/publish', (c) => {
+    if (!store.row(c.req.param('id'))) throw new NotFound('Page not found');
+    return c.json(pubStatus(c.req.param('id')));
+  });
+  app.post('/api/pages/:id/publish', async (c) => {
+    const id = c.req.param('id');
+    if (!mayPublish(c, id)) return c.json({ error: 'You need full access to this page to publish it.' }, 403);
+    const b: any = await c.req.json().catch(() => ({}));
+    if (b.subpages !== undefined && typeof b.subpages !== 'boolean') throw new BadRequest('subpages must be true or false');
+    if (b.indexable !== undefined && typeof b.indexable !== 'boolean') throw new BadRequest('indexable must be true or false');
+    publisher.publish(id, { subpages: b.subpages, indexable: b.indexable });
+    return c.json(pubStatus(id));
+  });
+  app.delete('/api/pages/:id/publish', (c) => {
+    const id = c.req.param('id');
+    if (!store.row(id)) throw new NotFound('Page not found');
+    if (hooks.canPublish && !hooks.canPublish(c, id)) return c.json({ error: 'You need full access to this page to unpublish it.' }, 403);
+    publisher.unpublish(id);
+    return c.json(pubStatus(id));
   });
 
   app.get('/api/search', (c) => c.json(store.search(c.req.query('q') ?? '')));

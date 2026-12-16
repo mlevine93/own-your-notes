@@ -18,6 +18,7 @@ import { NotionApiImporter, explain, type ApiImportProgress } from './import/not
 import { layout, pageMarkdown, databaseCsv } from './render.js';
 import { Collab } from './collab.js';
 import { pageRoutes } from './routes.js';
+import { PublicPages, PUB_CSS, pubHeaders } from './publish-html.js';
 
 export type AppOptions = {
   dataDir: string;
@@ -125,8 +126,8 @@ export function createApp(opts: AppOptions) {
     const row = files.put(Buffer.from(await f.arrayBuffer()), f.name || 'file', (form.get('pageId') as string) || null, f.type || undefined);
     return c.json({ id: row.id, url: Files.url(row) });
   });
-  app.get('/files/:id/:name', (c) => {
-    const f = files.get(c.req.param('id'));
+  const sendFile = (c: Context, id: string, cache: string) => {
+    const f = files.get(id);
     if (!f || !fs.existsSync(f.path)) return c.text('Not found', 404);
     const stream = Readable.toWeb(fs.createReadStream(f.path)) as ReadableStream;
     const safeInline = /^(image\/(png|jpeg|gif|webp)|video\/|audio\/|application\/pdf)/.test(f.mime);
@@ -134,10 +135,27 @@ export function createApp(opts: AppOptions) {
       'Content-Type': safeInline ? f.mime : 'application/octet-stream',
       'Content-Length': String(f.size),
       'Content-Disposition': `${safeInline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
-      'Cache-Control': 'private, max-age=31536000, immutable',
+      'Cache-Control': cache,
       'X-Content-Type-Options': 'nosniff',
     });
+  };
+  app.get('/files/:id/:name', (c) => sendFile(c, c.req.param('id'), 'private, max-age=31536000, immutable'));
+
+  // ----- published pages: public, read-only, no sign-in (outside /api and /files, so the guard never sees them) -----
+  const pub = new PublicPages(store);
+  app.get('/pub/site.css', (c) => c.body(PUB_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' }));
+  app.get('/pub/:slug/files/:id/:name', (c) => {
+    if (!pub.fileAllowed(c.req.param('slug'), c.req.param('id'))) return c.text('Not found', 404, { 'Cache-Control': 'no-store' });
+    // Short cache, so unpublishing takes effect quickly.
+    return sendFile(c, c.req.param('id'), 'public, max-age=60');
   });
+  const showPublic = async (c: Context, slug: string, sub?: string) => {
+    const r = await pub.render(slug, sub);
+    return c.body(r.html, r.status, pubHeaders(r.indexable));
+  };
+  app.get('/pub/:slug', (c) => showPublic(c, c.req.param('slug')));
+  app.get('/pub/:slug/:pageId', (c) => showPublic(c, c.req.param('slug'), c.req.param('pageId')));
+  app.get('/pub/*', (c) => showPublic(c, ''));
 
   // ----- import -----
   let importing = false;

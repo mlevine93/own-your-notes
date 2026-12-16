@@ -31,6 +31,10 @@ export type Page = {
   gen?: string;
 };
 
+export type PublishStatus =
+  | { published: false }
+  | { published: true; slug: string; url: string; subpages: boolean; indexable: boolean; published_at: number };
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: any) {
     super(message);
@@ -70,6 +74,9 @@ export const api = {
   duplicate: (id: string, opts: { asTemplate?: boolean; parentId?: string | null } = {}) => req<Page>('POST', `/api/pages/${id}/duplicate`, opts),
   templates: () => req<{ id: string; title: string; icon: string | null; updated_at: number }[]>('GET', '/api/templates'),
   applyTemplate: (id: string, templateId: string) => req('POST', `/api/pages/${id}/apply-template`, { templateId }),
+  publishStatus: (id: string) => req<PublishStatus>('GET', `/api/pages/${id}/publish`),
+  publish: (id: string, o: { subpages?: boolean; indexable?: boolean }) => req<PublishStatus>('POST', `/api/pages/${id}/publish`, o),
+  unpublish: (id: string) => req<PublishStatus>('DELETE', `/api/pages/${id}/publish`),
   favorite: (id: string, on: boolean) => req('POST', `/api/pages/${id}/favorite`, { on }),
   trash: (id: string) => req('DELETE', `/api/pages/${id}`),
   restore: (id: string) => req('POST', `/api/pages/${id}/restore`),
