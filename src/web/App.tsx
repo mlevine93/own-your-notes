@@ -218,7 +218,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
           <SideLink to="/templates">Templates</SideLink>
           <SideLink to="/trash">Trash</SideLink>
           {!DEMO && session.isAdmin && <SideLink to="/safety">Backups and export</SideLink>}
-          {!DEMO && session.isAdmin && <SideLink to="/connect">Connect apps</SideLink>}
+          {!DEMO && <SideLink to="/connect">Connect apps</SideLink>}
           {(DEMO || !session.accounts || session.isAdmin) && <SideLink to="/ai">AI settings</SideLink>}
           <ThemePick />
           {!DEMO && <InstallApp />}

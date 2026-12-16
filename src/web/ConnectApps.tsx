@@ -81,7 +81,7 @@ export function ConnectApps() {
   return (
     <div className="screen connect">
       <h1>Connect apps</h1>
-      <p className="lede">Claude, ChatGPT and your own scripts can search, read and write your notes. Every change they make is saved as a version you can undo in History.</p>
+      <p className="lede">Claude, ChatGPT and your own scripts can search, read and write your notes. They see only the pages you can see, and can change only what you can change. Every change they make is saved as a version you can undo in History.</p>
       {err && <div className="error-banner" role="alert">{err}</div>}
 
       <section className="card" aria-labelledby="addr-h">

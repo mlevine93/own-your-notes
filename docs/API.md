@@ -54,6 +54,7 @@ The exact menu names in Claude and ChatGPT change from time to time. Both read t
 - Only a SHA-256 hash of each token is stored. A personal token is shown once.
 - Tokens go in the `Authorization: Bearer` header. They are never accepted in the URL.
 - The app's password cookie does not open the API, and API tokens do not open the app.
+- With accounts on, each token and app sign-in belongs to the person who made it. It sees only the pages that person can open and changes only what they can change. A turned-off person's tokens stop working. New top-level pages from the API are private to that person; moving a page to the top level is done in the app.
 
 ### OAuth details (for developers)
 
