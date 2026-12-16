@@ -370,6 +370,38 @@ test('table of contents lists the headings, follows edits, and jumps to a headin
   await expect(editor(page).getByRole('heading', { name: 'Returns' })).toBeInViewport();
 });
 
+test('offline: pages never opened on this device can still be read', async ({ page, context }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  // the app copies every page in the background; wait until it has them all
+  const count = await page.evaluate(() => fetch('/api/tree').then((r) => r.json()).then((t) => t.length));
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          () =>
+            new Promise<number>((ok) => {
+              const r = indexedDB.open('oyn-offline');
+              r.onsuccess = () => {
+                const q = r.result.transaction('pages').objectStore('pages').count();
+                q.onsuccess = () => ok(q.result);
+                q.onerror = () => ok(0);
+              };
+              r.onerror = () => ok(0);
+            }),
+        ),
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThanOrEqual(count);
+  await context.setOffline(true);
+  await page.locator('ul.tree[role=tree] a', { hasText: 'Underwriting math' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Can’t reach the server' })).toBeVisible();
+  await expect(page.getByText('Read only for now')).toBeVisible({ timeout: 10_000 });
+  await expect(editor(page)).toContainText('Cap rate is');
+  await expect(editor(page)).toHaveAttribute('contenteditable', 'false');
+  await context.setOffline(false);
+});
+
 test('dark mode: pick it, it stays after reload, Auto follows the device', async ({ page }) => {
   await page.goto('/');
   await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();

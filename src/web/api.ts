@@ -56,6 +56,8 @@ export const api = {
   login: (password: string) => req('POST', '/api/login', { password }),
   tree: () => req<TreeItem[]>('GET', '/api/tree'),
   page: (id: string) => req<Page>('GET', `/api/pages/${id}`),
+  /** The page without opening its live document (for the offline copy). */
+  pageCopy: (id: string) => req<Page>('GET', `/api/pages/${id}?copy=1`),
   backlinks: (id: string) => req<{ id: string; title: string; kind: string }[]>('GET', `/api/pages/${id}/backlinks`),
   create: (b: { parentId?: string | null; title?: string; kind?: 'page' | 'database'; props?: any; template?: boolean }) => req<Page>('POST', '/api/pages', b),
   save: (id: string, b: { baseRev: number; title?: string; content?: any[]; props?: any; clientId: string }, keepalive = false) =>

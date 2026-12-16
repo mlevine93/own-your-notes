@@ -29,6 +29,8 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
   });
   app.get('/api/pages/:id', (c) => {
     const page = store.get(c.req.param('id'));
+    // ?copy=1 is the background copy for offline reading: it doesn't open a live document.
+    if (c.req.query('copy')) return c.json(page);
     return c.json({ ...page, gen: hooks.gen(page.id) });
   });
   // Title, icon and database values. Last write wins; every write is still a version in History.
