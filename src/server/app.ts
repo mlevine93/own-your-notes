@@ -18,6 +18,7 @@ import { NotionApiImporter, explain, type ApiImportProgress } from './import/not
 import { layout, pageMarkdown, databaseCsv } from './render.js';
 import { Collab } from './collab.js';
 import { pageRoutes } from './routes.js';
+import { Ai, aiRoutes } from './ai.js';
 import { Tokens, parseScopes } from './api/tokens.js';
 import { apiV1 } from './api/v1.js';
 import { mcpRoutes } from './api/mcp.js';
@@ -36,6 +37,8 @@ export type AppOptions = {
    */
   publicUrl?: string;
   /** Tests only: talk to a stand-in for api.notion.com. */
+  /** Tests only: a stand-in for api.anthropic.com. */
+  anthropicBaseUrl?: string;
   notionApi?: { fetch?: typeof fetch; baseUrl?: string; retryDelayMs?: number };
 };
 
@@ -139,6 +142,7 @@ export function createApp(opts: AppOptions) {
   });
   const apiDeps = { store, tokens, baseUrl, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
   apiV1(app, apiDeps);
+  aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl }));
   mcpRoutes(app, apiDeps);
   oauthRoutes(app, { ...apiDeps, password: opts.password, isSignedIn: (c: Context) => !opts.password || verify(getCookie(c, 'oyn')) });
 
@@ -274,6 +278,18 @@ export function createApp(opts: AppOptions) {
     }),
   );
   app.post('/api/snapshots', (c) => c.json({ name: snapshots.take() }));
+
+  // Share sheet (installed app) when the service worker isn't running yet: the worker normally answers this
+  // and keeps shared files. Here only the words come through; the app's Save screen shows them before saving.
+  app.post('/share', async (c) => {
+    const form = await c.req.formData().catch(() => null);
+    const q = new URLSearchParams();
+    for (const k of ['title', 'text', 'url']) {
+      const v = form?.get(k);
+      if (typeof v === 'string' && v) q.set(k, v.slice(0, 20_000));
+    }
+    return c.redirect(`/share?${q}`, 303);
+  });
 
   // ----- web app -----
   if (opts.webDir && fs.existsSync(opts.webDir)) {

@@ -6,7 +6,9 @@ import { setTheme, useThemeChoice } from './theme';
 import { PageView } from './PageView';
 import { when } from './HistoryPanel';
 import { ConnectApps } from './ConnectApps';
+import { AiSettingsPage, AskPage } from './Ai';
 import { keepAll, keepTree, keptTree, unreachable } from './offline';
+import { InstallApp, NewPageRoute, ShareScreen, StandaloneBack, UpdateBanner } from './Pwa';
 
 export function App() {
   const [session, setSession] = useState<{ needsPassword: boolean; signedIn: boolean } | null>(null);
@@ -139,10 +141,17 @@ function Shell() {
     main = <PageView key={id} id={id} tree={tree} onTreeChange={refresh} onSaveState={(s, info) => setSave({ s, info })} />;
   } else if (path === '/trash') main = <Trash onChange={refresh} />;
   else if (path === '/templates') main = <Templates onChange={refresh} />;
+  else if (path === '/share' && !DEMO) main = <ShareScreen tree={tree} onSaved={refresh} />;
+  else if (path === '/new' && !DEMO) main = <NewPageRoute onCreated={refresh} />;
   else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
   else if (path === '/safety' && !DEMO) main = <Safety />;
   else if (path === '/connect' && !DEMO) main = <ConnectApps />;
-  else main = <Home tree={tree} onNew={() => newPage()} />;
+  else if (path === '/ai') main = <AiSettingsPage />;
+  else if (path === '/ask') main = <AskPage />;
+  else if (path.startsWith('/ask/')) {
+    const pid = path.slice(5);
+    main = <AskPage key={pid} pageId={pid} pageTitle={tree.find((t) => t.id === pid)?.title} />;
+  } else main = <Home tree={tree} onNew={() => newPage()} />;
 
   return (
     <div className={`shell ${navOpen ? 'nav-open' : ''}`}>
@@ -153,6 +162,7 @@ function Shell() {
         <button className="search-btn" onClick={() => setSearchOpen(true)}>
           Search <kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
+        <button className="search-btn ask-btn" onClick={() => navigate('/ask')}>✦ Ask your notes</button>
         <div className="side-new">
           <button className="btn-primary" onClick={() => newPage()}>New page</button>
           <button className="btn-secondary" onClick={() => newPage(null, 'database')} title="New database">New database</button>
@@ -164,17 +174,21 @@ function Shell() {
           <SideLink to="/trash">Trash</SideLink>
           {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
           {!DEMO && <SideLink to="/connect">Connect apps</SideLink>}
+          <SideLink to="/ai">AI settings</SideLink>
           <ThemePick />
+          {!DEMO && <InstallApp />}
           {DEMO && <DemoNote />}
         </nav>
       </aside>
       <div className="scrim" onClick={() => setNavOpen(false)} />
       <main className="main">
         <header className="topbar">
+          {!DEMO && <StandaloneBack />}
           <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages"><span className="logo" aria-hidden="true"><i /><i /><i /></span> Pages</button>
           {offline !== null && <span className="offline-pill" role="status">Offline: showing the copy on this device</span>}
           <SaveBadge s={save.s} info={save.info} />
         </header>
+        {!DEMO && <UpdateBanner />}
         {main}
       </main>
       {searchOpen && <Search onClose={() => setSearchOpen(false)} />}

@@ -704,6 +704,16 @@ export class Store extends EventEmitter {
     return { ok: true, rev: next };
   }
 
+  /** End the current version, so the next edit starts a new one, even from the same device within the
+   *  10-minute fold. Used before AI changes a page, so the words before it are always a version in History. */
+  checkpoint(id: string) {
+    const r = this.row(id);
+    if (!r) throw new NotFound('Page not found');
+    this.db
+      .prepare(`UPDATE revisions SET client_id = COALESCE(client_id, '') || '|kept' WHERE page_id = ? AND rev_no = ? AND source = 'edit'`)
+      .run(id, r.head_rev);
+  }
+
   search(q: string, limit = 30) {
     const terms = q
       .trim()

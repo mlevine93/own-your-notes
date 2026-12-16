@@ -232,7 +232,7 @@ export function buildServer(notes: Notes, caller: Caller) {
 }
 
 /** The text an AI reads for a page: row values first, then the body, then what's inside. */
-function pageText(p: Record<string, any>): string {
+export function pageText(p: Record<string, any>): string {
   const out: string[] = [`# ${p.title}`, ''];
   if (p.path?.length) out.push(`In: ${p.path.map((x: { title: string }) => x.title).join(' / ')}`, '');
   if (p.values) {

@@ -8,6 +8,7 @@ import {
 import { parseFormula, FUNCTION_NAMES } from '../../shared/formula';
 import { api, type TreeItem } from '../api';
 import { open } from './shared';
+import { FILLABLE } from '../Ai';
 import './cells.css';
 
 export const TYPES: { v: Column['type']; label: string }[] = [
@@ -527,8 +528,10 @@ export function formulaProblem(src: string, schema: Column[], selfId: string): s
   return null;
 }
 
-export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose, db, related = [] }: {
+export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose, onFill, db, related = [] }: {
   col: Column; tree: TreeItem[]; dbId: string; isNew: boolean; onSave: (c: Column) => void; onRemove: (c: Column) => void; onClose: () => void;
+  /** opens "Fill with AI" for this column (not offered in the preview build) */
+  onFill?: (c: Column) => void;
   /** this database as it is now (schema and rows): rollup choices, formula properties and preview */
   db?: DbInfo;
   /** databases this one links to (from /api/databases/:id `related`): rollup targets */
@@ -761,6 +764,7 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
         <div className="row-btns">
           <button type="submit" className="btn-primary" disabled={blocked}>Save</button>
           <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          {onFill && !isNew && FILLABLE.includes(col.type) && <button type="button" className="btn-secondary" onClick={() => onFill(col)}>✦ Fill with AI</button>}
           {!isNew && col.type !== 'title' && <button type="button" className="btn-quiet danger" onClick={() => onRemove(col)}>Hide column</button>}
         </div>
       </form>

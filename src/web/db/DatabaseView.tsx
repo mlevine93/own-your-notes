@@ -4,6 +4,7 @@ import { api, ApiError, type TreeItem } from '../api';
 import { Computer, applyView, type Column, type View, type DbInfo, type ViewType } from '../../shared/dbcore';
 import { VIEW_LABEL, newId, type Row, type SaveRow, type AddRow, type ViewProps } from './shared';
 import { ColumnEditor } from './cells';
+import { FillDialog } from '../Ai';
 import { ViewEditor } from './ViewEditor';
 import { TableView } from './views/Table';
 import { BoardView } from './views/Board';
@@ -35,6 +36,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
   const [err, setErr] = useState<string | null>(null);
   const [editCol, setEditCol] = useState<Column | null>(null);
   const [editView, setEditView] = useState<View | null>(null);
+  const [fillCol, setFillCol] = useState<Column | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   /** the toolbar panel that is open: filters, sorts or properties */
   const [panel, setPanel] = useState<'filter' | 'sort' | 'props' | null>(null);
@@ -261,8 +263,13 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
             void saveSchema(schema.filter((x) => x.id !== c.id));
             setEditCol(null);
           }}
+          onFill={(c) => {
+            setEditCol(null);
+            setFillCol(c);
+          }}
         />
       )}
+      {fillCol && <FillDialog dbId={id} col={fillCol} onClose={() => setFillCol(null)} onDone={() => void load()} />}
       {editView && (
         <ViewEditor
           view={editView}

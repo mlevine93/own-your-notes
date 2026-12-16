@@ -26,6 +26,24 @@ Branch `claude/project-thread-mquwyg`, merged with main at 2a8996e. Verified: ts
 - e2e: `E2E_PORT` picks the port and data folder (.data-e2e-<port>), so two suites can run at once.
 - Known gaps: Person isn't linked to workspace users yet (do after the teams PR lands); zip import doesn't create inline database blocks; renaming a select option doesn't update existing rows; date ranges wrap in narrow cells; timeline bars are narrow at week scale; nothing verified on a real Notion workspace.
 
+## Phone, desktop apps and AI thread — 2026-12-16
+Mack: "Implement all missing features ... Do everything concurrently." This thread: phone app, desktop apps, AI. Branch claude/project-thread-8nd2l8.
+
+Built:
+- Phone app (installable web app): manifest + icons (scripts/make-icons.mjs), Install app button (Android/desktop Chrome dialog; iPhone shows the Add to Home Screen steps), service worker that opens the app offline and keeps uploaded pictures, Share to Notes (Android share sheet: text, link, picture into an Inbox page or top level), "New version ready" banner, phone polish (safe areas, 16px fields, 44px targets). Offline reading of pages is main's IndexedDB copy; the service worker never stores API answers.
+- Desktop app (desktop/, Tauri v2): "On this computer" runs the bundled server with a random per-launch password on 127.0.0.1 and signs its own window in; "Connect to my server" for self-hosters. Edit menu, single instance, window size remembered, external links open in the browser, clean save on quit (OYN_EXIT_WITH_STDIN). .github/workflows/desktop.yml builds Mac/Windows/Linux on manual trigger only. docs/DESKTOP.md.
+- AI with your own Claude key (src/server/ai.ts, src/web/Ai.tsx, EditorAi.tsx): AI settings (key kept in data/ai.json, mode 600, only the last 4 shown; or OYN_ANTHROPIC_API_KEY), model pick (Opus 5.5 default, Sonnet 5.5, Haiku 5.5), Test the key. Ask your notes (keyword search per word, notes sent as data, Claude can search for more, answers cite [n] with links, follow-ups). Ask AI in the editor (/ menu for the page, toolbar button for selected text; replace or insert; the words before are saved as their own version first). Fill with AI for text, number, checkbox, date, select, multi-select and link columns (structured output, each change a version).
+
+Tested:
+- vitest 132/132 (new: 15 AI against test/fake-anthropic.ts, PWA routing/share logic).
+- Playwright: full suite incl. new e2e/ai.spec.ts (8) and e2e/pwa.spec.ts (12). Desktop: Linux .deb and AppImage run under Xvfb, notes survive quit and reopen (screenshots desktop-*.png).
+
+Not tested:
+- AI with a real Claude key (no key provided; api.anthropic.com is blocked in this sandbox). The SDK sends the key as a Bearer header (SDK 1.22, API version 2026-10-21).
+- Real Android/iPhone devices; Mac and Windows desktop builds; code signing.
+
+Decisions for Mack: Apple Developer account ($99/yr) and a Windows signing certificate for installers that don't warn; whether desktop auto-update is wanted (needs public releases); AI key per person once accounts land.
+
 ## Session 5 — 2026-12-16 (evening, foundation thread)
 Merged PR #2 (API + Claude/ChatGPT connector) into main as integrator after tsc, vitest 101/101, Playwright 28/28 and the slop check passed.
 
