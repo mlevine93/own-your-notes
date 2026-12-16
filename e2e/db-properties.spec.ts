@@ -356,3 +356,50 @@ test('"Me" filter on a Person property shows the rows you are on', async ({ page
   await page.reload();
   await expect(rows(page)).toHaveCount(2);
 });
+
+test('ID, Created by, Last edited by, and a button that marks a row done', async ({ page }) => {
+  const id = await newDatabase(page, 'Punch list');
+  await addColumn(page, 'Done', 'checkbox');
+  await addColumn(page, 'Finished', 'date');
+  await addColumn(page, 'Owner', 'person');
+  await newRow(page, 'Fix door');
+  await newRow(page, 'Patch wall');
+  await addColumn(page, 'Ref', 'unique_id', (p) => p.getByLabel('Prefix').fill('PL'));
+  await addColumn(page, 'Made by', 'created_by');
+  await addColumn(page, 'Changed by', 'edited_by');
+  // Rows that were already there are numbered oldest first; a new row gets the next number.
+  await expect(ro(rows(page).nth(0), 'Ref')).toHaveText('PL-1');
+  await expect(ro(rows(page).nth(1), 'Ref')).toHaveText('PL-2');
+  await newRow(page, 'Paint trim');
+  await expect(ro(rows(page).nth(2), 'Ref')).toHaveText('PL-3');
+  // Before accounts are turned on, everyone using the server is its owner.
+  await expect(ro(rows(page).nth(2), 'Made by')).toHaveText('Owner');
+  await expect(ro(rows(page).nth(2), 'Changed by')).toHaveText('Owner');
+
+  // A button: set up what it does, then one click sets every value.
+  await addColumn(page, 'Finish', 'button', async (p) => {
+    await p.getByLabel('Button text').fill('Mark done');
+    const first = p.getByRole('group', { name: 'Action 1' });
+    await first.getByLabel('Property to set').selectOption({ label: 'Done' });
+    await expect(first.getByLabel('Value for Done')).toHaveValue('true');
+    await p.getByRole('button', { name: '+ Add action' }).click();
+    await p.getByRole('group', { name: 'Action 2' }).getByLabel('Property to set').selectOption({ label: 'Finished' });
+    await expect(p.getByRole('group', { name: 'Action 2' }).getByLabel('Value for Finished')).toHaveValue('@now');
+    await p.getByRole('button', { name: '+ Add action' }).click();
+    await p.getByRole('group', { name: 'Action 3' }).getByLabel('Property to set').selectOption({ label: 'Owner' });
+  });
+  await rows(page).nth(1).getByRole('button', { name: 'Mark done' }).click();
+  await expect(rows(page).nth(1).getByRole('checkbox', { name: 'Done' })).toBeChecked();
+  await expect
+    .poll(async () => {
+      const d = await getDb(page, id);
+      const r = rowOf(d, 'Patch wall');
+      return [r.props[colId(d, 'Done')], /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(r.props[colId(d, 'Finished')] ?? ''), r.props[colId(d, 'Owner')]];
+    })
+    .toEqual([true, true, ['user:owner']]);
+  await expect(rows(page).nth(0).getByRole('checkbox', { name: 'Done' })).not.toBeChecked();
+  // The ID can't be typed over, and stays after a reload.
+  await page.reload();
+  await expect(ro(rows(page).nth(1), 'Ref')).toHaveText('PL-2');
+  await expect(rows(page).nth(1).getByRole('checkbox', { name: 'Done' })).toBeChecked();
+});

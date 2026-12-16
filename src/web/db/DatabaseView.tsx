@@ -141,7 +141,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
         const rev = await sendRowEdit(rowId);
         if (rev === null) return;
         setRows((rs) => {
-          const n = rs.map((r) => (r.id === rowId ? { ...r, head_rev: rev, updated_at: Date.now() } : r));
+          const n = rs.map((r) => (r.id === rowId ? { ...r, head_rev: rev, updated_at: Date.now(), edited_by: me ?? r.edited_by } : r));
           rowsRef.current = n;
           return n;
         });
@@ -188,7 +188,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
     try {
       const p = await api.create({ parentId: id, title: '', props });
       fresh.current.add(p.id);
-      setRows((rs) => [...rs, { id: p.id, title: '', props, head_rev: p.head_rev, position: 0, created_at: p.created_at, updated_at: p.updated_at }]);
+      setRows((rs) => [...rs, { id: p.id, title: '', props: p.props ?? props, head_rev: p.head_rev, position: 0, created_at: p.created_at, updated_at: p.updated_at, created_by: p.created_by, edited_by: p.edited_by }]);
       // Two-way relations may have changed rows in other databases.
       if (Object.keys(props).length) void load();
       onTreeChange();

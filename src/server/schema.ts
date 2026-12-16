@@ -319,6 +319,11 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (month, who)
   );
   `,
+  `
+  -- Who saved a page last, for a database's "Edited by" property (created_by already says who made it).
+  ALTER TABLE pages ADD COLUMN edited_by TEXT;
+  UPDATE pages SET edited_by = created_by;
+  `,
 ];
 
 export function migrate(db: Migratable) {

@@ -1,10 +1,11 @@
 import { flushSync } from 'react-dom';
-import { usePeople } from './people';
+import { usePeople, useMe } from './people';
 // Database cells (one editor per property type) and the column editor.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Computer, cellText, kindOf, ROLLUP_FNS, STATUS_DEFAULT, STATUS_GROUP_LABEL, splitRange, dateText, optionRenames, isUserRef, USER_PREFIX,
-  type Column, type DbInfo, type FileRef, type NumberFormat, type RollupFn, type StatusGroup,
+  isReadOnly as readOnlyCol, buttonPatch, BUTTON_TARGETS, BUTTON_ME, BUTTON_NOW,
+  type Column, type ButtonAction, type PropValue, type DbInfo, type FileRef, type NumberFormat, type RollupFn, type StatusGroup,
 } from '../../shared/dbcore';
 import { parseFormula, FUNCTION_NAMES } from '../../shared/formula';
 import { api, type TreeItem } from '../api';
@@ -30,6 +31,10 @@ export const TYPES: { v: Column['type']; label: string }[] = [
   { v: 'formula', label: 'Formula' },
   { v: 'created_time', label: 'Created time' },
   { v: 'edited_time', label: 'Last edited time' },
+  { v: 'created_by', label: 'Created by' },
+  { v: 'edited_by', label: 'Last edited by' },
+  { v: 'unique_id', label: 'ID (numbered automatically)' },
+  { v: 'button', label: 'Button' },
 ];
 
 export const NUMBER_FORMATS: { v: NumberFormat; label: string }[] = [
@@ -42,8 +47,7 @@ export const NUMBER_FORMATS: { v: NumberFormat; label: string }[] = [
   { v: 'yen', label: 'Yen' },
 ];
 
-const READ_ONLY: Column['type'][] = ['formula', 'rollup', 'created_time', 'edited_time'];
-export const isReadOnly = (c: Column) => READ_ONLY.includes(c.type);
+export const isReadOnly = readOnlyCol;
 
 /** Options and groups of a status column (columns saved before groups existed use the defaults). */
 export function statusSetup(col: Column): { options: string[]; groups: Record<string, StatusGroup> } {
@@ -90,6 +94,8 @@ export type CellProps = {
   rowId?: string;
   /** turns linked row ids in rollups into titles */
   comp?: Computer;
+  /** button: set these values on the row */
+  onSetProps?: (props: Record<string, PropValue>) => void;
 };
 
 export function Cell(p: CellProps) {
@@ -145,7 +151,12 @@ export function Cell(p: CellProps) {
     case 'rollup':
     case 'created_time':
     case 'edited_time':
+    case 'created_by':
+    case 'edited_by':
+    case 'unique_id':
       return <ReadOnlyCell col={col} value={value} comp={p.comp} />;
+    case 'button':
+      return <ButtonCell col={col} rowId={p.rowId} comp={p.comp} onSetProps={p.onSetProps} />;
     default:
       return <CellInput value={Array.isArray(value) ? value.join(', ') : value ?? ''} onCommit={(v) => onCommit(v || null)} />;
   }
@@ -153,12 +164,33 @@ export function Cell(p: CellProps) {
 
 /** Formula, rollup and time values: computed, so shown but not edited. */
 export function ReadOnlyCell({ col, value, comp }: { col: Column; value: unknown; comp?: Computer }) {
-  const v = Array.isArray(value) && comp ? value.map((x) => (typeof x === 'string' && comp.row(x) ? comp.row(x)!.title || 'Untitled' : x)) : value;
+  const people = usePeople();
+  const shown = col.type === 'created_by' || col.type === 'edited_by' ? (comp ? comp.display(col, value) : asList(value).map((x) => (isUserRef(x) ? people.find((p) => USER_PREFIX + p.id === x)?.name ?? 'Removed person' : x))) : value;
+  const v = Array.isArray(shown) && comp ? shown.map((x) => (typeof x === 'string' && comp.row(x) ? comp.row(x)!.title || 'Untitled' : x)) : shown;
   const text = cellText(col, v);
   return (
-    <span className="cell ro" title={`${col.name} is computed`} data-col={col.name}>
+    <span className="cell ro" title={col.type === 'unique_id' ? `${col.name} is numbered automatically` : `${col.name} is filled in automatically`} data-col={col.name}>
       {text || <span className="muted">Empty</span>}
     </span>
+  );
+}
+
+/** A button: one click sets the values it was set up with (each click is a version in the row's History). */
+function ButtonCell({ col, rowId, comp, onSetProps }: { col: Column; rowId?: string; comp?: Computer; onSetProps?: (props: Record<string, PropValue>) => void }) {
+  const me = useMe();
+  const schema = (rowId && comp?.dbOf(rowId)?.schema) || [];
+  const patch = buttonPatch(col, schema, me);
+  const ready = !!onSetProps && Object.keys(patch).length > 0;
+  return (
+    <button
+      type="button"
+      className="btn-secondary db-button"
+      disabled={!ready}
+      title={ready ? undefined : 'This button has nothing it can set. Edit the column to choose what it does.'}
+      onClick={() => onSetProps?.(buttonPatch(col, schema, me))}
+    >
+      {col.button?.label || col.name}
+    </button>
   );
 }
 
@@ -554,6 +586,68 @@ export function formulaProblem(src: string, schema: Column[], selfId: string): s
   return null;
 }
 
+/** A sensible first value for a button action on this property. */
+function defaultActionValue(c: Column): PropValue {
+  switch (c.type) {
+    case 'checkbox':
+      return true;
+    case 'date':
+      return BUTTON_NOW;
+    case 'person':
+      return BUTTON_ME;
+    case 'select':
+    case 'status':
+      return statusOrOptions(c)[0] ?? null;
+    case 'multi_select':
+      return c.options?.[0] ? [c.options[0]] : [];
+    default:
+      return '';
+  }
+}
+const statusOrOptions = (c: Column) => (c.type === 'status' ? statusSetup(c).options : c.options ?? []);
+
+/** The value a button action sets, picked the way that property's values are picked. */
+function ActionValue({ col, value, onChange }: { col: Column; value: PropValue; onChange: (v: PropValue) => void }) {
+  const label = `Value for ${col.name}`;
+  switch (col.type) {
+    case 'checkbox':
+      return (
+        <select className="field slim" aria-label={label} value={value === true ? 'true' : 'false'} onChange={(e) => onChange(e.target.value === 'true')}>
+          <option value="true">Checked</option>
+          <option value="false">Unchecked</option>
+        </select>
+      );
+    case 'date':
+      return (
+        <select className="field slim" aria-label={label} value={value === BUTTON_NOW ? BUTTON_NOW : ''} onChange={(e) => onChange(e.target.value || null)}>
+          <option value={BUTTON_NOW}>Time of the click</option>
+          <option value="">Empty</option>
+        </select>
+      );
+    case 'person':
+      return (
+        <select className="field slim" aria-label={label} value={value === BUTTON_ME ? BUTTON_ME : ''} onChange={(e) => onChange(e.target.value === BUTTON_ME ? BUTTON_ME : [])}>
+          <option value={BUTTON_ME}>The person who clicks</option>
+          <option value="">Nobody</option>
+        </select>
+      );
+    case 'select':
+    case 'status':
+    case 'multi_select': {
+      const opts = statusOrOptions(col);
+      const cur = Array.isArray(value) ? String(value[0] ?? '') : typeof value === 'string' ? value : '';
+      return (
+        <select className="field slim" aria-label={label} value={cur} onChange={(e) => onChange(col.type === 'multi_select' ? (e.target.value ? [e.target.value] : []) : e.target.value || null)}>
+          {opts.map((o) => <option key={o} value={o}>{o}</option>)}
+          <option value="">Empty</option>
+        </select>
+      );
+    }
+    default:
+      return <input className="field slim" aria-label={label} type={col.type === 'number' ? 'number' : 'text'} value={value === null || value === undefined ? '' : String(value)} onChange={(e) => onChange(e.target.value)} />;
+  }
+}
+
 export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose, onFill, db, related = [] }: {
   col: Column; tree: TreeItem[]; dbId: string; isNew: boolean; onSave: (c: Column) => void; onRemove: (c: Column) => void; onClose: () => void;
   /** opens "Fill with AI" for this column (not offered in the preview build) */
@@ -578,6 +672,12 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
     done: st.options.filter((o) => st.groups[o] === 'done').join('\n'),
   }));
   const [formula, setFormula] = useState(col.formula ?? '');
+  const [prefix, setPrefix] = useState(col.prefix ?? '');
+  const [btnLabel, setBtnLabel] = useState(col.button?.label ?? '');
+  const targets = schema.filter((c) => c.id !== col.id && BUTTON_TARGETS.includes(c.type));
+  const [actions, setActions] = useState<ButtonAction[]>(() => col.button?.actions?.length ? col.button.actions : targets[0] ? [{ col: targets[0].id, value: defaultActionValue(targets[0]) }] : []);
+  const goodActions = actions.filter((a) => targets.some((t) => t.id === a.col));
+  const prefixBad = type === 'unique_id' && !/^[A-Za-z0-9_]{0,12}$/.test(prefix.trim());
   const formulaRef = useRef<HTMLTextAreaElement>(null);
 
   // Rollup: relation in this database -> property of the linked database -> function.
@@ -623,7 +723,7 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
   };
 
   const rollupMissing = type === 'rollup' && (!relCol || !tCol);
-  const blocked = !!fProblem || rollupMissing;
+  const blocked = !!fProblem || rollupMissing || prefixBad || (type === 'button' && !goodActions.length);
 
   return (
     <div className="modal-back" onClick={onClose}>
@@ -677,6 +777,11 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
           }
           if (type === 'formula') c.formula = formula;
           if (type === 'rollup') c.rollup = { rel: relCol!.id, target: tCol!.id, fn };
+          if (type === 'unique_id') {
+            if (prefix.trim()) c.prefix = prefix.trim();
+            else delete c.prefix;
+          }
+          if (type === 'button') c.button = { label: btnLabel.trim() || name.trim(), actions: goodActions };
           onSave(c);
         }}
       >
@@ -785,6 +890,42 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
               </div>
             </details>
           </div>
+        )}
+        {type === 'unique_id' && (
+          <>
+            <label className="lbl">Prefix (optional)
+              <input className="field" aria-label="Prefix" value={prefix} onChange={(e) => setPrefix(e.target.value)} placeholder="TASK" />
+            </label>
+            {prefixBad ? <p className="bad small" role="alert">Up to 12 letters, digits or _.</p> : <p className="muted small">Every row gets the next number, e.g. {prefix.trim() ? `${prefix.trim()}-1` : '1'}. Numbers are never reused, even after a row is deleted.</p>}
+          </>
+        )}
+        {type === 'button' && (
+          targets.length === 0 ? (
+            <p className="bad small" role="alert">Add a property a button can set first (text, number, checkbox, date, select, status, person, link, email or phone).</p>
+          ) : (
+            <fieldset className="btn-edit">
+              <legend className="small">When clicked</legend>
+              <label className="lbl">Button text<input className="field" aria-label="Button text" value={btnLabel} onChange={(e) => setBtnLabel(e.target.value)} placeholder={name || 'Done'} /></label>
+              {actions.map((a, i) => {
+                const t = targets.find((c) => c.id === a.col);
+                const set = (next: ButtonAction) => setActions((as) => as.map((x, j) => (j === i ? next : x)));
+                return (
+                  <div key={i} className="btn-action" role="group" aria-label={`Action ${i + 1}`}>
+                    <span className="small">Set</span>
+                    <select className="field slim" aria-label="Property to set" value={a.col} onChange={(e) => { const nt = targets.find((c) => c.id === e.target.value)!; set({ col: nt.id, value: defaultActionValue(nt) }); }}>
+                      {!t && <option value={a.col}>(removed property)</option>}
+                      {targets.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    </select>
+                    <span className="small">to</span>
+                    {t && <ActionValue col={t} value={a.value} onChange={(v) => set({ ...a, value: v })} />}
+                    <button type="button" className="btn-quiet danger" aria-label={`Remove action ${i + 1}`} onClick={() => setActions((as) => as.filter((_, j) => j !== i))}>Remove</button>
+                  </div>
+                );
+              })}
+              <button type="button" className="btn-quiet" onClick={() => setActions((as) => [...as, { col: targets[0].id, value: defaultActionValue(targets[0]) }])}>+ Add action</button>
+              {!goodActions.length && <p className="bad small" role="alert">Add at least one action.</p>}
+            </fieldset>
+          )
         )}
         <p className="muted small">Changing a type or removing a column never deletes the values already in it.</p>
         <div className="row-btns">

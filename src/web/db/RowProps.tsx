@@ -48,13 +48,14 @@ export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange }: {
 
   // One save at a time, in order, so quick edits never race each other.
   const queue = useRef<Promise<void>>(Promise.resolve());
-  const save = (col: Column, v: unknown) => {
-    setRows((rs) => rs.map((r) => (r.id === rowId ? { ...r, props: { ...r.props, [col.id]: v }, updated_at: Date.now() } : r)));
+  const save = (col: Column, v: unknown) => saveMany({ [col.id]: v }, col.type === 'relation');
+  const saveMany = (props: Record<string, unknown>, relinks = false) => {
+    setRows((rs) => rs.map((r) => (r.id === rowId ? { ...r, props: { ...r.props, ...props }, updated_at: Date.now() } : r)));
     queue.current = queue.current.then(async () => {
       try {
-        await api.patch(rowId, { props: { [col.id]: v } });
+        await api.patch(rowId, { props });
         // A two-way relation also changed rows elsewhere; fetch them so rollups and links are current.
-        if (col.type === 'relation') {
+        if (relinks) {
           void load();
           loadTree();
           onTreeChange?.();
@@ -91,6 +92,7 @@ export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange }: {
               allValues={rows.map((r) => r.props[c.id])}
               rowId={rowId}
               comp={comp}
+              onSetProps={(props) => saveMany(props)}
             />
           </div>
         </div>

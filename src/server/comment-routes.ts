@@ -9,6 +9,14 @@ import { Comments } from './comments.js';
 
 export function commentRoutes(app: Hono, store: Store, access: Access, me: (c: Context) => string) {
   const comments = new Comments(store, access);
+  // Someone put in a Person property gets an inbox item. Never fails a save over it.
+  store.on('props', (e) => {
+    try {
+      comments.propsSaved(e);
+    } catch (err) {
+      console.error('Could not record an assignment:', err);
+    }
+  });
   const role = (c: Context) => c.get('role' as never) as Role;
   const body = async (c: Context): Promise<any> => c.req.json().catch(() => ({}));
 

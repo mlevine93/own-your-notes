@@ -54,7 +54,7 @@ export const currentWs = {
 };
 import type { Column, View, DbInfo } from '../shared/dbcore';
 export type { Column, View, DbInfo };
-export type DbRowFull = { id: string; title: string; icon?: string | null; cover?: string | null; props: Record<string, any>; head_rev: number; position: number; created_at: number; updated_at: number };
+export type DbRowFull = { id: string; title: string; icon?: string | null; cover?: string | null; props: Record<string, any>; head_rev: number; position: number; created_at: number; updated_at: number; created_by?: string | null; edited_by?: string | null };
 export type Page = {
   id: string;
   parent_id: string | null;
@@ -69,6 +69,8 @@ export type Page = {
   views?: View[] | null;
   template?: number;
   deleted_at?: number | null;
+  created_by?: string | null;
+  edited_by?: string | null;
   created_at: number;
   updated_at: number;
   gen?: string;
@@ -92,7 +94,7 @@ export type Thread = {
 export type ThreadList = { threads: Thread[]; people: Record<string, PersonInfo>; me: string; role: 'view' | 'comment' | 'edit' | 'full' };
 export type InboxItem = {
   id: string;
-  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted';
+  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted' | 'assigned';
   pageId: string;
   pageTitle: string;
   pageIcon: string | null;

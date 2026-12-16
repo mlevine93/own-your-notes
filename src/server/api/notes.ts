@@ -6,7 +6,7 @@
 import { Store, NotFound, BadRequest, type Column, type ColumnType, type PageRow, type PropValue } from '../store.js';
 import { markdownToBlocks, blocksToMarkdown, mentionsToLinks, type Block } from '../convert.js';
 import type { Caller } from './tokens.js';
-import { Computer, isComputed, asList, isUserRef, USER_PREFIX } from '../../shared/dbcore.js';
+import { Computer, isComputed, asList, isUserRef, uniqueIdText, USER_PREFIX } from '../../shared/dbcore.js';
 
 export { NotFound, BadRequest };
 export class Forbidden extends Error {}
@@ -240,6 +240,7 @@ export class Notes {
       ...(props !== undefined ? { props } : {}),
       ...(b.icon !== undefined ? { icon: icon(b.icon) } : {}),
       clientId: this.clientId(),
+      userId: this.caller.userId,
     });
     if (!res.ok) return { conflict: true as const, message: 'The page changed since that version. Your change was kept in its History; nothing was overwritten.', current_version: res.head };
     if (content !== undefined) await this.deps.refresh(r.id);
@@ -309,7 +310,12 @@ export class Notes {
     const out: Record<string, unknown> = {};
     for (const c of cols) {
       if (c.type === 'title') out[c.name] = title;
-      else if (isComputed(c)) out[c.name] = rowId && comp ? comp.value(rowId, c) : null;
+      else if (c.type === 'button') continue;
+      else if (c.type === 'unique_id') out[c.name] = uniqueIdText(c, props[c.id]) || null;
+      else if (c.type === 'created_by' || c.type === 'edited_by') {
+        const v = rowId && comp ? comp.display(c, comp.value(rowId, c)) : [];
+        out[c.name] = Array.isArray(v) && v.length ? v : null;
+      } else if (isComputed(c)) out[c.name] = rowId && comp ? comp.value(rowId, c) : null;
       else if (c.type === 'relation') {
         const ids = Array.isArray(props[c.id]) ? (props[c.id] as string[]) : [];
         out[c.name] = ids.filter((rid) => this.can(rid)).map((rid) => ({ id: rid, title: this.store.row(rid)?.title ?? '' }));
@@ -385,7 +391,9 @@ export class Notes {
   }
 
   private coerce(c: Column, v: unknown): PropValue {
-    if (['formula', 'rollup', 'created_time', 'edited_time'].includes(c.type)) throw new BadRequest(`${c.name}: is computed, so it can't be set`);
+    if (isComputed(c)) throw new BadRequest(`${c.name}: is computed, so it can't be set`);
+    if (c.type === 'unique_id') throw new BadRequest(`${c.name}: is numbered automatically, so it can't be set`);
+    if (c.type === 'button') throw new BadRequest(`${c.name}: is a button, it has no value`);
     if (v === null || v === undefined || v === '') return c.type === 'title' ? '' : c.type === 'multi_select' || c.type === 'relation' ? [] : null;
     const bad = (what: string) => new BadRequest(`${c.name}: ${what}`);
     switch (c.type) {

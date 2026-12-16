@@ -117,7 +117,7 @@ export class Collab {
     let rev = row.head_rev;
     const before = this.store.get(pageId).content;
     if (!same(blocks, before)) {
-      const r = this.store.save(pageId, { baseRev: row.head_rev, content: blocks, clientId: `live:${clientId ?? 'unknown'}` });
+      const r = this.store.save(pageId, { baseRev: row.head_rev, content: blocks, clientId: `live:${clientId ?? 'unknown'}`, userId: this.lastUser.get(pageId) ?? null });
       if (r.ok) {
         rev = r.rev;
         try {
