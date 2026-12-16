@@ -21,6 +21,7 @@ import { useTheme } from './theme';
 import { keepPage, keptPage, unreachable } from './offline';
 import { currentPresenceUser, getSessionMe, type PresenceUser } from './presence';
 import { WhosHere } from './WhosHere';
+import { ShareButton } from './Team';
 import { setSyncedView } from './synced';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
@@ -127,13 +128,14 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         <div className="bar-actions">
           {provider && <WhosHere key={page.id} provider={provider} />}
           {!page.template && <FavButton id={page.id} tree={tree} onTreeChange={onTreeChange} />}
-          {!page.template && <PublishButton page={page} />}
+          {!page.template && !DEMO && getSessionMe() && <ShareButton page={page} />}
+          {!page.template && (!page.role || page.role === 'full') && <PublishButton page={page} />}
           {/* On phones this lives in the More menu, to keep the bar on one line. */}
           <button className="btn-quiet bar-wide" aria-pressed={showComments} onClick={toggleComments}>
             Comments{openCount > 0 && <span className="c-count" aria-label={`${openCount} open`}>{openCount}</span>}
           </button>
-          <button className="btn-quiet" onClick={() => setShowHistory((v) => !v)}>History</button>
-          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} onComments={toggleComments} commentCount={openCount} />
+          <button className="btn-quiet bar-wide" onClick={() => setShowHistory((v) => !v)}>History</button>
+          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} onComments={toggleComments} commentCount={openCount} onHistory={() => setShowHistory((v) => !v)} />
         </div>
       </div>
       {notice && <div className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Dismiss</button></div>}
@@ -270,13 +272,14 @@ function FavButton({ id, tree, onTreeChange }: { id: string; tree: TreeItem[]; o
     <button
       className={`btn-quiet fav ${on ? 'on' : ''}`}
       aria-pressed={on}
+      aria-label="Favorite"
       title={on ? 'Remove from favorites' : 'Add to favorites'}
       onClick={async () => {
         await api.favorite(id, !on);
         onTreeChange();
       }}
     >
-      <span aria-hidden="true">{on ? '★' : '☆'}</span> Favorite
+      <span aria-hidden="true">{on ? '★' : '☆'}</span><span className="bar-label"> Favorite</span>
     </button>
   );
 }
@@ -396,7 +399,7 @@ function PublishButton({ page }: { page: Page }) {
   );
 }
 
-function PageMenu({ page, tree, onTreeChange, onComments, commentCount }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onComments: () => void; commentCount: number }) {
+function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistory }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onComments: () => void; commentCount: number; onHistory: () => void }) {
   const [open, setOpen] = useState(false);
   // Siblings as the sidebar shows them, for Move up / Move down (handy on phones, where dragging is awkward).
   const me = tree.find((t) => t.id === page.id);
@@ -425,6 +428,16 @@ function PageMenu({ page, tree, onTreeChange, onComments, commentCount }: { page
             }}
           >
             Comments{commentCount > 0 ? ` (${commentCount})` : ''}
+          </button>
+          <button
+            role="menuitem"
+            className="menu-narrow"
+            onClick={() => {
+              setOpen(false);
+              onHistory();
+            }}
+          >
+            History
           </button>
           {!DEMO && <a role="menuitem" href={`/api/pages/${page.id}/markdown`} download={`${page.title || 'Untitled'}.md`}>Download as Markdown</a>}
           {!DEMO && page.kind === 'database' && <a role="menuitem" href={`/api/databases/${page.id}/csv`}>Download as CSV</a>}

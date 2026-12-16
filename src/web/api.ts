@@ -10,6 +10,30 @@ export type TreeItem = {
   favorite: number | null;
   updated_at: number;
   is_row: boolean;
+  role?: Role;
+  /** Top-level pages only: where they go in the sidebar once accounts are on. */
+  section?: 'workspace' | 'shared' | 'private';
+};
+export type Role = 'view' | 'comment' | 'edit' | 'full';
+export type WsRole = 'owner' | 'admin' | 'member' | 'guest';
+export type Workspace = { id: string; name: string; icon: string | null; role: WsRole };
+export type Person = { id: string; name: string; email: string | null; color: string };
+export type Member = Person & { role: WsRole; created_at: number };
+export type Invite = { id: string; role: WsRole; page_id: string | null; page_role: Role | null; page_title: string | null; email: string | null; created_at: number; expires_at: number };
+export type Sharing = {
+  workspace: { id: string; name: string };
+  everyone: Role | null;
+  everyoneInherited: { role: Role; from: { id: string; title: string } } | null;
+  people: { user: Person; role: Role }[];
+  inherited: { user: Person; role: Role; from: { id: string; title: string } }[];
+  myRole: Role | null;
+  accounts: boolean;
+};
+
+/** The workspace this browser is looking at (sent with every request). */
+export const currentWs = {
+  get: () => localStorage.getItem('oyn:ws'),
+  set: (id: string | null) => (id ? localStorage.setItem('oyn:ws', id) : localStorage.removeItem('oyn:ws')),
 };
 export type Column = { id: string; name: string; type: 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'url' | 'relation'; options?: string[]; relation?: string };
 export type View = { id: string; name: string; type: 'table' | 'board' | 'calendar'; groupBy?: string; dateCol?: string; sort?: { col: string; dir: 1 | -1 } | null; filter?: string };
@@ -78,7 +102,10 @@ export class ApiError extends Error {
 async function req<T>(method: string, url: string, body?: unknown, init: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     method,
-    headers: body !== undefined && !(body instanceof Blob) && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {},
+    headers: {
+      ...(body !== undefined && !(body instanceof Blob) && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
+      ...(currentWs.get() ? { 'X-Workspace': currentWs.get()! } : {}),
+    },
     body: body === undefined ? undefined : body instanceof Blob || body instanceof FormData ? body : JSON.stringify(body),
     credentials: 'same-origin',
     ...init,
@@ -90,11 +117,38 @@ async function req<T>(method: string, url: string, body?: unknown, init: Request
 }
 
 /** `me` arrives with user accounts; without them it is missing and each device names itself (presence.ts). */
-export type Session = { needsPassword: boolean; signedIn: boolean; me?: { id: string; name: string; color: string } | null };
+export type Session = {
+  needsPassword: boolean;
+  signedIn: boolean;
+  accounts?: boolean;
+  isAdmin?: boolean;
+  me?: { id: string; name: string; color: string; email?: string | null; isAdmin?: boolean } | null;
+  workspaces?: Workspace[];
+};
 
 export const api = {
   session: () => req<Session>('GET', '/api/session'),
-  login: (password: string) => req('POST', '/api/login', { password }),
+  login: (password: string, email?: string) => req('POST', '/api/login', email !== undefined ? { email, password } : { password }),
+  logout: () => req('POST', '/api/logout'),
+  setup: (b: { name: string; email: string; password: string }) => req('POST', '/api/setup', b),
+  account: (b: { name?: string; email?: string; password?: string; currentPassword?: string }) => req<Person>('PATCH', '/api/account', b),
+  inviteInfo: (token: string) =>
+    req<{ usable: boolean; workspace: string; role: WsRole; page: string | null; pageRole: Role | null; inviter: string; email: string | null; signedIn: boolean; me: Person | null }>('GET', `/api/invites/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, b: { name?: string; email?: string; password?: string } = {}) =>
+    req<{ workspaceId: string; pageId: string | null }>('POST', `/api/invites/${encodeURIComponent(token)}/accept`, b),
+  workspaces: () => req<Workspace[]>('GET', '/api/workspaces'),
+  createWorkspace: (name: string) => req<Workspace>('POST', '/api/workspaces', { name }),
+  renameWorkspace: (id: string, name: string) => req('PATCH', `/api/workspaces/${id}`, { name }),
+  members: (ws: string) => req<Member[]>('GET', `/api/workspaces/${ws}/members`),
+  setMemberRole: (ws: string, user: string, role: WsRole) => req('PATCH', `/api/workspaces/${ws}/members/${user}`, { role }),
+  removeMember: (ws: string, user: string) => req('DELETE', `/api/workspaces/${ws}/members/${user}`),
+  invites: (ws: string) => req<Invite[]>('GET', `/api/workspaces/${ws}/invites`),
+  createInvite: (ws: string, b: { role: 'member' | 'admin'; email?: string }) => req<{ id: string; token: string; path: string; expires_at: number }>('POST', `/api/workspaces/${ws}/invites`, b),
+  revokeInvite: (ws: string, id: string) => req('DELETE', `/api/workspaces/${ws}/invites/${id}`),
+  sharing: (id: string) => req<Sharing>('GET', `/api/pages/${id}/sharing`),
+  share: (id: string, subject: string, role: Role | null) => req<Sharing>('PUT', `/api/pages/${id}/sharing`, { subject, role }),
+  shareByEmail: (id: string, email: string, role: Role) =>
+    req<{ shared: true; user: Person } | { shared: false; invite: { path: string; expires_at: number } }>('POST', `/api/pages/${id}/sharing/invite`, { email, role }),
   tree: () => req<TreeItem[]>('GET', '/api/tree'),
   page: (id: string) => req<Page>('GET', `/api/pages/${id}`),
   /** The page without opening its live document (for the offline copy). */
@@ -102,7 +156,7 @@ export const api = {
   pageFresh: (id: string) => req<Page>('GET', `/api/pages/${id}?fresh=1`),
   pageCopy: (id: string) => req<Page>('GET', `/api/pages/${id}?copy=1`),
   backlinks: (id: string) => req<{ id: string; title: string; kind: string }[]>('GET', `/api/pages/${id}/backlinks`),
-  create: (b: { parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean }) => req<Page>('POST', '/api/pages', b),
+  create: (b: { section?: 'workspace' | 'private'; parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean }) => req<Page>('POST', '/api/pages', b),
   save: (id: string, b: { baseRev: number; title?: string; content?: any[]; props?: any; clientId: string }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PUT', `/api/pages/${id}`, b, { keepalive }),
   patch: (id: string, b: { title?: string; props?: any; icon?: string | null; cover?: string | null }, keepalive = false) =>

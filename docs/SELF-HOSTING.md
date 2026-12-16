@@ -95,7 +95,7 @@ Once the app has a public https address, set `OYN_PUBLIC_URL` to it and open **C
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OYN_PASSWORD` | none | Sign-in password. Required unless the app only listens on this computer |
+| `OYN_PASSWORD` | none | Sign-in password while there's one user. Required unless the app only listens on this computer. Once you turn on accounts (People in the sidebar), everyone signs in with their own email and password and this is no longer used |
 | `PORT` | 3000 | Port inside the container |
 | `OYN_DATA_DIR` | `/data` | Where everything is stored |
 | `OYN_HOST` | `0.0.0.0` in Docker | Address to listen on |

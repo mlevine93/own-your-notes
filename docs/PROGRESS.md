@@ -8,6 +8,29 @@ Read this first in every new session. Newest session on top.
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
+## Teams, sharing and comments thread — 2026-12-16
+Mack: "Implement all missing features" and "Do everything concurrently". Branch claude/project-thread-oykwd6.
+
+Built:
+- Accounts: off by default, so an upgraded install works exactly as before (one owner, OYN_PASSWORD or localhost-only). The owner turns them on in People (name, email, password); from then on everyone signs in with email + password (scrypt, server-side sessions, cookie oyn_s). Changing a password signs out other devices.
+- Workspaces: several per server, switcher in the sidebar, pages kept apart (pages.workspace_id). Roles owner / admin / member / guest. Invite links (one use, 7 days); the app sends no email.
+- Page access: full / edit / comment / view for a person or for everyone in the workspace, inherited by pages inside. Every page route checks it (routes.ts middleware); tree, search, trash, templates and synced blocks only list what you can open; files on a page need access to it; viewers and commenters get a read-only live connection. Sidebar sections Workspace / Shared with you / Private. Pages from before accounts stay private to the owner.
+- Share menu on every page (people, everyone-in-workspace, invite by email: existing accounts get access, others get a guest link). Favorites are per person.
+- Comments on selected text and on the whole page, @-mentions of people, Inbox (side branch by a helper, merged).
+- Live presence: who's-here avatars and named cursors (merged).
+- Publish to the web: /pub/<slug>, read-only, no scripts, optional pages inside (merged).
+- Server tools (backups, export, import, API tokens and app connections) are limited to the server admin, because API tokens don't carry a person yet.
+
+Tested: 154 unit tests (16 new in test/access.test.ts incl. upgrade from a pre-accounts database), 42 browser tests (6 new in e2e/team.spec.ts on their own server), preview check, slop check.
+
+Not done / gaps:
+- No password reset (by email or by an admin). No SSO.
+- Access only adds up: a page inside a shared page can't be made more private.
+- API tokens should belong to a person and go through Access.role (API thread).
+- Revoking access doesn't close a live editor that is already open; it takes effect on reload.
+- The Markdown mirror and backups hold every workspace in one folder (server admin only).
+- The browser's offline copy isn't cleared on sign-out (shared computers).
+
 ## Session 5 — 2026-12-16 (evening, foundation thread)
 Merged PR #2 (API + Claude/ChatGPT connector) into main as integrator after tsc, vitest 101/101, Playwright 28/28 and the slop check passed.
 
