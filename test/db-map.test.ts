@@ -18,6 +18,8 @@ describe('map tiles setting', () => {
     expect(OSM_TILES).toBe('https://tile.openstreetmap.org/{z}/{x}/{y}.png');
   });
   it('"off" turns the background map off', () => {
+    // Their credit can't be replaced while their tiles are used.
+    expect(mapConfig(undefined, 'Acme maps').attribution).toBe(`${OSM_ATTRIBUTION} · Acme maps`);
     expect(mapConfig('off', undefined)).toEqual({ tiles: null, attribution: '' });
   });
   it('another tile server needs https, {z}/{x}/{y} and a credit', () => {

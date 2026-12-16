@@ -76,6 +76,7 @@ Not backed up: `secret.key` (sign-in cookies; people sign in again after a resto
 | `OYN_BACKUP_HOUR_UTC` | When the nightly job runs. Default 7 (2 or 3 AM US Eastern). |
 | `OYN_AI_MANAGED`, `OYN_ANTHROPIC_API_KEY`, `OYN_AI_MODEL`, `OYN_AI_MONTHLY_LIMIT_USD` | AI included in the plan, see SELF-HOSTING.md. |
 | `OYN_SMTP_URL`, `OYN_MAIL_FROM` | Password reset emails, for every customer. |
+| `OYN_MAP_TILES`, `OYN_MAP_ATTRIBUTION` | Map view tiles. Set these (or `off`) before opening to customers: OpenStreetMap's free tile server is not for heavy use ([policy](https://operations.osmfoundation.org/policies/tiles/)), and a paid service doesn't count as light. |
 
 The program listens on `OYN_HOST` (default 127.0.0.1) and `PORT`. Put a proxy that handles HTTPS
 for the domain and every subdomain (a wildcard certificate) in front of it, for example Caddy with

@@ -14,7 +14,8 @@ export const DEFAULT_MAP: MapConfig = { tiles: OSM_TILES, attribution: OSM_ATTRI
 /** The map settings from OYN_MAP_TILES / OYN_MAP_ATTRIBUTION values. A bad tile address throws, so a typo shows at startup. */
 export function mapConfig(tiles: string | undefined, attribution: string | undefined): MapConfig {
   const t = tiles?.trim();
-  if (!t) return { tiles: OSM_TILES, attribution: attribution?.trim() || OSM_ATTRIBUTION };
+  // OpenStreetMap's tiles always carry OpenStreetMap's credit (their policy); extra credit is added after it.
+  if (!t) return { tiles: OSM_TILES, attribution: attribution?.trim() && attribution.trim() !== OSM_ATTRIBUTION ? `${OSM_ATTRIBUTION} · ${attribution.trim()}` : OSM_ATTRIBUTION };
   if (t === 'off') return { tiles: null, attribution: '' };
   if (!/^(https:\/\/[^\s]+|\/[^\s]*)$/.test(t) || !['{z}', '{x}', '{y}'].every((k) => t.includes(k))) {
     throw new Error('OYN_MAP_TILES must be "off" or an https address with {z}, {x} and {y} in it');
