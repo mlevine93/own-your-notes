@@ -651,6 +651,20 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .menu.share-panel .btn-secondary { border: 1px solid var(--ink); background: var(--surface); padding: 8px 16px; text-align: center; font-weight: 700; }
 .menu.share-panel .btn-secondary:disabled { opacity: .5; }
 .menu.share-panel .btn-quiet { padding: 8px 10px; font-weight: 700; }
+.menu.share-panel .row-form select[aria-label="Add a teamspace"], .menu.share-panel .row-form select[aria-label="Who can open it with the link"] { flex: 1 1 100%; }
+.share-sub { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.share-requests { border: 1px solid var(--ink); background: var(--accent-tint); padding: 10px; }
+.share-requests .people li { flex-wrap: wrap; }
+.share-requests .people .who span { white-space: normal; overflow: visible; }
+@media (min-width: 821px) { .menu.share-panel { max-height: calc(100vh - 110px); overflow-y: auto; } }
+.share-link { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.avatar.team-av { background: var(--accent-tint); color: var(--ink); }
+.team-li { display: grid !important; gap: 8px; }
+.team-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.team-manage { display: grid; gap: 10px; padding: 10px 0 4px 40px; }
+@media (max-width: 600px) { .team-manage { padding-left: 0; } }
+.request-access form { display: grid; gap: 10px; max-width: 360px; margin: 0 auto; text-align: left; }
+.request-access label { display: grid; gap: 4px; font-weight: 700; }
 .people .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Sign in with Google / another provider */

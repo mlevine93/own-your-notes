@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, pending, type SaveState, type Session, type TreeItem } from './api';
+import { api, pending, type SaveState, type Section, type Session, type Teamspace, type TreeItem } from './api';
 import { setSessionMe } from './presence';
 import { navigate, usePath } from './router';
 import { DEMO } from './demo';
@@ -93,6 +93,9 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
   const [navOpen, setNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [offline, setOffline] = useState<number | null>(null); // when the copy shown was taken, while the server can't be reached
+  // Teamspaces of this workspace (once accounts are on); the People screen says when they change.
+  const [teams, setTeams] = useState<Teamspace[]>([]);
+  const accounts = !!session.accounts && !DEMO;
   const refresh = useCallback(
     () =>
       api
@@ -117,6 +120,18 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
         }),
     [],
   );
+  useEffect(() => {
+    if (!accounts) return setTeams([]);
+    const load = () => void api.teamspaces().then(setTeams).catch(() => undefined);
+    load();
+    // Joining or leaving a teamspace moves pages between sidebar sections.
+    const changed = () => {
+      load();
+      void refresh();
+    };
+    window.addEventListener('oyn:teams', changed);
+    return () => window.removeEventListener('oyn:teams', changed);
+  }, [accounts, session, refresh]);
   // Back online: refresh the sidebar (and with it the offline copies).
   useEffect(() => {
     const on = () => void refresh();
@@ -155,7 +170,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
 
   // While a new page is being made, the old page is taken off screen so typing can't land in it.
   const [creating, setCreating] = useState(false);
-  const newPage = async (parentId: string | null = null, kind: 'page' | 'database' = 'page', section?: 'workspace' | 'private') => {
+  const newPage = async (parentId: string | null = null, kind: 'page' | 'database' = 'page', section?: 'workspace' | 'private' | `team:${string}`) => {
     setCreating(true);
     try {
       const p = await api.create({ parentId, kind, title: '', section });
@@ -211,6 +226,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
           sections={!!session.accounts}
           canAddShared={(session.workspaces ?? []).find((w) => w.id === currentWs.get())?.role !== 'guest'}
           onNewIn={(sec) => newPage(null, 'page', sec)}
+          teams={teams}
         />
         <nav className="side-foot">
           {!DEMO && <SideLink to="/people">People</SideLink>}
@@ -271,6 +287,7 @@ function Tree({
   sections = false,
   canAddShared = true,
   onNewIn,
+  teams = [],
 }: {
   tree: TreeItem[];
   current: string | null;
@@ -279,7 +296,9 @@ function Tree({
   /** Once accounts are on: top-level pages are grouped into Workspace, Shared and Private. */
   sections?: boolean;
   canAddShared?: boolean;
-  onNewIn?: (section: 'workspace' | 'private') => void;
+  onNewIn?: (section: 'workspace' | 'private' | `team:${string}`) => void;
+  /** Teamspaces: the ones you're in get their own section. */
+  teams?: Teamspace[];
 }) {
   const kids = useMemo(() => {
     const m = new Map<string | null, TreeItem[]>();
@@ -422,21 +441,22 @@ function Tree({
       {!sections && favs.length > 0 && <h2 className="side-label">Pages</h2>}
       {!sections && render(null, 0)}
       {sections &&
-        (['workspace', 'shared', 'private'] as const).map((sec) => {
+        sectionList(kids.get(null) ?? [], teams).map(({ sec, name, team }) => {
           const roots = (kids.get(null) ?? []).filter((t) => (t.section ?? 'private') === sec);
-          const name = sec === 'workspace' ? 'Workspace' : sec === 'shared' ? 'Shared with you' : 'Private';
-          const canAdd = sec === 'private' || (sec === 'workspace' && canAddShared);
+          const mine = !!team?.myRole;
+          const canAdd = sec === 'private' || (sec === 'workspace' && canAddShared) || mine;
           if (!roots.length && sec === 'shared') return null;
           if (!roots.length && sec === 'workspace' && !canAddShared) return null;
+          const empty = sec === 'workspace' ? 'Pages here are shared with everyone in the workspace.' : team ? 'Pages here are shared with this teamspace’s members.' : 'Only you can see pages here.';
           return (
             <section key={sec} className="tree-sec" aria-label={name}>
               <div className="side-label-row">
-                <h2 className="side-label">{name}</h2>
+                <h2 className="side-label">{team?.icon ? `${team.icon} ` : ''}{name}{team?.closed && <span className="sr-only"> (closed)</span>}</h2>
                 {canAdd && onNewIn && (
-                  <button className="add-child" aria-label={`New page in ${name}`} title={`New page in ${name}`} onClick={() => onNewIn(sec)}>+</button>
+                  <button className="add-child" aria-label={`New page in ${name}`} title={`New page in ${name}`} onClick={() => onNewIn(sec as 'workspace' | 'private' | `team:${string}`)}>+</button>
                 )}
               </div>
-              {roots.length ? render(null, 0, roots, name) : <p className="side-empty">{sec === 'workspace' ? 'Pages here are shared with everyone in the workspace.' : 'Only you can see pages here.'}</p>}
+              {roots.length ? render(null, 0, roots, name) : <p className="side-empty">{empty}</p>}
             </section>
           );
         })}
@@ -446,6 +466,21 @@ function Tree({
 }
 
 type Zone = 'before' | 'after' | 'inside';
+
+/** Sidebar sections in order: Workspace, each teamspace you're in (or that has pages you can see), Shared, Private. */
+function sectionList(roots: TreeItem[], teams: Teamspace[]): { sec: Section; name: string; team?: Teamspace }[] {
+  const byId = new Map(teams.map((t) => [t.id, t]));
+  const teamSecs = new Set<string>();
+  for (const t of teams) if (t.myRole) teamSecs.add(`team:${t.id}`);
+  for (const r of roots) if (r.section?.startsWith('team:')) teamSecs.add(r.section);
+  const list: { sec: Section; name: string; team?: Teamspace }[] = [{ sec: 'workspace', name: 'Workspace' }];
+  for (const sec of teamSecs) {
+    const team = byId.get(sec.slice(5));
+    list.push({ sec: sec as Section, name: team?.name ?? 'Teamspace', team });
+  }
+  list.push({ sec: 'shared', name: 'Shared with you' }, { sec: 'private', name: 'Private' });
+  return list;
+}
 
 function Templates({ onChange }: { onChange: () => void }) {
   const [list, setList] = useState<{ id: string; title: string; icon: string | null; updated_at: number }[] | null>(null);

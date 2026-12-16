@@ -12,8 +12,14 @@ export type TreeItem = {
   is_row: boolean;
   role?: Role;
   /** Top-level pages only: where they go in the sidebar once accounts are on. */
-  section?: 'workspace' | 'shared' | 'private';
+  section?: Section;
 };
+/** Where a top-level page sits in the sidebar: a teamspace's section is `team:<id>`. */
+export type Section = 'workspace' | 'shared' | 'private' | `team:${string}`;
+export type Teamspace = { id: string; name: string; icon: string | null; closed: boolean; members: number; myRole: 'owner' | 'member' | null; canManage: boolean };
+export type TeamMember = { id: string; name: string; email: string | null; color: string; role: 'owner' | 'member' };
+export type AccessRequest = { id: string; role: Role; message: string; createdAt: number; user: Person };
+export type LinkSubject = 'wslink' | 'anylink';
 export type Role = 'view' | 'comment' | 'edit' | 'full';
 export type WsRole = 'owner' | 'admin' | 'member' | 'guest';
 export type Workspace = { id: string; name: string; icon: string | null; role: WsRole };
@@ -30,6 +36,15 @@ export type Sharing = {
   inherited: { user: Person; role: Role; from: { id: string; title: string } }[];
   myRole: Role | null;
   accounts: boolean;
+  teams: { team: { id: string; name: string; icon: string | null }; role: Role }[];
+  teamsInherited: { team: { id: string; name: string; icon: string | null }; role: Role; from: { id: string; title: string } }[];
+  /** "Anyone with the link" set on this page, or (inherited) on a page above it. */
+  link: { subject: LinkSubject; role: Role } | null;
+  linkInherited: { subject: LinkSubject; role: Role; from: { id: string; title: string } } | null;
+  /** Open requests for access (only shown to people with full access). */
+  requests: AccessRequest[];
+  /** False for guests, who can't share with teamspaces or by link. */
+  canShareWide: boolean;
 };
 
 /** The workspace this browser is looking at (sent with every request). */
@@ -76,7 +91,7 @@ export type Thread = {
 export type ThreadList = { threads: Thread[]; people: Record<string, PersonInfo>; me: string; role: 'view' | 'comment' | 'edit' | 'full' };
 export type InboxItem = {
   id: string;
-  kind: 'mention' | 'comment_mention' | 'reply';
+  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted';
   pageId: string;
   pageTitle: string;
   pageIcon: string | null;
@@ -160,6 +175,16 @@ export const api = {
   share: (id: string, subject: string, role: Role | null) => req<Sharing>('PUT', `/api/pages/${id}/sharing`, { subject, role }),
   shareByEmail: (id: string, email: string, role: Role) =>
     req<{ shared: true; user: Person } | { shared: false; invite: { path: string; expires_at: number } }>('POST', `/api/pages/${id}/sharing/invite`, { email, role }),
+  decideRequest: (id: string, requestId: string, role: Role | null) => req<Sharing>('POST', `/api/pages/${id}/sharing/requests/${requestId}`, { role }),
+  /** For a page you can't open: may you ask for access, and have you already? (404 if not.) */
+  accessInfo: (id: string) => req<{ role: Role | null; workspaceId: string; pending: { role: Role; at: number } | null }>('GET', `/api/access/${id}`),
+  requestAccess: (id: string, role: Role, message: string) => req('POST', `/api/access/${id}`, { role, message }),
+  teamspaces: () => req<Teamspace[]>('GET', '/api/teamspaces'),
+  createTeamspace: (name: string, closed: boolean) => req<Teamspace>('POST', '/api/teamspaces', { name, closed }),
+  updateTeamspace: (id: string, b: { name?: string; closed?: boolean; icon?: string | null }) => req<Teamspace>('PATCH', `/api/teamspaces/${id}`, b),
+  teamMembers: (id: string) => req<TeamMember[]>('GET', `/api/teamspaces/${id}/members`),
+  joinTeam: (id: string) => req('POST', `/api/teamspaces/${id}/join`),
+  setTeamMember: (id: string, user: string, role: 'owner' | 'member' | null) => req<TeamMember[]>('PUT', `/api/teamspaces/${id}/members/${user}`, { role }),
   tree: () => req<TreeItem[]>('GET', '/api/tree'),
   page: (id: string) => req<Page>('GET', `/api/pages/${id}`),
   /** The page without opening its live document (for the offline copy). */
@@ -167,7 +192,7 @@ export const api = {
   pageFresh: (id: string) => req<Page>('GET', `/api/pages/${id}?fresh=1`),
   pageCopy: (id: string) => req<Page>('GET', `/api/pages/${id}?copy=1`),
   backlinks: (id: string) => req<{ id: string; title: string; kind: string }[]>('GET', `/api/pages/${id}/backlinks`),
-  create: (b: { section?: 'workspace' | 'private'; parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean }) => req<Page>('POST', '/api/pages', b),
+  create: (b: { section?: 'workspace' | 'private' | `team:${string}`; parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean }) => req<Page>('POST', '/api/pages', b),
   save: (id: string, b: { baseRev: number; title?: string; content?: any[]; props?: any; clientId: string }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PUT', `/api/pages/${id}`, b, { keepalive }),
   patch: (id: string, b: { title?: string; props?: any; icon?: string | null; cover?: string | null }, keepalive = false) =>

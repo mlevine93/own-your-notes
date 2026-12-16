@@ -38,7 +38,13 @@ Not done / gaps:
 - No SAML or SCIM. Email reset and Google-style sign-in tested only against local stand-ins.
 - API tokens should belong to a person and go through Access.role (foundation thread owns this).
 - The Markdown mirror and backups hold every workspace in one folder (server admin only).
-- No access requests, link-sharing to the whole workspace, or teamspaces inside a workspace.
+
+## Teams thread, part 2: teamspaces, link sharing, access requests — 2026-12-16
+- Teamspaces (tables teamspaces, team_members; grants as `team:<id>` in page_perms): own sidebar section (`team:<id>` section from Access.visible), "+" makes a page there (team gets edit, maker full), open or closed, owners/members, managed in People. Removing someone from the workspace or making them a guest takes them out of its teamspaces. Admins see team pages under the team.
+- Link access (`wslink` / `anylink` in page_perms): opens the page for anyone in the workspace / anyone signed in on this server; never full; not listed in sidebars; one link setting per page.
+- Request access (table access_requests): GET/POST /api/access/:id (404 unless you're in the page's workspace), managers get an `access_request` inbox item that opens the Share menu; approve/decline there; the asker gets `access_granted` and their screen opens the page by itself (polls every 4 s).
+- Fixed: History crashed the whole app when a version held our own blocks (mentions, databases, columns); the preview now uses the editor's schema and a bad version shows a note instead.
+- Gaps: no SAML/SCIM; teamspace icons are settable through the API only; access requests aren't emailed (no email anywhere unless SMTP is set, and these don't use it yet).
 
 ## Database features thread, part 2 — 2026-12-16
 - PR #6 (merged): Notion import puts inline databases inside their page (zip: a line with only a link to the page's own database; API: `is_inline`). Renaming a select/multi/status option updates rows (each a version) and saved filters.

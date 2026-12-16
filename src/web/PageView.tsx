@@ -6,7 +6,7 @@ import { CollaborationExtension } from '@blocknote/core/yjs';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { IndexeddbPersistence } from 'y-indexeddb';
-import { api, pending, clientId, MetaSaver, flushMeta, type Page, type PublishStatus, type SaveState, type TreeItem } from './api';
+import { api, ApiError, pending, clientId, MetaSaver, flushMeta, type Page, type Role, type PublishStatus, type SaveState, type TreeItem } from './api';
 
 const FRAGMENT = 'document-store';
 import { DatabaseView } from './db/DatabaseView';
@@ -23,7 +23,7 @@ import { useTheme } from './theme';
 import { keepPage, keptPage, unreachable } from './offline';
 import { currentPresenceUser, getSessionMe, type PresenceUser } from './presence';
 import { WhosHere } from './WhosHere';
-import { ShareButton } from './Team';
+import { ROLE_TEXT, ShareButton } from './Team';
 import { setSyncedView } from './synced';
 import { useEditorAi, AiButton } from './EditorAi';
 
@@ -32,6 +32,8 @@ type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveSta
 export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A page that exists in your workspace but isn't shared with you: you can ask for access.
+  const [ask, setAsk] = useState<{ pending: { role: Role } | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -77,6 +79,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
     let alive = true;
     setPage(null);
     setError(null);
+    setAsk(null);
     setNotice(null);
     api
       .page(id)
@@ -109,13 +112,21 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         if (k) {
           setPage(k.value);
           setNotice(`Can’t reach the server. This is the copy saved on this device on ${when(k.at)}.`);
-        } else setError(unreachable(e) ? 'Can’t reach the server, and this page hasn’t been saved on this device yet.' : e.message);
+          return;
+        }
+        if (!DEMO && e instanceof ApiError && e.status === 404) {
+          const info = await api.accessInfo(id).catch(() => null);
+          if (!alive) return;
+          if (info && !info.role) return setAsk({ pending: info.pending });
+        }
+        setError(unreachable(e) ? 'Can’t reach the server, and this page hasn’t been saved on this device yet.' : e.message);
       });
     return () => {
       alive = false;
     };
   }, [id, reloadKey]);
 
+  if (ask) return <RequestAccess id={id} pending={ask.pending} onGranted={() => { setReloadKey((k) => k + 1); onTreeChange(); }} />;
   if (error) return <div className="empty"><h2>Can’t open this page</h2><p>{error}</p></div>;
   if (!page) return <div className="loading">Loading…</div>;
   const crumbs = breadcrumbs(tree, page.id);
@@ -1273,5 +1284,60 @@ function Inside({ tree, id }: { tree: TreeItem[]; id: string }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Opening a page in your workspace that isn't shared with you. The people with full access get the request in their inbox. */
+function RequestAccess({ id, pending, onGranted }: { id: string; pending: { role: Role } | null; onGranted: () => void }) {
+  const [role, setRole] = useState<Role>('view');
+  const [message, setMessage] = useState('');
+  const [sent, setSent] = useState<Role | null>(pending?.role ?? null);
+  const [err, setErr] = useState('');
+  // Once asked, look every few seconds: when someone approves, the page opens by itself.
+  const granted = useRef(onGranted);
+  granted.current = onGranted;
+  useEffect(() => {
+    if (!sent) return;
+    const t = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      api.accessInfo(id).then((i) => i.role && granted.current()).catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(t);
+  }, [id, sent]);
+  return (
+    <div className="empty request-access">
+      <h2>You don’t have access to this page</h2>
+      {sent ? (
+        <p role="status">Request sent ({ROLE_TEXT[sent].toLowerCase()}). You’ll see it in your inbox when someone gives you access.</p>
+      ) : (
+        <form
+          className="stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setErr('');
+            try {
+              await api.requestAccess(id, role, message);
+              setSent(role);
+            } catch (x) {
+              setErr((x as Error).message);
+            }
+          }}
+        >
+          <p>Ask the people who manage it. They’ll see your request in their inbox and in the page’s Share menu.</p>
+          <label>
+            Access you need
+            <select className="field" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+              {(['view', 'comment', 'edit'] as Role[]).map((r) => <option key={r} value={r}>{ROLE_TEXT[r]}</option>)}
+            </select>
+          </label>
+          <label>
+            Note (optional)
+            <input className="field" value={message} maxLength={500} onChange={(e) => setMessage(e.target.value)} placeholder="Why you need it" />
+          </label>
+          <button className="btn-primary">Request access</button>
+          {err && <p className="bad" role="alert">{err}</p>}
+        </form>
+      )}
+    </div>
   );
 }
