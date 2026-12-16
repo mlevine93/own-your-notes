@@ -1,0 +1,96 @@
+# Desktop app (macOS, Windows, Linux)
+
+The desktop app is a window around the same Own Your Notes server people self-host. Nothing about notes is
+desktop-specific: history, the Markdown copy, snapshots, Notion import and export all work the same way.
+Code: `desktop/` (Tauri v2). Decisions still open (signing, updates): `desktop/README.md`.
+
+## Two ways to use it
+
+The first launch asks **Where should your notes live?** You can change it any time from the menu:
+**File > Change Where Notes Live…** (macOS: **Own Your Notes > Change Where Notes Live…**).
+
+**On this computer.** The app starts its bundled server (Node 22 + `server.mjs`) on `127.0.0.1` and shows it.
+Notes are kept in:
+
+| System  | Data folder |
+|---------|-------------|
+| macOS   | `~/Library/Application Support/Own Your Notes` |
+| Windows | `%APPDATA%\Own Your Notes` |
+| Linux   | `~/.local/share/Own Your Notes` |
+
+It is a normal data folder (`notes.db`, `markdown/`, `backups/`, `files/`, `imports/`), so everything in
+[SELF-HOSTING.md](SELF-HOSTING.md) about backups applies. **File > Open Data Folder** opens it. The server's log is
+`logs/desktop-server.log` in that folder.
+
+**Connect to my server.** Type the address of your own server (https). The app checks it answers like an Own
+Your Notes server (`/api/health`) before switching, remembers it, and signs in with your server's own password
+page. Plain `http://` is only accepted for `localhost` / `127.0.0.1`.
+
+## What keeps notes safe
+
+- **Never a blank window.** If the server can't start (or stops later), the app shows what happened, the data
+  folder path ("Your notes are safe. They are in this folder: …"), the server log, and Try again /
+  Open data folder / Change where notes live.
+- **Quitting flushes.** On quit the window hides at once, then the app closes the server's stdin
+  (`OYN_EXIT_WITH_STDIN=1`). The server runs the same flush as on SIGTERM (live edits, Markdown copy,
+  database close) and exits; after 20 seconds the app falls back to SIGTERM, then kill. This works on Windows
+  too, which has no SIGTERM. If the app itself crashes, stdin closes and the server still flushes and exits.
+- **Same address every launch.** The local port is picked once and reused, so the page's offline copies
+  (IndexedDB, the title/cell save queue in localStorage) stay attached to the same origin across restarts.
+- **One copy at a time.** A second launch focuses the open window (single-instance plugin). As a backup, the
+  app holds a lock on `desktop.lock` in the data folder, so two copies can never run two servers on one folder.
+
+## Security of the local server
+
+A server on `127.0.0.1` with no password can be read by any program on the computer and, through DNS
+rebinding, by web pages open in the browser. So each launch creates a random 256-bit `OYN_PASSWORD` and starts
+the server with it (and `OYN_HOST=127.0.0.1`). The app signs its own window in with a small script that runs
+only on the exact `http://127.0.0.1:<port>` origin, before the web app loads. A rebinding page has a different
+origin, gets no cookie and can't guess the password, so it gets 401 like anything else. No server change was
+needed for this.
+
+The app's own pages (chooser, errors) are the only ones that can call into the app (Tauri capabilities list
+no remote origins). The window only shows the app's pages and the one server in use; any other link opens in
+the system browser. Downloads (exports, files) go to the Downloads folder, never over an existing file.
+
+## Build
+
+Needs Node 22 and Rust (stable). Linux also needs `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev
+librsvg2-dev libxdo-dev libssl-dev patchelf`.
+
+```
+npm ci
+npm run desktop:dev     # builds the web app + server, then opens the app from source
+npm run desktop:build   # installers for this computer in desktop/src-tauri/target/release/bundle/
+```
+
+`desktop/scripts/prepare-sidecar.mjs` stages what the app ships: the Node binary that runs the build (or the
+official one from nodejs.org, checksum-verified, when building for another platform; macOS universal joins
+the arm64 and x64 builds with `lipo`), the server bundled into one file with esbuild, the web app, and the
+only two packages that can't be bundled (jsdom, better-sqlite3 with just the prebuilt addon for the target).
+
+All three platforms: GitHub, Actions tab, **Desktop apps**, Run workflow. It builds a universal macOS .dmg, a
+Windows installer (.exe, NSIS) and Linux .deb/.rpm/.AppImage, and attaches them to the run. It never publishes a
+release. The installers are unsigned (see `desktop/README.md`).
+
+To redo the icons after a logo change: `npm --prefix desktop run icons` (uses Chrome to render the SVG).
+
+## Tested, and what isn't
+
+Tested on Linux (Ubuntu 24.04, x86_64, under Xvfb), with the installed .deb:
+first-run chooser; local mode signs in by itself and the server refuses requests without the cookie (401);
+writing a page, Ctrl+Q right after typing, and the last line is in the Markdown copy; restart shows the note;
+copy, paste and undo in the editor, both with shortcuts and by clicking the Edit menu; View > Reload stays signed in; Open Data Folder; Change Where Notes Live to a separate server
+(http on 127.0.0.1), sign in, write, text arrives on that server; https required for other addresses;
+external link opens in the system browser and the app stays put; export download lands in ~/Downloads with
+"(1)" for a second copy; killing the server shows the error screen and Try again recovers; a broken data
+folder shows the start-up error; a second launch focuses the first window (with D-Bus) or, without D-Bus, is
+refused by the data-folder lock; window size and position come back after restart; the AppImage starts and opens notes.
+Unit tests: `test/exit-with-stdin.test.ts` (server side) and `cargo test` in `desktop/src-tauri` (address
+checks, auto sign-in script, download names, Windows paths).
+
+Not tested: macOS and Windows builds (can't be built in this Linux container; the workflow has not been run),
+the macOS universal `lipo` step, the macOS menu layout, Windows path handling, the .rpm (built, not
+installed), the Edit menu on macOS/Windows, reveal-in-folder after a download on a
+desktop with a file manager, servers behind a sign-in proxy on another domain (the app won't follow a redirect
+to another site; it opens it in the browser instead), and HTTP proxies for the server check in remote mode.

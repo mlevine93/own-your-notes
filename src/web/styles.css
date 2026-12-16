@@ -523,3 +523,97 @@ button.rel-cell:hover { background: var(--accent-tint); }
 /* The synced content's editor sits inside a block of the page: drop the nested-block indent and line it inherits. */
 .synced .bn-editor .bn-block-group { margin-left: 0 !important; padding-left: 0 !important; border-left: 0 !important; }
 .synced .bn-editor .bn-block-group .bn-block-outer::before { display: none; }
+/* ---- PWA / phone ---- */
+/* Install app, New version ready, offline card, Save to Notes (share), Back without a browser bar. */
+.install { padding: 8px 8px 0; }
+.install-btn { width: 100%; min-height: 40px; font-size: 14px; padding: 6px 12px; }
+.install-steps { margin-top: 8px; border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; font-size: 14px; }
+.install-steps ol { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.share-icon { vertical-align: -3px; color: var(--teal); }
+.update-banner { position: sticky; top: 52px; z-index: 4; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 8px 16px; background: var(--teal-tint); border-bottom: 1px solid var(--line); font-weight: 600; font-size: 15px; }
+.back-btn { font-weight: 800; color: var(--ink); padding-inline: 8px; }
+.share-card { display: grid; gap: 12px; max-width: 640px; }
+.share-card .lbl { margin: 0; }
+.share-preview { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.share-preview p { margin: 0 0 6px; }
+.share-url { color: var(--teal); }
+.share-files { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+.share-where { border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px 10px; margin: 0; display: grid; gap: 2px; }
+.share-where legend { font-weight: 700; font-size: 14px; padding: 0 4px; }
+.share-where label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; cursor: pointer; }
+.share-where input { width: 20px; height: 20px; accent-color: var(--teal); flex: none; }
+
+/* Notch and home bar: keep controls clear of them (the page is laid out edge to edge, viewport-fit=cover). */
+.topbar { padding-left: max(22px, env(safe-area-inset-left)); padding-right: max(22px, env(safe-area-inset-right)); }
+.sidebar { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+.doc { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+.screen, .home { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+.history { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+
+@media (max-width: 820px) {
+  .topbar { padding: max(6px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left)); gap: 6px; }
+  .sidebar { padding-top: max(14px, env(safe-area-inset-top)); padding-left: max(12px, env(safe-area-inset-left)); }
+  .update-banner { top: calc(52px + env(safe-area-inset-top)); }
+  .page-bar { gap: 6px; }
+  .bar-actions .btn-quiet { padding-inline: 8px; }
+  .doc { padding-bottom: calc(140px + env(safe-area-inset-bottom)); }
+  .modal-back { padding-top: max(16px, env(safe-area-inset-top)); place-items: start stretch; }
+  .modal.search { width: 100%; }
+}
+
+/* Touch screens: fingers, not a mouse pointer. 44px targets, and 16px text in fields so iOS doesn't zoom in. */
+@media (pointer: coarse) {
+  input, textarea, select, .field, .cell, .touch-move select, .api-row input { font-size: 16px; }
+  .search-btn kbd { display: none; }
+  .search-btn { min-height: 44px; }
+  .node { min-height: 44px; }
+  .node a { padding-block: 10px; }
+  .twisty, .add-child { width: 40px; height: 40px; font-size: 16px; }
+  .add-child { font-size: 22px; }
+  .side-foot a { padding: 11px 8px; }
+  .theme-pick button { min-height: 40px; }
+  .btn-quiet { min-height: 44px; }
+  .btn-small { min-height: 40px; }
+  .side-new .btn-primary, .side-new .btn-secondary { min-height: 44px; }
+  .crumbs a { display: inline-block; padding: 10px 0; }
+  .menu a, .menu button { padding: 12px 14px; }
+  button, a, input, label { -webkit-tap-highlight-color: transparent; }
+}
+
+/* Opened from the home screen: no browser bar above, so no pull-to-refresh by accident while scrolling. */
+@media (display-mode: standalone) {
+  html, body { overscroll-behavior-y: none; }
+}
+
+/* ---- AI ---- */
+.ask-btn { margin-top: 6px; }
+.ai-settings .card { margin: 16px 0; display: grid; gap: 10px; }
+.ai-settings .card h2 { margin: 0; font-size: 20px; }
+.ai-settings .card p { margin: 0; }
+.model-list { display: grid; gap: 8px; }
+.model-opt { display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; min-height: 44px; }
+.model-opt:has(input:checked) { border-color: var(--teal); background: var(--teal-tint); }
+.model-opt input { margin-top: 3px; accent-color: var(--teal); }
+.model-opt > span { display: grid; gap: 2px; }
+.good { color: var(--ok); font-weight: 700; }
+.ask { max-width: 760px; }
+.ask-turns { display: grid; gap: 22px; margin: 18px 0; }
+.ask-q { margin: 0; font-weight: 700; font-size: 18px; }
+.ask-a { display: grid; gap: 10px; }
+.ask-text { white-space: pre-wrap; line-height: 1.6; font-size: 16px; }
+.cite { display: inline-block; min-width: 20px; padding: 0 5px; margin: 0 1px; border-radius: 6px; background: var(--teal-tint); color: var(--teal-dark); font-size: 12px; font-weight: 800; text-align: center; vertical-align: 2px; text-decoration: none; }
+.cite:hover { background: var(--teal); color: #fff; text-decoration: none; }
+.ask-sources { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { display: inline-block; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 14px; text-decoration: none; }
+.chip:hover { border-color: var(--teal); text-decoration: none; }
+.ask-box { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: flex-end; padding: 12px 0 max(12px, env(safe-area-inset-bottom)); background: var(--canvas); }
+.ask-box textarea { flex: 1; resize: vertical; min-height: 48px; font-size: 16px; }
+.ai-modal { width: min(620px, 100%); display: grid; gap: 12px; }
+.ai-modal h3 { margin: 0; }
+.ai-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ai-translate { display: inline-flex; gap: 6px; align-items: center; }
+.ai-out { white-space: pre-wrap; max-height: 50vh; overflow: auto; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--canvas); line-height: 1.55; }
+.fill-progress { display: grid; gap: 4px; }
+.fill-progress progress { width: 100%; height: 10px; accent-color: var(--accent); }
+.ai-tb-label { font-weight: 700; color: var(--teal); white-space: nowrap; padding: 0 4px; }
+@media (max-width: 640px) { .ai-actions .btn-secondary { flex: 1 1 45%; } .ask-box { flex-direction: column; align-items: stretch; } }

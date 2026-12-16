@@ -26,7 +26,7 @@ if (!password && !loopback && process.env.OYN_ALLOW_NO_PASSWORD !== '1') {
   process.exit(1);
 }
 
-const { app, store, files, mirror, snapshots, collab, close } = createApp({ dataDir, webDir, password, publicUrl: process.env.OYN_PUBLIC_URL || undefined, notionApi: process.env.OYN_NOTION_API_URL ? { baseUrl: process.env.OYN_NOTION_API_URL, retryDelayMs: 50 } : undefined });
+const { app, store, files, mirror, snapshots, collab, close } = createApp({ dataDir, webDir, password, publicUrl: process.env.OYN_PUBLIC_URL || undefined, anthropicBaseUrl: process.env.OYN_ANTHROPIC_BASE_URL || undefined, notionApi: process.env.OYN_NOTION_API_URL ? { baseUrl: process.env.OYN_NOTION_API_URL, retryDelayMs: 50 } : undefined });
 
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === 'import') {
@@ -52,7 +52,10 @@ if (cmd === 'import') {
     if (!password) console.log('No OYN_PASSWORD set, so it only accepts connections from this computer.');
   });
   collab.attach(server as never);
+  let stopping = false;
   const stop = async () => {
+    if (stopping) return;
+    stopping = true;
     await collab.flushAll();
     await mirror.sync().catch(() => undefined);
     await close();
@@ -60,4 +63,7 @@ if (cmd === 'import') {
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
+  // Desktop app: it holds our stdin open and closes it to quit (Windows has no SIGTERM). If the
+  // app crashes, stdin closes too, so the server flushes and exits instead of being orphaned.
+  if (process.env.OYN_EXIT_WITH_STDIN === '1') process.stdin.on('end', stop).on('error', stop).resume();
 }

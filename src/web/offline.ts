@@ -3,6 +3,7 @@
 // Editing offline still goes through the live document's own copy (y-indexeddb in PageView);
 // this copy is only for reading pages that were never opened on this device.
 import { api, type Page, type TreeItem } from './api';
+import { fileUrls } from './swlogic';
 
 const DB = 'oyn-offline';
 const PAGES = 'pages';
@@ -88,6 +89,8 @@ export async function keepAll(tree: TreeItem[], onProgress?: (done: number, tota
         // Keep the name of this device's live copy if the page was opened here before.
         const p = await api.pageCopy(t.id);
         await keepPage(gen ? { ...p, gen } : p);
+        // Pictures and files on the page: fetching them lets the service worker (when there is one) keep them.
+        if (navigator.serviceWorker?.controller) for (const u of fileUrls(p)) await fetch(u).then((r) => r.blob()).catch(() => undefined);
       } catch (e) {
         if (unreachable(e)) break; // offline now: try again next time
       }
@@ -103,3 +106,4 @@ export async function keepAll(tree: TreeItem[], onProgress?: (done: number, tota
     }
   }
 }
+
