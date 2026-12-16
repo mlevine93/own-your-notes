@@ -175,6 +175,19 @@ describe('Fill a database column', () => {
     expect(sent.max_tokens).toBe(4000);
     void a;
   });
+  it('fills a status column with Notion’s default options', async () => {
+    expect(JSON.stringify(valueSchema({ id: 'x', name: 'X', type: 'status' }))).toContain('"In progress"');
+    expect(valueSchema({ id: 'e', name: 'E', type: 'email' })).not.toBeNull();
+    const db = made.store.create({ title: 'Tasks', kind: 'database' });
+    made.store.setSchema(db.id, [
+      { id: 'title', name: 'Name', type: 'title' },
+      { id: 'st', name: 'Status', type: 'status' },
+    ]);
+    made.store.create({ parentId: db.id, title: 'Roof', content: [para('Roof repair is Done.')] });
+    const ls = await lines(await req('POST', '/api/ai/fill', { databaseId: db.id, columnId: 'st', instruction: 'Status' }));
+    expect(ls.at(-1)).toEqual({ type: 'done' });
+    expect(made.store.database(db.id).rows[0].props.st).toBe('Done');
+  });
   it('refuses columns it can’t fill and unknown databases', async () => {
     expect(valueSchema({ id: 'r', name: 'R', type: 'relation' })).toBeNull();
     expect((await req('POST', '/api/ai/fill', { databaseId: 'nope', columnId: 'x', instruction: 'x' })).status).toBe(404);

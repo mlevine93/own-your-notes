@@ -7,6 +7,7 @@ import path from 'node:path';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Hono } from 'hono';
 import { Store, BadRequest, NotFound, type Column } from './store.js';
+import { STATUS_DEFAULT } from '../shared/dbcore.js';
 import { Notes } from './api/notes.js';
 import { pageText } from './api/mcp.js';
 
@@ -384,7 +385,7 @@ export function aiRoutes(app: Hono, ai: Ai) {
     const col = cols.find((x) => x.id === b.columnId);
     if (!col) throw new BadRequest('Pick a column');
     const schema = valueSchema(col);
-    if (!schema) throw new BadRequest('AI can fill text, number, checkbox, date, select, multi-select and link columns.');
+    if (!schema) throw new BadRequest('AI can fill text, number, checkbox, date, select, status, multi-select, link, email and phone columns.');
     const instruction = typeof b.instruction === 'string' ? b.instruction.trim().slice(0, 2000) : '';
     if (!instruction) throw new BadRequest('Say what AI should put in this column, for example “One-line summary of the page”.');
     const client = ai.client();
@@ -451,6 +452,10 @@ export function valueSchema(col: Column): Record<string, unknown> | null {
       return wrap({ type: ['string', 'null'] });
     case 'url':
       return wrap({ type: ['string', 'null'], description: 'A full https link' });
+    case 'email':
+      return wrap({ type: ['string', 'null'], description: 'An email address' });
+    case 'phone':
+      return wrap({ type: ['string', 'null'], description: 'A phone number' });
     case 'number':
       return wrap({ type: ['number', 'null'] });
     case 'checkbox':
@@ -459,6 +464,10 @@ export function valueSchema(col: Column): Record<string, unknown> | null {
       return wrap({ type: ['string', 'null'], description: 'A date as YYYY-MM-DD' });
     case 'select':
       return wrap(opts.length ? { anyOf: [{ type: 'string', enum: opts }, { type: 'null' }] } : { type: ['string', 'null'] });
+    case 'status': {
+      const o = opts.length ? opts : STATUS_DEFAULT.options;
+      return wrap({ anyOf: [{ type: 'string', enum: o }, { type: 'null' }] });
+    }
     case 'multi_select':
       return wrap({ type: 'array', items: opts.length ? { type: 'string', enum: opts } : { type: 'string' } });
     default:

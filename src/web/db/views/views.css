@@ -1,0 +1,89 @@
+/* List, Gallery, Timeline and Chart views. Same flat look as styles.css: 1px borders, no shadows. */
+
+/* ---------- shared view header (timeline scale, chart kind) ---------- */
+.vw-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.vw-head strong { margin-right: auto; font-size: 15px; }
+.seg { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.seg button { background: var(--surface); border: 0; border-right: 1px solid var(--line); padding: 4px 10px; min-height: 34px; font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--accent-tint); color: var(--ink); }
+.seg button:hover { color: var(--ink); }
+
+/* ---------- list ---------- */
+.list-view { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.list-group + .list-group { border-top: 1px solid var(--line); }
+.list-group-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--canvas); border-bottom: 1px solid var(--line); }
+.list-rows { list-style: none; margin: 0; padding: 0; }
+.list-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 7px 12px; border-bottom: 1px solid var(--line); min-height: 42px; }
+.list-row:hover { background: var(--canvas); }
+.list-title { color: var(--ink); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.list-title:hover { color: var(--ink); }
+.list-props { display: flex; gap: 6px 12px; flex-wrap: wrap; margin-left: auto; color: var(--ink-2); min-width: 0; }
+.list-props .card-prop { overflow-wrap: anywhere; }
+.list-add { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 8px 12px; color: var(--ink-2); font-weight: 600; min-height: 40px; }
+.list-add:hover { background: var(--accent-tint); color: var(--ink); }
+.list-empty { padding: 10px 12px; margin: 0; }
+@media (max-width: 600px) { .list-props { margin-left: 0; width: 100%; } }
+
+/* ---------- gallery ---------- */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.gal-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+.gal-card:hover { border-color: var(--ink); }
+.gal-img { height: 132px; background: var(--canvas); border-bottom: 1px solid var(--line); display: block; width: 100%; object-fit: cover; }
+.gal-body { padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
+.gal-title { color: var(--ink); font-weight: 700; overflow-wrap: anywhere; }
+.gal-title:hover { color: var(--ink); }
+.gal-new { min-height: 120px; border: 1px dashed var(--field); border-radius: 12px; background: none; color: var(--ink-2); font-weight: 700; }
+.gal-new:hover { background: var(--accent-tint); color: var(--ink); border-color: var(--accent); }
+@media (max-width: 600px) { .gallery { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; } .gal-img { height: 96px; } }
+
+/* ---------- timeline ---------- */
+.tl { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.tl-scroll { overflow-x: auto; position: relative; }
+.tl-inner { position: relative; }
+.tl-row { display: flex; border-bottom: 1px solid var(--line); min-height: 40px; }
+.tl-row:last-child { border-bottom: 0; }
+.tl-name { position: sticky; left: 0; z-index: 3; flex: none; width: 190px; background: var(--surface); border-right: 1px solid var(--line); padding: 8px 10px; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-name a { color: var(--ink); }
+.tl-track { position: relative; flex: none; }
+.tl-axis .tl-name, .tl-axis { background: var(--canvas); }
+.tl-axis { min-height: 44px; }
+.tl-tick { position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--line); font-size: 12px; color: var(--ink-2); padding: 2px 4px; white-space: nowrap; }
+.tl-tick b { display: block; color: var(--ink); font-size: 12px; }
+.tl-tick.wkend { background: var(--canvas); }
+.tl-today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); z-index: 2; pointer-events: none; }
+.tl-bar { position: absolute; top: 6px; height: 28px; background: var(--accent-tint); border: 1px solid var(--accent); border-radius: 8px; font-size: 13px; font-weight: 700; color: var(--ink); padding: 3px 14px 3px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: grab; user-select: none; -webkit-user-select: none; min-width: 12px; z-index: 2; }
+.tl-bar:hover, .tl-bar:focus-visible { border-color: var(--ink); }
+.tl-bar.dragging { cursor: grabbing; border-style: dashed; z-index: 4; }
+.tl-bar.ro { cursor: pointer; }
+.tl-handle { position: absolute; top: 0; right: 0; bottom: 0; width: 10px; cursor: ew-resize; border-left: 1px solid var(--accent); touch-action: none; }
+.tl-nodate { border-top: 1px solid var(--line); padding: 8px 12px; }
+.tl-nodate h4 { margin: 0 0 6px; font-size: 14px; }
+.tl-nodate ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.tl-nodate li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tl-nodate a { color: var(--ink); font-weight: 600; }
+.tl-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 600px) { .tl-name { width: 116px; padding: 8px 6px; } .tl-dates { grid-template-columns: 1fr; } }
+
+/* ---------- chart ---------- */
+.chart { --chart-gold: #d7a22a; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+:root[data-theme="dark"] .chart { --chart-gold: #e0b35a; }
+.chart-box { overflow-x: auto; padding: 12px; }
+.chart-box svg { display: block; max-width: 100%; height: auto; }
+.chart-box svg.wide { max-width: none; }
+.chart text { fill: var(--ink-2); font: 12px var(--font); }
+.chart text.val { fill: var(--ink); font-weight: 700; }
+.chart .axis { stroke: var(--line); stroke-width: 1; }
+.chart .grid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .bar { fill: var(--teal); }
+.chart .bar:hover { fill: var(--accent); }
+.chart .line { fill: none; stroke: var(--teal); stroke-width: 2.5; }
+.chart .dot { fill: var(--surface); stroke: var(--teal); stroke-width: 2.5; }
+.chart .seg-0 { fill: var(--teal); } .chart .seg-1 { fill: var(--accent); } .chart .seg-2 { fill: var(--chart-gold); }
+.chart .seg-3 { fill: var(--ink); } .chart .seg-4 { fill: var(--ink-2); } .chart .seg-5 { fill: var(--ok); }
+.chart .slice { stroke: var(--surface); stroke-width: 2; }
+.chart .total { fill: var(--ink); font-size: 22px; font-weight: 800; }
+.chart-legend { list-style: none; margin: 0; padding: 0 12px 12px; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; }
+.chart-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.chart-legend svg { width: 12px; height: 12px; flex: none; }
+.chart-note { padding: 0 12px 10px; margin: 0; }

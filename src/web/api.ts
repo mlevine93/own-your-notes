@@ -11,8 +11,9 @@ export type TreeItem = {
   updated_at: number;
   is_row: boolean;
 };
-export type Column = { id: string; name: string; type: 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'url' | 'relation'; options?: string[]; relation?: string };
-export type View = { id: string; name: string; type: 'table' | 'board' | 'calendar'; groupBy?: string; dateCol?: string; sort?: { col: string; dir: 1 | -1 } | null; filter?: string };
+import type { Column, View, DbInfo } from '../shared/dbcore';
+export type { Column, View, DbInfo };
+export type DbRowFull = { id: string; title: string; icon?: string | null; cover?: string | null; props: Record<string, any>; head_rev: number; position: number; created_at: number; updated_at: number };
 export type Page = {
   id: string;
   parent_id: string | null;
@@ -87,9 +88,9 @@ export const api = {
   trashList: () => req<any[]>('GET', '/api/trash'),
   emptyTrash: (ids?: string[]) => req<{ deleted: number }>('POST', '/api/trash/empty', { confirm: 'DELETE', ids }),
   search: (q: string) => req<{ id: string; title: string; kind: string; snippet: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}`),
-  database: (id: string) => req<{ page: Page; rows: { id: string; title: string; props: Record<string, any>; head_rev: number; position: number; updated_at: number }[] }>('GET', `/api/databases/${id}`),
+  database: (id: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[] }>('GET', `/api/databases/${id}`),
   setSchema: (id: string, schema: Column[]) => req('PUT', `/api/databases/${id}/schema`, { schema }),
-  setViews: (id: string, views: View[]) => req('PUT', `/api/databases/${id}/views`, { views }),
+  setViews: (id: string, views: View[], keepalive = false) => req('PUT', `/api/databases/${id}/views`, { views }, { keepalive }),
   status: () => req<any>('GET', '/api/status'),
   snapshot: () => req<{ name: string }>('POST', '/api/snapshots'),
   importNotion: (file: File) => req<any>('POST', '/api/import/notion', file),

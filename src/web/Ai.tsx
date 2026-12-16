@@ -337,7 +337,7 @@ export function AiWriteDialog({ target, onReplace, onInsert, onClose }: { target
 
 /* ---------- fill a database column ---------- */
 
-export const FILLABLE = ['text', 'url', 'number', 'checkbox', 'date', 'select', 'multi_select'];
+export const FILLABLE = ['text', 'url', 'email', 'phone', 'number', 'checkbox', 'date', 'select', 'status', 'multi_select'];
 
 export function FillDialog({ dbId, col, onClose, onDone }: { dbId: string; col: Column; onClose: () => void; onDone: () => void }) {
   const configured = useConfigured();

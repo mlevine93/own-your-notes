@@ -6,6 +6,7 @@
 import { Store, NotFound, BadRequest, type Column, type ColumnType, type PageRow, type PropValue } from '../store.js';
 import { markdownToBlocks, blocksToMarkdown, mentionsToLinks, type Block } from '../convert.js';
 import type { Caller } from './tokens.js';
+import { Computer, isComputed } from '../../shared/dbcore.js';
 
 export { NotFound, BadRequest };
 export class Forbidden extends Error {}
@@ -125,7 +126,7 @@ export class Notes {
     if (parent?.kind === 'database') {
       const cols: Column[] = parent.schema ? JSON.parse(parent.schema) : [];
       out.database_id = parent.id;
-      out.values = this.values(cols, page.props ?? {}, page.title);
+      out.values = this.values(cols, page.props ?? {}, page.title, page.id, cols.some(isComputed) ? new Computer(this.store.dbBundle(parent.id)) : undefined);
     }
     if (page.kind === 'database') Object.assign(out, this.databaseInfo(r), { rows: this.query(r.id, { limit: opts.rowLimit ?? 25 }).rows });
     else out.children = this.store.children(r.id).filter((c) => !(c as PageRow & { template?: number }).template).slice(0, 200).map((c) => ({ id: c.id, title: c.title || 'Untitled', kind: c.kind }));
@@ -273,10 +274,11 @@ export class Notes {
   }
 
   /** Row values keyed by column name. */
-  private values(cols: Column[], props: Record<string, PropValue>, title: string) {
+  private values(cols: Column[], props: Record<string, PropValue>, title: string, rowId?: string, comp?: Computer) {
     const out: Record<string, unknown> = {};
     for (const c of cols) {
       if (c.type === 'title') out[c.name] = title;
+      else if (isComputed(c)) out[c.name] = rowId && comp ? comp.value(rowId, c) : null;
       else if (c.type === 'relation') {
         const ids = Array.isArray(props[c.id]) ? (props[c.id] as string[]) : [];
         out[c.name] = ids.map((rid) => ({ id: rid, title: this.store.row(rid)?.title ?? '' }));
@@ -314,7 +316,10 @@ export class Notes {
       database_id: r.id,
       total: rows.length,
       next_offset: from + n < rows.length ? from + n : null,
-      rows: rows.slice(from, from + n).map(({ row, props }) => ({ id: row.id, url: this.url(row.id), values: this.values(cols, props, row.title) })),
+      rows: (() => {
+        const comp = cols.some(isComputed) ? new Computer(this.store.dbBundle(r.id)) : undefined;
+        return rows.slice(from, from + n).map(({ row, props }) => ({ id: row.id, url: this.url(row.id), values: this.values(cols, props, row.title, row.id, comp) }));
+      })(),
     };
   }
 
@@ -330,8 +335,8 @@ export class Notes {
       const val = this.coerce(c, v);
       if (c.type === 'title') title = typeof val === 'string' ? val : '';
       else props[c.id] = val;
-      if ((c.type === 'select' || c.type === 'multi_select') && val !== null) {
-        const want = Array.isArray(val) ? val : [val as string];
+      if ((c.type === 'select' || c.type === 'multi_select' || c.type === 'status') && val !== null) {
+        const want = (Array.isArray(val) ? val : [val]) as string[];
         const missing = want.filter((x) => !(c.options ?? []).includes(x));
         if (missing.length) {
           cols = cols.map((x) => (x.id === c.id ? { ...x, options: [...(x.options ?? []), ...missing] } : x));
@@ -344,6 +349,7 @@ export class Notes {
   }
 
   private coerce(c: Column, v: unknown): PropValue {
+    if (['formula', 'rollup', 'created_time', 'edited_time'].includes(c.type)) throw new BadRequest(`${c.name}: is computed, so it can't be set`);
     if (v === null || v === undefined || v === '') return c.type === 'title' ? '' : c.type === 'multi_select' || c.type === 'relation' ? [] : null;
     const bad = (what: string) => new BadRequest(`${c.name}: ${what}`);
     switch (c.type) {
@@ -365,9 +371,31 @@ export class Notes {
         if (v === 'true' || v === 'yes') return true;
         if (v === 'false' || v === 'no') return false;
         throw bad('give true or false');
-      case 'date':
-        if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(v) || Number.isNaN(Date.parse(v))) throw bad('give a date like 2026-12-31 or 2026-12-31T09:30');
+      case 'date': {
+        // One date, or a range "start/end".
+        const ok = (d: string) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/.test(d) && !Number.isNaN(Date.parse(d));
+        if (typeof v !== 'string' || v.split('/').length > 2 || !v.split('/').every(ok)) throw bad('give a date like 2026-12-31 or 2026-12-31T09:30, or a range like 2026-12-01/2026-12-31');
         return v;
+      }
+      case 'email':
+      case 'phone':
+        if (typeof v !== 'string' || v.length > 400) throw bad(c.type === 'email' ? 'give an email address' : 'give a phone number');
+        return v.trim();
+      case 'person': {
+        const arr = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : null;
+        if (!arr || !arr.every((x) => typeof x === 'string' && x.length <= 200)) throw bad('give a list of names');
+        return [...new Set((arr as string[]).map((x) => x.trim()).filter(Boolean))];
+      }
+      case 'files': {
+        const arr = Array.isArray(v) ? v : [v];
+        return arr.map((x) => {
+          const url = typeof x === 'string' ? x : x && typeof x === 'object' ? (x as { url?: unknown }).url : undefined;
+          const name = x && typeof x === 'object' && typeof (x as { name?: unknown }).name === 'string' ? (x as { name: string }).name : undefined;
+          if (typeof url !== 'string' || !(/^https?:\/\/\S+$/.test(url) || /^\/files\/[0-9a-f-]{36}\/[^/]+$/.test(url))) throw bad('give file links (https:// or /files/...)');
+          return { name: (name ?? decodeURIComponent(url.split('/').pop() || url)).slice(0, 300), url };
+        });
+      }
+      case 'status':
       case 'select':
         if (typeof v !== 'string' || v.length > 200) throw bad('give one option as text');
         return v.trim();
