@@ -19,6 +19,8 @@ export type NotesAccess = {
   placeNewPage: (pageId: string, userId: string, section: 'workspace' | 'private') => void;
   /** With accounts on, who can see a top-level page is chosen in the app, so the API won't move pages there. */
   accountsOn: () => boolean;
+  /** Like role, but without "anyone with the link" shares: what search and lists may show. */
+  listed?: (userId: string, pageId: string) => 'view' | 'comment' | 'edit' | 'full' | null;
 };
 
 export type NotesDeps = {
@@ -56,6 +58,13 @@ export class Notes {
     if (!a) return true;
     const role = a.role(this.caller.userId, id);
     return need === 'view' ? !!role : !!role && CAN_EDIT.has(role);
+  }
+
+  /** May this page show up when the person searches or lists? (Opening it by id may still work through a link share.) */
+  private canList(id: string) {
+    const a = this.deps.access;
+    if (!a) return true;
+    return !!(a.listed ? a.listed(this.caller.userId, id) : a.role(this.caller.userId, id));
   }
 
   /** A live (not trashed, not a template) page the caller may open, or NotFound. need 'edit': or Forbidden. */
@@ -112,7 +121,7 @@ export class Notes {
       .filter((h) => {
         try {
           this.live(h.id);
-          return true;
+          return this.canList(h.id);
         } catch {
           return false;
         }
@@ -123,7 +132,7 @@ export class Notes {
 
   list(parentId: unknown, limit?: unknown, offset?: unknown) {
     const pid = parentId === undefined || parentId === null || parentId === '' ? null : this.live(parentId).id;
-    const all = this.store.children(pid).filter((r) => !(r as PageRow & { template?: number }).template && this.can(r.id));
+    const all = this.store.children(pid).filter((r) => !(r as PageRow & { template?: number }).template && this.canList(r.id));
     const n = clampLimit(limit, 50);
     const from = Math.max(0, Number(offset) || 0);
     const pages = all.slice(from, from + n).map((r) => this.summary(r));
@@ -150,7 +159,7 @@ export class Notes {
       out.values = this.values(cols, page.props ?? {}, page.title, page.id, cols.some(isComputed) ? new Computer(this.store.dbBundle(parent.id), undefined, this.store.peopleNames()) : undefined);
     }
     if (page.kind === 'database') Object.assign(out, this.databaseInfo(r), { rows: this.query(r.id, { limit: opts.rowLimit ?? 25 }).rows });
-    else out.children = this.store.children(r.id).filter((c) => !(c as PageRow & { template?: number }).template && this.can(c.id)).slice(0, 200).map((c) => ({ id: c.id, title: c.title || 'Untitled', kind: c.kind }));
+    else out.children = this.store.children(r.id).filter((c) => !(c as PageRow & { template?: number }).template && this.canList(c.id)).slice(0, 200).map((c) => ({ id: c.id, title: c.title || 'Untitled', kind: c.kind }));
     if (opts.blocks) out.blocks = page.content;
     return out;
   }
@@ -312,7 +321,7 @@ export class Notes {
       else if (isComputed(c)) out[c.name] = rowId && comp ? comp.value(rowId, c) : null;
       else if (c.type === 'relation') {
         const ids = Array.isArray(props[c.id]) ? (props[c.id] as string[]) : [];
-        out[c.name] = ids.filter((rid) => this.can(rid)).map((rid) => ({ id: rid, title: this.store.row(rid)?.title ?? '' }));
+        out[c.name] = ids.filter((rid) => this.canList(rid)).map((rid) => ({ id: rid, title: this.store.row(rid)?.title ?? '' }));
       } else if (c.type === 'person') {
         // People with an account show by their current name; writing that name back links them again.
         const names = this.store.peopleNames();
@@ -326,7 +335,7 @@ export class Notes {
   query(id: unknown, o: { filter?: unknown; search?: unknown; sort?: unknown; limit?: unknown; offset?: unknown } = {}) {
     const r = this.db(id);
     const cols = this.cols(r);
-    let rows = this.store.children(r.id).filter((x) => this.can(x.id)).map((x) => ({ row: x, props: (x.props ? JSON.parse(x.props) : {}) as Record<string, PropValue> }));
+    let rows = this.store.children(r.id).filter((x) => this.canList(x.id)).map((x) => ({ row: x, props: (x.props ? JSON.parse(x.props) : {}) as Record<string, PropValue> }));
     if (o.filter !== undefined && o.filter !== null) {
       if (typeof o.filter !== 'object' || Array.isArray(o.filter)) throw new BadRequest('filter is an object of column name to value');
       for (const [k, want] of Object.entries(o.filter as Record<string, unknown>)) {
