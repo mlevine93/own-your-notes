@@ -9,6 +9,7 @@ import type { Store, Column, ColumnType, PropValue } from '../store.js';
 import { Files } from '../files.js';
 import { markdownToBlocks, rewriteUrls, type Block } from '../convert.js';
 import { parseCsv } from './csv.js';
+import type { DatabaseColumnsReport } from './notion-api.js';
 import { notionHtmlToBlocks } from './notion-html.js';
 
 const ID_RE = /^(.*?)\s*([0-9a-f]{32})(_all)?$/i;
@@ -35,9 +36,23 @@ export type ImportReport = {
   pages: number;
   databases: number;
   rows: number;
+  /** Databases placed inside their page, as in Notion. */
+  inlineDatabases: number;
   attachments: number;
   warnings: string[];
   format: 'markdown' | 'html' | 'mixed' | 'empty';
+  /** Per database: what type each column became. */
+  columns: DatabaseColumnsReport[];
+};
+
+/** One database cell as read from the export. */
+type Cell = {
+  text: string;
+  /** HTML: the separate values of a cell (one span per select option or person) */
+  items?: string[];
+  itemKind?: 'select' | 'person';
+  /** links to pages inside the export, as absolute paths */
+  links?: string[];
 };
 
 function splitName(file: string) {
@@ -77,12 +92,35 @@ export function parseNotionDate(v: string): string | null {
   return out;
 }
 
+const TIME_ONLY = /^(\d{1,2}):(\d{2}) ?(AM|PM)?$/i;
+
+/**
+ * A date or a date range ("start → end", how Notion writes a range in its exports) as stored
+ * here: "2024-12-04" or "2024-12-04T08:45/2024-12-06". An end with only a time is on the start's day.
+ */
+export function parseNotionDateOrRange(v: string): string | null {
+  const parts = v.split(/\s*→\s*/);
+  if (parts.length === 1) return parseNotionDate(v);
+  if (parts.length !== 2) return null;
+  const start = parseNotionDate(parts[0]);
+  if (!start) return null;
+  let end = parseNotionDate(parts[1]);
+  const t = parts[1].trim().match(TIME_ONLY);
+  if (!end && t) {
+    let h = +t[1];
+    if (t[3]?.toUpperCase() === 'PM' && h < 12) h += 12;
+    if (t[3]?.toUpperCase() === 'AM' && h === 12) h = 0;
+    end = `${start.slice(0, 10)}T${String(h).padStart(2, '0')}:${t[2]}`;
+  }
+  return end ? `${start}/${end}` : null;
+}
+
 export function inferType(values: string[]): ColumnType {
   const v = values.map((x) => x.trim()).filter(Boolean);
   if (!v.length) return 'text';
   if (v.every((x) => x === 'Yes' || x === 'No')) return 'checkbox';
   if (v.every((x) => /^-?\d+(\.\d+)?$/.test(x.replace(/,/g, '')) && x.length < 20)) return 'number';
-  if (v.every((x) => parseNotionDate(x) !== null)) return 'date';
+  if (v.every((x) => parseNotionDateOrRange(x) !== null)) return 'date';
   if (v.every((x) => /^https?:\/\/\S+$/.test(x))) return 'url';
   const distinct = new Set(v);
   if (v.length >= 4 && distinct.size <= 12 && distinct.size < v.length && [...distinct].every((x) => x.length <= 40 && !x.includes(',')))
@@ -99,7 +137,10 @@ export function convertValue(type: ColumnType, raw: string): PropValue {
     case 'number':
       return Number(s.replace(/,/g, ''));
     case 'date':
-      return parseNotionDate(s) ?? s;
+      return parseNotionDateOrRange(s) ?? s;
+    case 'multi_select':
+    case 'person':
+      return s.split(/,\s*/).filter(Boolean);
     default:
       return s;
   }
@@ -112,7 +153,7 @@ export class NotionImporter {
   private byPath = new Map<string, Node>(); // abs file path -> node
   private attached = new Map<string, string>(); // abs file path -> url
   private order = new Map<string, number>();
-  report: ImportReport = { rootId: null, pages: 0, databases: 0, rows: 0, attachments: 0, warnings: [], format: 'empty' };
+  report: ImportReport = { rootId: null, pages: 0, databases: 0, rows: 0, inlineDatabases: 0, attachments: 0, warnings: [], format: 'empty', columns: [] };
   private sawMd = false;
   private sawHtml = false;
 
@@ -253,8 +294,8 @@ export class NotionImporter {
         if (coverSrc) n.cover = /^https?:\/\//i.test(coverSrc) ? coverSrc : (this.resolveLink(coverSrc, baseDir, n.newId) ?? null);
         for (const tr of doc.querySelectorAll('table.properties tr')) {
           const k = tr.querySelector('th')?.textContent?.trim();
-          const v = tr.querySelector('td')?.textContent?.trim() ?? '';
-          if (k) propLines[k] = v;
+          const td = tr.querySelector('td');
+          if (k) propLines[k] = td ? htmlCell(td as unknown as Element, baseDir).text : '';
         }
         const body = doc.querySelector('.page-body');
         if (body) {
@@ -307,7 +348,33 @@ export class NotionImporter {
       blocks = [{ type: 'codeBlock', props: { language: 'text' }, content: [{ type: 'text', text: raw, styles: {} }] as never }];
     }
     rewriteUrls(blocks, (url) => this.resolveLink(url, baseDir, n.newId));
+    this.embedChildDatabases(blocks, n);
     return { blocks, propLines };
+  }
+
+  /**
+   * Notion's export writes a database that sits inside a page as a line holding only a link
+   * to it. That line becomes a database block, so the table shows in the page as it did in
+   * Notion. Only this page's own databases: a lone link to a database elsewhere stays a link.
+   * The database itself is imported as usual either way, so nothing can be lost here.
+   */
+  private embedChildDatabases(blocks: Block[], n: Node): void {
+    const mine = new Map<string, Node>();
+    for (const c of this.nodes.values()) if (c.kind === 'database' && c.parentKey === n.key) mine.set(`/p/${c.newId}`, c);
+    if (!mine.size) return;
+    const walk = (bs: Block[]) => {
+      for (let i = 0; i < bs.length; i++) {
+        const b = bs[i];
+        const parts = Array.isArray(b.content) ? (b.content as { type?: string; href?: string; content?: unknown }[]) : null;
+        const only = parts?.filter((p) => !(p.type === 'text' && !String((p as { text?: string }).text ?? '').trim()));
+        const db = b.type === 'paragraph' && only?.length === 1 && only[0].type === 'link' ? mine.get(only[0].href ?? '') : undefined;
+        if (db && !b.children?.length) {
+          bs[i] = { type: 'database', props: { dbId: db.newId, viewId: '' }, children: [] } as unknown as Block;
+          this.report.inlineDatabases++;
+        } else if (b.children?.length) walk(b.children);
+      }
+    };
+    walk(blocks);
   }
 
   /** Read just the "Key: Value" lines under a Markdown row page's title. */
@@ -326,14 +393,17 @@ export class NotionImporter {
     return out;
   }
 
-  private databaseFromCsv(n: Node): { columns: Column[]; rows: Record<string, string>[] } {
+  private databaseFromCsv(n: Node): { columns: Column[]; rows: Record<string, string>[]; typed: Record<string, PropValue>[] } {
     const table = parseCsv(fs.readFileSync(n.csv!, 'utf8'));
     const header = table[0] ?? ['Name'];
     const rows = table.slice(1).map((r) => Object.fromEntries(header.map((h, i) => [h, r[i] ?? ''])));
-    return { columns: this.makeColumns(header, rows), rows };
+    // A cell that lists pages of the export as "Title (path/to/page.md)" may be a relation.
+    const dir = path.dirname(n.csv!);
+    const cells = rows.map((r) => Object.fromEntries(header.map((h) => [h, { text: r[h], links: mdLinks(r[h], dir) } as Cell])));
+    return this.typeColumns(n, header, rows, cells, 'csv');
   }
 
-  private databaseFromHtml(n: Node): { columns: Column[]; rows: Record<string, string>[]; links: (string | null)[] } {
+  private databaseFromHtml(n: Node): { columns: Column[]; rows: Record<string, string>[]; typed: Record<string, PropValue>[]; links: (string | null)[] } {
     const doc = new JSDOM(fs.readFileSync(n.dbHtml!, 'utf8')).window.document;
     const t = doc.querySelector('.page-title')?.textContent?.trim();
     if (t) n.title = t;
@@ -342,15 +412,81 @@ export class NotionImporter {
     const titleIdx = Math.max(0, [...(table?.querySelectorAll('tbody tr:first-child td') ?? [])].findIndex((td) => td.classList.contains('cell-title')));
     if (titleIdx > 0) header.unshift(header.splice(titleIdx, 1)[0]);
     const rows: Record<string, string>[] = [];
+    const cells: Record<string, Cell>[] = [];
     const links: (string | null)[] = [];
+    const dir = path.dirname(n.dbHtml!);
     for (const tr of table?.querySelectorAll('tbody tr') ?? []) {
       const tds = [...tr.querySelectorAll('td')];
       if (titleIdx > 0) tds.unshift(tds.splice(titleIdx, 1)[0]);
-      rows.push(Object.fromEntries(header.map((h, i) => [h, tds[i]?.textContent?.trim() ?? ''])));
+      const row: Record<string, Cell> = {};
+      header.forEach((h, i) => (row[h] = tds[i] ? htmlCell(tds[i] as unknown as Element, dir) : { text: '' }));
+      cells.push(row);
+      rows.push(Object.fromEntries(header.map((h) => [h, row[h].text])));
       const a = tds[0]?.querySelector('a')?.getAttribute('href');
-      links.push(a ? path.resolve(path.dirname(n.dbHtml!), safeDecode(a)) : null);
+      links.push(a ? path.resolve(dir, safeDecode(a)) : null);
     }
-    return { columns: this.makeColumns(header, rows), rows, links };
+    return { ...this.typeColumns(n, header, rows, cells, 'html'), links };
+  }
+
+  /** The database a page of the export is a row of, if any. */
+  private rowDatabase(file: string): Node | undefined {
+    const page = this.byPath.get(file);
+    if (!page || page.kind !== 'page' || !page.parentKey) return undefined;
+    const db = this.nodes.get(page.parentKey);
+    return db?.kind === 'database' ? db : undefined;
+  }
+
+  /**
+   * Column types from the values in the export. Notion's export holds values, not property types:
+   * plain values get conservative types (inferType); HTML cells whose markup shows separate options
+   * or people become select/multi-select/person columns; cells that only link to rows of one
+   * imported database become a relation to it.
+   */
+  private typeColumns(n: Node, header: string[], rows: Record<string, string>[], cells: Record<string, Cell>[], from: 'csv' | 'html') {
+    const columns = this.makeColumns(header, rows);
+    const typed: Record<string, PropValue>[] = rows.map(() => ({}));
+    const report: DatabaseColumnsReport = { database: n.title || 'Untitled', columns: [] };
+    for (const col of columns) {
+      const filled = cells.map((r) => r[col.name]).filter((c) => c && (c.text.trim() || c.items?.length || c.links?.length));
+      let note: string | undefined;
+      if (col.type !== 'title' && filled.length) {
+        // Relation: every filled cell is links to rows of one database (and nothing else).
+        const targets = new Set(filled.flatMap((c) => (c.links ?? []).map((l) => this.rowDatabase(l)?.key ?? '')));
+        if (filled.every((c) => c.links?.length && c.links.every((l) => this.rowDatabase(l))) && targets.size === 1) {
+          const target = this.nodes.get([...targets][0])!;
+          col.type = 'relation';
+          col.relation = target.newId;
+          delete col.options;
+          cells.forEach((r, i) => (typed[i][col.id] = r[col.name]?.links?.length ? r[col.name].links!.map((l) => this.byPath.get(l)!.newId) : null));
+          note = `links to rows of "${target.title}"`;
+        } else if (from === 'html' && filled.every((c) => c.itemKind === 'select')) {
+          const multi = filled.some((c) => c.items!.length > 1);
+          col.type = multi ? 'multi_select' : 'select';
+          col.options = [...new Set(filled.flatMap((c) => c.items!))];
+          cells.forEach((r, i) => (typed[i][col.id] = r[col.name]?.items?.length ? (multi ? r[col.name].items! : r[col.name].items![0]) : null));
+        } else if (from === 'html' && filled.every((c) => c.itemKind === 'person')) {
+          col.type = 'person';
+          delete col.options;
+          cells.forEach((r, i) => (typed[i][col.id] = r[col.name]?.items?.length ? r[col.name].items! : null));
+        }
+      }
+      report.columns.push({ name: col.name, notion: 'unknown', type: col.type, ...(note ? { note } : {}) });
+    }
+    this.report.columns.push(report);
+    return { columns, rows, typed };
+  }
+
+  /** Relation values written as "Title (path.md)" in a row page's property lines. */
+  private relationIds(raw: string, dir: string, col: Column): string[] | null {
+    const links = mdLinks(raw, dir);
+    if (!links?.length) return null;
+    const ids: string[] = [];
+    for (const l of links) {
+      const p = this.byPath.get(l);
+      if (!p || this.rowDatabase(l)?.newId !== col.relation) return null;
+      ids.push(p.newId);
+    }
+    return ids;
   }
 
   private makeColumns(header: string[], rows: Record<string, string>[]): Column[] {
@@ -391,7 +527,7 @@ export class NotionImporter {
     }
     for (const list of kids.values()) list.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
 
-    const create = async (n: Node, parentNewId: string | null, columns: Column[] | null, rowValues?: Record<string, string>) => {
+    const create = async (n: Node, parentNewId: string | null, columns: Column[] | null, rowValues?: Record<string, string>, rowTyped?: Record<string, PropValue>) => {
       try {
         const keepTitle = rowValues ? n.title : null;
         const { blocks, propLines } = await this.pageContent(n, columns);
@@ -400,15 +536,35 @@ export class NotionImporter {
         if (columns) {
           const values = rowValues ?? propLines;
           props = {};
-          for (const c of columns) if (c.type !== 'title' && values[c.name] !== undefined) props[c.id] = convertValue(c.type, values[c.name]);
+          for (const c of columns) {
+            if (c.type === 'title') continue;
+            if (rowTyped && c.id in rowTyped) {
+              props[c.id] = rowTyped[c.id];
+              continue;
+            }
+            const raw = values[c.name];
+            if (raw === undefined) continue;
+            if (c.type === 'relation') {
+              const ids = n.file ? this.relationIds(raw, path.dirname(n.file), c) : null;
+              props[c.id] = ids;
+              if (!ids && raw.trim()) {
+                // Can't tell which pages these are: keep the text in the page so nothing is lost.
+                blocks.unshift({ type: 'paragraph', content: [{ type: 'text', text: `${c.name}: ${raw}`, styles: {} }] as never, children: [] } as Block);
+                this.report.warnings.push(`"${n.title}": couldn't match "${c.name}" (${raw.slice(0, 80)}) to imported pages; kept it as text at the top of the page.`);
+              }
+              continue;
+            }
+            props[c.id] = convertValue(c.type, raw);
+          }
           if (!n.title && rowValues) n.title = (rowValues[columns[0].name] ?? '').trim();
         }
         let schema: Column[] | null = null;
         let dbRows: Record<string, string>[] = [];
+        let dbTyped: Record<string, PropValue>[] = [];
         let dbLinks: (string | null)[] = [];
         if (n.kind === 'database') {
-          if (n.csv) ({ columns: schema, rows: dbRows } = this.databaseFromCsv(n));
-          else if (n.dbHtml) ({ columns: schema, rows: dbRows, links: dbLinks } = this.databaseFromHtml(n));
+          if (n.csv) ({ columns: schema, rows: dbRows, typed: dbTyped } = this.databaseFromCsv(n));
+          else if (n.dbHtml) ({ columns: schema, rows: dbRows, typed: dbTyped, links: dbLinks } = this.databaseFromHtml(n));
         }
         this.store.create({
           id: n.newId,
@@ -451,7 +607,7 @@ export class NotionImporter {
             }
             const rowNode = match ?? { key: `row:${randomUUID()}`, notionId: null, kind: 'page' as const, title, parentKey: n.key, newId: randomUUID(), order: i };
             if (match) this.byPath.set(match.file ?? '', match);
-            await create(rowNode, n.newId, schema, r);
+            await create(rowNode, n.newId, schema, r, dbTyped[i]);
           }
           for (const c of pool) if (!used.has(c)) await create(c, n.newId, schema);
           for (const c of children) if (c.kind === 'database') await create(c, n.newId, null);
@@ -463,10 +619,47 @@ export class NotionImporter {
       }
     };
     for (const n of kids.get(null) ?? []) await create(n, parentId, null);
+    if (this.report.databases > 0)
+      this.report.warnings.push(
+        "Notion's export holds the values of database properties but not their types, so formulas and rollups came in as their values (text, numbers or dates; Notion's export doesn't include formulas), status as plain choices, and relations only where the export links to the related pages. Importing through Notion's API keeps formulas, rollups, status and relations working.",
+      );
     return this.report;
   }
 }
 
 export async function importNotionFolder(store: Store, files: Files, dir: string, opts: { parentId?: string | null } = {}) {
   return new NotionImporter(store, files, dir).run(opts);
+}
+
+/** A database cell of Notion's HTML export: its text, separate values and links to exported pages. */
+function htmlCell(td: Element, dir: string): Cell {
+  // Checkboxes have no text in HTML (the export's stylesheet styles .checkbox-on / .checkbox-off).
+  if (td.querySelector('.checkbox-on')) return { text: 'Yes' };
+  if (td.querySelector('.checkbox-off')) return { text: 'No' };
+  const texts = (sel: string) => [...td.querySelectorAll(sel)].map((e) => e.textContent?.trim() ?? '').filter(Boolean);
+  const links = [...td.querySelectorAll('a[href]')]
+    .map((a) => a.getAttribute('href') ?? '')
+    .filter((h) => h && !/^[a-z][a-z0-9+.-]*:/i.test(h) && !h.startsWith('#'))
+    .map((h) => path.resolve(dir, safeDecode(h.split('#')[0])));
+  const cell: Cell = { text: td.textContent?.trim() ?? '', ...(links.length ? { links } : {}) };
+  // Values that sit in separate elements would run together in textContent.
+  const selected = texts('.selected-value');
+  const people = texts('.user');
+  const anchors = texts('a[href]');
+  if (selected.length) Object.assign(cell, { text: selected.join(', '), items: selected, itemKind: 'select' });
+  else if (people.length) Object.assign(cell, { text: people.join(', '), items: people, itemKind: 'person' });
+  else if (anchors.length > 1 && anchors.join('').replace(/\s/g, '') === cell.text.replace(/\s/g, '')) cell.text = anchors.join(', ');
+  return cell;
+}
+
+/**
+ * Exported pages listed in a Markdown & CSV export value as "Title (path/to/page.md)", comma
+ * separated. Undefined when the value has anything else in it.
+ */
+function mdLinks(raw: string, dir: string): string[] | undefined {
+  const re = /\(([^()]+?\.(?:md|html))\)/g;
+  const paths = [...raw.matchAll(re)].map((m) => m[1]);
+  if (!paths.length) return undefined;
+  if (raw.replace(/[^,()]*\([^()]+?\.(?:md|html)\)/g, '').replace(/[\s,]/g, '')) return undefined;
+  return paths.map((p) => path.resolve(dir, safeDecode(p)));
 }

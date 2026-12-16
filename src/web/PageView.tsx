@@ -9,11 +9,13 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import { api, pending, clientId, MetaSaver, flushMeta, type Page, type PublishStatus, type SaveState, type TreeItem } from './api';
 
 const FRAGMENT = 'document-store';
-import { DatabaseView } from './DatabaseView';
+import { DatabaseView } from './db/DatabaseView';
+import { RowProps } from './db/RowProps';
 import { HistoryPanel, when } from './HistoryPanel';
 import { navigate } from './router';
 import { DEMO } from './demo';
-import { schema, setTitles, loadPeople, getPeople } from './mention';
+import { setTitles, loadPeople, getPeople } from './mention';
+import { schema, setDbBlockTree, databasesIn } from './dbblock';
 import { CommentsPanel, PageDiscussion, selectionAnchor, takeThreadAsk, useCommentHighlights, useThreads, type Anchor } from './Comments';
 import type { Thread } from './api';
 import { EmojiGrid } from './EmojiGrid';
@@ -68,6 +70,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   useEffect(() => {
     openPageId = id;
   }, [id]);
+  useEffect(() => setDbBlockTree(tree, onTreeChange), [tree, onTreeChange]);
 
   useEffect(() => {
     let alive = true;
@@ -747,6 +750,9 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment }: {
         }}
       />
       {page.kind === 'database' && <DatabaseView id={page.id} tree={tree} onTreeChange={onTreeChange} />}
+      {page.parent_id && tree.find((t) => t.id === page.parent_id)?.kind === 'database' && (
+        <RowProps key={page.id} rowId={page.id} dbId={page.parent_id} tree={tree} onTreeChange={onTreeChange} />
+      )}
       {DEMO ? (
         <LocalEditor key={page.id} page={page} tree={tree} onTreeChange={onTreeChange} onSaveState={onSaveState} onComment={onComment} />
       ) : live && ready ? (
@@ -953,6 +959,34 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
           navigate(`/p/${child.id}`);
         },
       },
+      {
+        title: 'Database - inline',
+        subtext: 'A new database shown right here in the page',
+        aliases: ['database', 'inline database', 'table', 'db', 'tracker'],
+        group: 'Database',
+        icon: <span aria-hidden="true">▦</span>,
+        onItemClick: async () => {
+          try {
+            const db = await api.create({ parentId: page.id, kind: 'database', title: 'Untitled database' });
+            insertOrUpdateBlockForSlashMenu(editor, { type: 'database', props: { dbId: db.id } } as never);
+            onTreeChange();
+          } catch (e) {
+            alert(`Could not create the database: ${(e as Error).message}`);
+          }
+        },
+      },
+      ...databasesIn(tree)
+        .filter((t) => t.id !== page.id)
+        .map((t) => ({
+          title: `Linked view of ${t.title || 'Untitled'}`,
+          subtext: 'Show an existing database in this page',
+          aliases: ['linked view of database', 'linked database', 'linked', t.title || 'Untitled'],
+          group: 'Linked view of database',
+          icon: <span aria-hidden="true">⧉</span>,
+          onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'database', props: { dbId: t.id } } as never),
+        }))
+        .filter((c) => query.length > 0 && filterSuggestionItems([c as never], query).length)
+        .slice(0, 6),
       ...tree
         .filter((t) => t.id !== page.id && !t.is_row)
         .filter((t) => query.length > 0 && (t.title || 'Untitled').toLowerCase().includes(query.toLowerCase()))

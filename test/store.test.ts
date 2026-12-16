@@ -227,7 +227,7 @@ describe('database views', () => {
     expect(store.get(db.id).views).toEqual(views);
     expect(() => store.setViews(db.id, [])).toThrow();
     expect(() => store.setViews(db.id, [views[0], views[0]])).toThrow();
-    expect(() => store.setViews(db.id, [{ id: 'z', name: 'Z', type: 'gallery' as any }])).toThrow();
+    expect(() => store.setViews(db.id, [{ id: 'z', name: 'Z', type: 'mosaic' as any }])).toThrow();
     expect(() => store.setViews(oak.id, views)).toThrow();
     expect(store.get(db.id).views).toEqual(views);
 

@@ -3,6 +3,9 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
+// Each checkout's browser tests use their own data folder (see playwright.config.ts).
+const DATA = `.data-e2e-${process.env.OYN_E2E_PORT || process.env.E2E_PORT || 3917}`;
+
 const shots = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: path.join(shots, name), fullPage: false });
@@ -31,7 +34,7 @@ test('write a page; it survives a reload and appears as a Markdown file', async 
   await expect(page.locator('.tree')).toContainText('Deal pipeline');
   await expect
     .poll(() => {
-      const f = path.resolve('.data-e2e/markdown/Deal pipeline.md');
+      const f = path.resolve(DATA, 'markdown/Deal pipeline.md');
       return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
     }, { timeout: 10_000 })
     .toContain('Austin 240 units');
@@ -155,7 +158,8 @@ test('import straight from Notion with an API token (against a stand-in for Noti
   await expect(page.locator('.view-tabs')).toContainText('Board');
   const values = () => page.locator('table').locator('input, select').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
   await expect.poll(values).toContain('Launch site');
-  await expect.poll(values).toContain('In progress');
+  // Status is a real status column now (a pill), not a text box, so check the cell text.
+  await expect(page.locator('table')).toContainText('In progress');
   await expect(page.locator('table')).toContainText('Write copy'); // relation to the other imported database
 });
 
@@ -259,7 +263,7 @@ test('@ links to a page; the link follows a rename and the target lists it under
   // the Markdown copy has a normal link with the current title
   await expect
     .poll(() => {
-      const f = path.resolve('.data-e2e/markdown/Deal pipeline.md');
+      const f = path.resolve(DATA, 'markdown/Deal pipeline.md');
       return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
     }, { timeout: 10_000 })
     .toMatch(/\[Rent comps 2026\]\([^)]+\.md\)/);
@@ -295,7 +299,7 @@ test('page icon, cover and callout block; all kept after reload and in the Markd
   await expect(editor(page).locator('.callout')).toContainText('Rent roll due Friday');
   await expect
     .poll(() => {
-      const f = path.resolve('.data-e2e/markdown/Deal pipeline.md');
+      const f = path.resolve(DATA, 'markdown/Deal pipeline.md');
       return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
     }, { timeout: 10_000 })
     .toContain('> 🔥 Rent roll due Friday');
@@ -341,7 +345,7 @@ test('math: block and inline equations, kept after reload and in the Markdown fi
   await expect(editor(page).locator('.equation')).toContainText('CapEx');
   await expect
     .poll(() => {
-      const f = path.resolve('.data-e2e/markdown/Underwriting math.md');
+      const f = path.resolve(DATA, 'markdown/Underwriting math.md');
       return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
     }, { timeout: 10_000 })
     .toMatch(/Cap rate is \$`\\frac\{NOI\}\{P\}`\$[\s\S]*```math\nNOI = EGI - OpEx - CapEx\n```/);
@@ -432,7 +436,7 @@ test('columns: put blocks side by side, kept after reload and in the Markdown fi
   expect(Math.abs(a!.y - b!.y)).toBeLessThan(5);
   await expect
     .poll(() => {
-      const f = path.resolve('.data-e2e/markdown/Pros and cons.md');
+      const f = path.resolve(DATA, 'markdown/Pros and cons.md');
       return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
     }, { timeout: 10_000 })
     .toMatch(/Strong rent growth[\s\S]*New roof in 2024[\s\S]*Deferred maintenance/);
@@ -440,7 +444,7 @@ test('columns: put blocks side by side, kept after reload and in the Markdown fi
 
 test('synced block: same content on two pages, edit on either, Unsync keeps a copy', async ({ page }) => {
   const md = (name: string) => {
-    const f = path.resolve(`.data-e2e/markdown/${name}.md`);
+    const f = path.resolve(DATA, `markdown/${name}.md`);
     return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
   };
   await page.goto('/');
@@ -1049,7 +1053,7 @@ test('comments on a phone: in the More menu, the panel fits, dark mode', async (
 test('inbox and a commenter: two people on their own server', async ({ browser }) => {
   // Turning on accounts changes the whole server, so this runs on a separate one with its own data folder.
   const { spawn } = await import('node:child_process');
-  const port = Number(process.env.OYN_E2E_PORT || 3917) + 2;
+  const port = Number(process.env.OYN_E2E_PORT || process.env.E2E_PORT || 3917) + 2;
   const dir = path.resolve('.data-e2e-team');
   fs.rmSync(dir, { recursive: true, force: true });
   const server = spawn('node', ['dist/server.js'], { env: { ...process.env, OYN_DATA_DIR: dir, PORT: String(port) }, stdio: 'ignore' });

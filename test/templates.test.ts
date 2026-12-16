@@ -35,6 +35,29 @@ describe('duplicate', () => {
     expect(d.rows.map((r) => [r.title, r.props.st])).toEqual([['Row 1', 'Todo']]);
     expect(s.database(db.id).rows).toHaveLength(1);
   });
+
+  it('a copied database keeps formulas and its links, but its relations become one-way', () => {
+    const s = fresh();
+    const people = s.create({ title: 'People', kind: 'database' });
+    const ann = s.create({ parentId: people.id, title: 'Ann' });
+    const db = s.create({ title: 'Jobs', kind: 'database' });
+    s.setSchema(db.id, [
+      { id: 'title', name: 'Job', type: 'title' },
+      { id: 'h', name: 'Hours', type: 'number' },
+      { id: 'x', name: 'Double', type: 'formula', formula: 'prop("Hours") * 2' },
+      { id: 'who', name: 'Who', type: 'relation', relation: people.id, twoWay: true },
+    ]);
+    s.create({ parentId: db.id, title: 'Roof', props: { h: 3, who: [ann.id] } });
+    const back = (s.get(people.id).schema as any[]).find((c) => c.relation === db.id).id;
+    expect(s.get(ann.id).props?.[back]).toHaveLength(1);
+    const copy = s.duplicate(db.id);
+    const cols = s.get(copy.id).schema as any[];
+    expect(cols.find((c) => c.id === 'x').formula).toBe('prop("Hours") * 2');
+    expect(cols.find((c) => c.id === 'who').backCol).toBeUndefined();
+    expect(s.database(copy.id).rows[0].props.who).toEqual([ann.id]);
+    // Ann still lists only the original job; the copy didn't add itself to her back links.
+    expect(s.get(ann.id).props?.[back]).toHaveLength(1);
+  });
 });
 
 describe('templates', () => {

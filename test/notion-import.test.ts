@@ -63,6 +63,37 @@ describe('Notion Markdown & CSV export', () => {
     const myTasks = (store.tree() as any[]).find((p) => p.title === 'My tasks');
     expect(json).toContain(`/p/${myTasks.id}`);
   });
+
+  it('puts databases that sit inside a page back inside it', async () => {
+    // Laid out as Notion's Markdown export lays out a page with an inline database:
+    // the page's .md holds a line with only a link to the database's CSV in the page's folder.
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-inl-'));
+    const src = path.join(dir, 'export');
+    const pid = 'a'.repeat(32), did = 'b'.repeat(32), oid = 'c'.repeat(32);
+    fs.mkdirSync(path.join(src, `Plans ${pid}`), { recursive: true });
+    fs.writeFileSync(
+      path.join(src, `Plans ${pid}.md`),
+      `# Plans\n\nBefore the table.\n\n[Tasks](Plans%20${pid}/Tasks%20${did}.csv)\n\nSee [Tasks](Plans%20${pid}/Tasks%20${did}.csv) for more.\n\n[Other](Other%20${oid}.csv)\n`,
+    );
+    fs.writeFileSync(path.join(src, `Plans ${pid}`, `Tasks ${did}.csv`), '\uFEFFName,Done\nBuy milk,Yes\nCall Sam,No\n');
+    fs.writeFileSync(path.join(src, `Other ${oid}.csv`), 'Name\nOne\n');
+    const db = openDb(dir);
+    const store = new Store(db);
+    const report = await importNotionFolder(store, new Files(db, dir), src);
+    const tree = store.tree() as any[];
+    const plans = tree.find((p) => p.title === 'Plans');
+    const tasks = tree.find((p) => p.title === 'Tasks' && p.kind === 'database');
+    const other = tree.find((p) => p.title === 'Other' && p.kind === 'database');
+    expect(tasks.parent_id).toBe(plans.id);
+    const blocks = store.get(plans.id).content as any[];
+    expect(blocks.map((b) => b.type)).toEqual(['paragraph', 'database', 'paragraph', 'paragraph']);
+    expect(blocks[1].props).toEqual({ dbId: tasks.id, viewId: '' });
+    // A link inside a sentence stays a link; so does a lone link to a database that isn't this page's.
+    expect(JSON.stringify(blocks[2].content)).toContain(`/p/${tasks.id}`);
+    expect(JSON.stringify(blocks[3].content)).toContain(`/p/${other.id}`);
+    expect(report.inlineDatabases).toBe(1);
+    expect(store.database(tasks.id).rows).toHaveLength(2);
+  });
 });
 
 describe('Notion HTML export', () => {

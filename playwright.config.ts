@@ -20,7 +20,7 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: `rm -rf .data-e2e && OYN_DATA_DIR=.data-e2e PORT=${port} OYN_NOTION_API_URL=http://127.0.0.1:${port + 1} node dist/server.js`,
+      command: `rm -rf .data-e2e-${port} && OYN_DATA_DIR=.data-e2e-${port} PORT=${port} OYN_NOTION_API_URL=http://127.0.0.1:${port + 1} node dist/server.js`,
       url: `http://127.0.0.1:${port}/api/health`,
       reuseExistingServer: false,
     },

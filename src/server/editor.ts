@@ -6,6 +6,7 @@ import { mentionConfig, personMentionConfig } from '../shared/mention.js';
 import { calloutConfig } from '../shared/callout.js';
 import { equationConfig, inlineMathConfig } from '../shared/math.js';
 import { tocConfig } from '../shared/toc.js';
+import { dbBlockConfig } from '../shared/dbblock.js';
 import { columnsConfig, columnConfig } from '../shared/columns.js';
 import { syncedConfig } from '../shared/synced.js';
 
@@ -78,6 +79,21 @@ const toc = createBlockSpec(tocConfig, {
   render: () => ({ dom: getDocument().createElement('div') as unknown as HTMLElement }),
 });
 
+// An inline database / linked view. The Markdown copy (render.ts pageMarkdown) replaces it with a link
+// to the database's CSV and a table of its rows; anywhere else it is a link to the database.
+const database = createBlockSpec(dbBlockConfig, {
+  render: (block) => {
+    const doc = getDocument();
+    const p = doc.createElement('p');
+    const a = doc.createElement('a');
+    a.setAttribute('href', `/p/${block.props.dbId}`);
+    a.setAttribute('data-database', block.props.dbId);
+    a.textContent = 'Database';
+    p.appendChild(a);
+    return { dom: p as unknown as HTMLElement };
+  },
+});
+
 // Columns: plain divs on the server; in Markdown the columns' blocks simply follow one another.
 const frame = (cls: string) => () => {
   const d = getDocument().createElement('div');
@@ -93,7 +109,7 @@ const synced = createBlockSpec(syncedConfig, {
 });
 
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced() },
+  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced(), database: database() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention, person, math },
 });
 

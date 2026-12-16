@@ -662,6 +662,7 @@ function ImportReportCard({ report, title }: { report: any; title: string }) {
       <ul>
         <li>{report.pages} pages</li>
         <li>{report.databases} databases with {report.rows} rows</li>
+        {report.inlineDatabases > 0 && <li>{report.inlineDatabases} shown inside their page, as in Notion</li>}
         <li>{report.attachments} images and files</li>
       </ul>
       {report.warnings?.length > 0 && (

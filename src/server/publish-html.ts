@@ -111,7 +111,7 @@ export class PublicPages {
   private cell(col: Column, v: PropValue | undefined, links: PublicLinks): string {
     if (col.type === 'relation') {
       // Linked rows show only if they are part of what was published.
-      const ids = Array.isArray(v) ? v : [];
+      const ids = Array.isArray(v) ? (v as unknown[]).filter((x): x is string => typeof x === 'string') : [];
       return ids
         .map((id) => links.page(id) && `<a href="${esc(links.page(id))}">${esc(links.title(id) || 'Untitled')}</a>`)
         .filter(Boolean)

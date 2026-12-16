@@ -1,0 +1,15 @@
+/* Inline database / linked view block (dbblock.tsx). Flat, 1px borders, fits a 390px phone. */
+.dbblock { flex: 1 1 auto; width: 100%; min-width: 0; max-width: 100%; margin: 6px 0 10px; cursor: default; white-space: normal; }
+.dbblock-inner { min-width: 0; max-width: 100%; }
+.dbblock-body { min-width: 0; }
+.dbblock-title { display: inline-block; font-weight: 800; font-size: 18px; color: var(--ink); margin: 0 0 8px; text-decoration: none; overflow-wrap: anywhere; }
+.dbblock-title:hover { color: var(--accent-dark, var(--accent)); text-decoration: underline; }
+.dbblock .db.inline { margin: 0; min-width: 0; max-width: 100%; }
+.dbblock .view-tabs { flex-wrap: wrap; }
+.dbblock .db-tools .field { max-width: min(240px, 100%); }
+.dbblock-missing { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; color: var(--ink-2); background: var(--surface); }
+.dbblock-missing a { color: var(--ink); font-weight: 700; }
+.dbblock-note { margin: 0; }
+/* The editor's block boxes are flex rows; without these a wide table would widen the page. */
+.bn-block-content[data-content-type="database"] { min-width: 0; max-width: 100%; }
+.bn-block-content[data-content-type="database"] > * { min-width: 0; max-width: 100%; }

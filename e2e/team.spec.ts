@@ -19,7 +19,7 @@ let server: ChildProcess;
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
-  const dir = path.resolve('.data-e2e-people');
+  const dir = path.resolve(`.data-e2e-people-${port}`);
   fs.rmSync(dir, { recursive: true, force: true });
   server = spawn('node', ['dist/server.js'], { env: { ...process.env, OYN_DATA_DIR: dir, PORT: String(port) }, stdio: 'ignore' });
   for (let i = 0; i < 100; i++) {

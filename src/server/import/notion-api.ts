@@ -10,6 +10,8 @@ import { Client, isFullBlock, isFullPage, isFullDataSource, APIResponseError } f
 import type { Store, Column, PropValue, View } from '../store.js';
 import { Files } from '../files.js';
 import type { Block } from '../convert.js';
+import { Computer, type FileRef, type RollupFn, type DbInfo, type ColumnType, type StatusGroup, type NumberFormat } from '../../shared/dbcore.js';
+import { parseFormula, type FNode } from '../../shared/formula.js';
 
 export const NOTION_VERSION = '2025-09-03';
 
@@ -19,10 +21,16 @@ export type ApiImportProgress = {
   databases: number;
   rows: number;
   attachments: number;
+  /** Databases placed inside their page, as in Notion. */
+  inlineDatabases?: number;
   warnings: string[];
   rootId: string | null;
+  /** Per database: what each Notion property became here. */
+  columns: DatabaseColumnsReport[];
   error?: string;
 };
+
+export type DatabaseColumnsReport = { database: string; columns: { name: string; notion: string; type: ColumnType; note?: string }[] };
 
 type Node = {
   id: string; // new id in Own Your Notes
@@ -36,7 +44,13 @@ type Node = {
   schema?: Column[];
   views?: View[];
   isRow?: boolean;
+  /** formula and rollup results exactly as Notion computed them, by column id */
+  notion?: Record<string, Any>;
+  createdAt?: number;
+  updatedAt?: number;
 };
+
+type Meta = { notionType: string; notionId: string; config: Any; dsId: string; note?: string };
 
 type Fetch = typeof fetch;
 type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -68,16 +82,21 @@ function shortDate(s: string | null | undefined): string | null {
 }
 
 export class NotionApiImporter {
-  progress: ApiImportProgress = { phase: 'connecting', pages: 0, databases: 0, rows: 0, attachments: 0, warnings: [], rootId: null };
+  progress: ApiImportProgress = { phase: 'connecting', pages: 0, databases: 0, rows: 0, attachments: 0, warnings: [], rootId: null, columns: [] };
   private client: Client;
   private fetchFn: Fetch;
   private nodes: Node[] = [];
   private ids = new Map<string, string>(); // notion id (no dashes) -> new id
   private created = new Set<string>(); // new ids that will exist
   private seen = new Set<string>(); // notion ids already read
+  private inline = new Set<string>(); // databases Notion shows inside their page
   private shared = new Map<string, Any>(); // what search returned: notion id -> page or data source
   private dsToDb = new Map<string, string>(); // data source id -> new database page id
   private dsTitles = new Map<string, Map<string, string>>(); // data source -> row notion id -> title (for relation fallbacks)
+  private meta = new Map<Column, Meta>(); // what each column was in Notion
+  private people = new Map<string, string>(); // user id -> name
+  private warnedPeople = false;
+  private skipped = new Map<string, string[]>(); // database id -> button columns left out
 
   constructor(
     private store: Store,
@@ -205,7 +224,7 @@ export class NotionApiImporter {
       }
     }
     const title = this.pageTitle(page);
-    const node: Node = { id: this.idFor(notionId), parentId, kind: 'page', title, icon: iconOf(page.icon), content: [] };
+    const node: Node = { id: this.idFor(notionId), parentId, kind: 'page', title, icon: iconOf(page.icon), content: [], ...times(page) };
     this.push(node);
     node.cover = await this.coverOf(page.cover, notionId);
     node.content = await this.readBlocks(notionId, node);
@@ -228,6 +247,7 @@ export class NotionApiImporter {
       try {
         db = await this.client.databases.retrieve({ database_id: databaseId });
         sources = db.data_sources ?? [];
+        if (db.is_inline) this.inline.add(k);
       } catch (e) {
         this.warn(`Couldn't open a database (${explain(e)}). Linked views of databases from elsewhere can't be read through Notion's API.`);
         return;
@@ -259,51 +279,22 @@ export class NotionApiImporter {
     const colFor = new Map<string, Column>(); // notion property name -> column
     let n = 0;
     for (const [name, p] of Object.entries(ds.properties) as [string, Any][]) {
-      let col: Column;
-      switch (p.type) {
-        case 'title':
-          col = { id: 'title', name, type: 'title' };
-          break;
-        case 'number':
-          col = { id: `c${++n}`, name, type: 'number' };
-          break;
-        case 'checkbox':
-          col = { id: `c${++n}`, name, type: 'checkbox' };
-          break;
-        case 'date':
-        case 'created_time':
-        case 'last_edited_time':
-          col = { id: `c${++n}`, name, type: 'date' };
-          break;
-        case 'url':
-          col = { id: `c${++n}`, name, type: 'url' };
-          break;
-        case 'select':
-        case 'status':
-          col = { id: `c${++n}`, name, type: 'select', options: (p[p.type]?.options ?? []).map((o: Any) => o.name) };
-          break;
-        case 'multi_select':
-          col = { id: `c${++n}`, name, type: 'multi_select', options: (p.multi_select?.options ?? []).map((o: Any) => o.name) };
-          break;
-        case 'relation': {
-          const target = p.relation?.data_source_id ?? p.relation?.database_id;
-          col = { id: `c${++n}`, name, type: 'relation', relation: target ? `notion:${norm(target)}` : undefined };
-          break;
-        }
-        case 'button':
-          continue; // nothing to keep
-        default:
-          // text, email, phone, people, files, formula, rollup, unique id, created by...: kept as text
-          col = { id: `c${++n}`, name, type: 'text' };
+      if (p.type === 'button') {
+        this.skipped.set(dbId, [...(this.skipped.get(dbId) ?? []), name]);
+        continue; // nothing to keep
       }
+      const col = this.column(name, p, ++n);
       schema.push(col);
       colFor.set(name, col);
+      this.meta.set(col, { notionType: p.type, notionId: p.id, config: p[p.type] ?? {}, dsId: norm(dsId) });
+      if (p.type === 'number' && !NUMBER_FORMATS[p.number?.format ?? 'number'])
+        this.note(col, `"${name}" in "${title}" uses Notion's ${String(p.number.format).replace(/_/g, ' ')} number format, which isn't available here; its numbers are shown plain.`);
     }
     if (!schema.some((c) => c.type === 'title')) schema.unshift({ id: 'title', name: 'Name', type: 'title' });
     const status = Object.entries(ds.properties).find(([, p]) => (p as Any).type === 'status');
     const views: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
     if (status) views.push({ id: 'board', name: 'Board', type: 'board', groupBy: colFor.get(status[0])!.id });
-    const node: Node = { id: dbId, parentId, kind: 'database', title, icon: iconOf(db?.icon ?? ds.icon), content: [], schema, views };
+    const node: Node = { id: dbId, parentId, kind: 'database', title, icon: iconOf(db?.icon ?? ds.icon), content: [], schema, views, ...times(db ?? ds) };
     this.push(node);
     node.cover = await this.coverOf(db?.cover ?? ds.cover, db?.id ?? dsId);
     this.progress.databases++;
@@ -316,28 +307,100 @@ export class NotionApiImporter {
       const k = norm(row.id);
       if (this.seen.has(k)) continue;
       this.seen.add(k);
-      const rowNode: Node = { id: this.idFor(row.id), parentId: dbId, kind: 'page', title: this.pageTitle(row), icon: iconOf(row.icon), content: [], props: {}, isRow: true };
+      const rowNode: Node = { id: this.idFor(row.id), parentId: dbId, kind: 'page', title: this.pageTitle(row), icon: iconOf(row.icon), content: [], props: {}, notion: {}, isRow: true, ...times(row) };
       titles.set(k, rowNode.title);
       this.push(rowNode);
-      const extra: Block[] = [];
       for (const [name, v] of Object.entries(row.properties) as [string, Any][]) {
         const col = colFor.get(name);
         if (!col || col.type === 'title') continue;
-        rowNode.props![col.id] = await this.value(row.id, v, col, extra);
+        if (v?.type === 'formula' || v?.type === 'rollup') rowNode.notion![col.id] = v[v.type];
+        rowNode.props![col.id] = await this.value(row.id, v);
       }
-      rowNode.content = [...extra, ...(await this.readBlocks(row.id, rowNode))];
+      rowNode.content = await this.readBlocks(row.id, rowNode);
       this.progress.rows++;
     }
   }
 
-  private async value(pageId: string, v: Any, col: Column, extra: Block[]): Promise<PropValue> {
+  /** A Notion property's settings as a column here. Relations, rollups and formulas are finished in write(). */
+  private column(name: string, p: Any, n: number): Column {
+    const id = `c${n}`;
+    const c = p[p.type] ?? {};
+    switch (p.type) {
+      case 'title':
+        return { id: 'title', name, type: 'title' };
+      case 'number': {
+        const format = NUMBER_FORMATS[c.format ?? 'number'];
+        return { id, name, type: 'number', ...(format && format !== 'number' ? { format } : {}) };
+      }
+      case 'checkbox':
+        return { id, name, type: 'checkbox' };
+      case 'date':
+        return { id, name, type: 'date' };
+      case 'created_time':
+        return { id, name, type: 'created_time' };
+      case 'last_edited_time':
+        return { id, name, type: 'edited_time' };
+      case 'url':
+        return { id, name, type: 'url' };
+      case 'email':
+        return { id, name, type: 'email' };
+      case 'phone_number':
+        return { id, name, type: 'phone' };
+      case 'people':
+      case 'created_by':
+      case 'last_edited_by':
+        return { id, name, type: 'person' };
+      case 'files':
+        return { id, name, type: 'files' };
+      case 'select':
+        return { id, name, type: 'select', options: (c.options ?? []).map((o: Any) => o.name) };
+      case 'multi_select':
+        return { id, name, type: 'multi_select', options: (c.options ?? []).map((o: Any) => o.name) };
+      case 'status':
+        return { id, name, type: 'status', options: (c.options ?? []).map((o: Any) => o.name), groups: statusGroups(c) };
+      case 'relation': {
+        const target = c.data_source_id ?? c.database_id;
+        return { id, name, type: 'relation', relation: target ? `notion:${norm(target)}` : undefined };
+      }
+      case 'formula':
+        return { id, name, type: 'formula', formula: c.expression ?? '' };
+      case 'rollup':
+        return { id, name, type: 'rollup' }; // config is filled in once every database is read
+      default:
+        // text, unique id, verification, place...: kept as text
+        return { id, name, type: 'text' };
+    }
+  }
+
+  private async personName(u: Any): Promise<string> {
+    if (u?.name) return u.name;
+    if (u?.object === 'group') return 'Unnamed group';
+    const id = u?.id as string | undefined;
+    if (!id) return 'Unknown person';
+    if (!this.people.has(id)) {
+      let name: string | null = null;
+      try {
+        name = ((await this.client.users.retrieve({ user_id: id })) as Any).name ?? null;
+      } catch {
+        // no "read user information" capability, or the user left the workspace
+      }
+      if (!name && !this.warnedPeople) {
+        this.warnedPeople = true;
+        this.warn("Notion didn't share some people's names with this connection (it needs the capability to read user information), so they're shown as \"Notion user\" and part of their Notion id.");
+      }
+      this.people.set(id, name ?? `Notion user ${norm(id).slice(0, 8)}`);
+    }
+    return this.people.get(id)!;
+  }
+
+  private async value(pageId: string, v: Any): Promise<PropValue> {
     switch (v.type) {
       case 'number':
         return v.number;
       case 'checkbox':
         return !!v.checkbox;
       case 'date':
-        return shortDate(v.date?.start);
+        return dateValue(v.date);
       case 'created_time':
         return shortDate(v.created_time);
       case 'last_edited_time':
@@ -371,34 +434,38 @@ export class NotionApiImporter {
         return v.email ?? null;
       case 'phone_number':
         return v.phone_number ?? null;
-      case 'people':
-        return (v.people ?? []).map((p: Any) => p.name ?? 'Someone').join(', ') || null;
+      case 'people': {
+        const names: string[] = [];
+        for (const p of v.people ?? []) names.push(await this.personName(p));
+        return names.length ? names : null;
+      }
       case 'created_by':
       case 'last_edited_by':
-        return v[v.type]?.name ?? null;
+        return v[v.type] ? [await this.personName(v[v.type])] : null;
       case 'unique_id':
         return v.unique_id?.number == null ? null : `${v.unique_id.prefix ? v.unique_id.prefix + '-' : ''}${v.unique_id.number}`;
       case 'files': {
-        // Files can't live in a cell here; they go at the top of the row's page so nothing is lost.
-        const names: string[] = [];
+        const out: FileRef[] = [];
         for (const f of v.files ?? []) {
           const url = await this.keepFile(f, pageId);
-          names.push(f.name);
-          extra.push({ type: 'file', props: { url, name: f.name, caption: col.name }, children: [] } as Block);
+          if (url) out.push({ name: f.name || url.split('/').pop() || 'file', url });
         }
-        return names.join(', ') || null;
+        return out.length ? out : null;
       }
-      case 'formula': {
-        const f = v.formula ?? {};
-        const x = f[f.type];
-        return x == null ? null : f.type === 'date' ? shortDate(x.start) : String(x);
+      case 'formula':
+        return computedText(v.formula);
+      case 'rollup':
+        return computedText(v.rollup);
+      case 'verification': {
+        const x = v.verification;
+        if (!x?.state) return null;
+        const d = dateValue(x.date);
+        return `${x.state[0].toUpperCase()}${x.state.slice(1)}${d ? ` (${d.replace('/', ' → ')})` : ''}`;
       }
-      case 'rollup': {
-        const r = v.rollup ?? {};
-        if (r.type === 'number') return r.number == null ? null : String(r.number);
-        if (r.type === 'date') return shortDate(r.date?.start);
-        if (r.type === 'array') return (r.array ?? []).map((x: Any) => simpleText(x)).filter(Boolean).join(', ') || null;
-        return null;
+      case 'place': {
+        const x = v.place;
+        if (!x) return null;
+        return [x.name, x.address].filter(Boolean).join(', ') || `${x.lat}, ${x.lon}`;
       }
       default:
         return simpleText(v) || null;
@@ -516,6 +583,11 @@ export class NotionApiImporter {
         return mentionLine(b.id, d.title ?? '');
       case 'child_database':
         await this.readDatabase(b.id, page.id);
+        if (this.seen.has(norm(b.id)) && this.created.has(this.idFor(b.id)) && this.inline.has(norm(b.id))) {
+          // Inline in Notion: show the table right here, as Notion did.
+          this.progress.inlineDatabases = (this.progress.inlineDatabases ?? 0) + 1;
+          return [{ type: 'database', props: { dbId: this.idFor(b.id), viewId: '' }, children: [] } as never];
+        }
         return this.seen.has(norm(b.id)) && this.created.has(this.idFor(b.id)) ? mentionLine(b.id, d.title ?? '') : [{ type: 'paragraph', content: [{ type: 'text', text: `Linked view of a database: ${d.title ?? ''} (not imported)`, styles: { italic: true } }] as never, children: [] }];
       case 'link_to_page': {
         const target = d.page_id ?? d.database_id ?? d.comment_id;
@@ -613,31 +685,199 @@ export class NotionApiImporter {
 
   // ---------- writing ----------
 
-  private write() {
+  // ---------- databases: relations, rollups, formulas ----------
+
+  private rowCache: Map<string, Node[]> | null = null;
+  private rowsOf(db: Node): Node[] {
+    if (!this.rowCache) {
+      this.rowCache = new Map();
+      for (const n of this.nodes) {
+        if (!n.isRow || !n.parentId) continue;
+        if (!this.rowCache.has(n.parentId)) this.rowCache.set(n.parentId, []);
+        this.rowCache.get(n.parentId)!.push(n);
+      }
+    }
+    return this.rowCache.get(db.id) ?? [];
+  }
+
+  /**
+   * Turn what Notion said about relations, rollups and formulas into working columns, then check
+   * every formula and rollup against the values Notion computed. A column that can't be converted,
+   * or that would show different values here, keeps Notion's values instead (as numbers, dates,
+   * checkboxes or text), with a warning. Values are never dropped.
+   */
+  private finishDatabases() {
+    const dbs = this.nodes.filter((n) => n.kind === 'database' && n.schema);
+    const byId = new Map(dbs.map((d) => [d.id, d]));
+    const titleOfNew = new Map(this.nodes.map((n) => [n.id, n.title]));
+
     // Relations: point columns at the imported database, values at the imported rows.
-    for (const n of this.nodes) {
-      if (n.kind !== 'database' || !n.schema) continue;
-      for (const col of n.schema) {
+    for (const db of dbs) {
+      for (const col of db.schema!) {
         if (col.type !== 'relation') continue;
-        const target = col.relation?.startsWith('notion:') ? this.dsToDb.get(col.relation.slice(7)) ?? this.ids.get(col.relation.slice(7)) : undefined;
-        if (target && this.created.has(target)) col.relation = target;
+        const key = col.relation?.startsWith('notion:') ? col.relation.slice(7) : '';
+        const target = this.dsToDb.get(key) ?? this.ids.get(key);
+        if (target && byId.has(target)) col.relation = target;
         else {
-          col.type = 'text';
           delete col.relation;
-          this.warn(`The "${col.name}" relation in "${n.title}" points at a database that wasn't shared with the import, so it was kept as text.`);
+          // Keep which pages were linked: their titles when imported, else links back to Notion.
+          for (const row of this.rowsOf(db)) {
+            const v = row.props?.[col.id];
+            if (!Array.isArray(v)) continue;
+            row.props![col.id] = (v as string[]).map((nid) => {
+              const mine = this.ids.get(norm(nid));
+              return mine && this.created.has(mine) ? titleOfNew.get(mine) || 'Untitled' : `https://www.notion.so/${norm(nid)}`;
+            }).join(', ') || null;
+          }
+          col.type = 'text';
+          this.note(col, `The "${col.name}" relation in "${db.title}" points at a database that wasn't shared with the import, so it was kept as text: the titles of the linked pages, or links back to Notion for pages that weren't imported.`);
         }
       }
     }
-    const colsOf = new Map(this.nodes.filter((n) => n.schema).map((n) => [n.id, n.schema!]));
-    for (const n of this.nodes) {
-      if (!n.isRow || !n.props || !n.parentId) continue;
-      for (const col of colsOf.get(n.parentId) ?? []) {
-        const v = n.props[col.id];
-        if (!Array.isArray(v) || col.type === 'multi_select') continue;
-        if (col.type === 'relation') n.props[col.id] = v.map((x) => this.ids.get(norm(x))).filter((x): x is string => !!x && this.created.has(x));
-        else n.props[col.id] = `${v.length} linked page${v.length === 1 ? '' : 's'}`;
+    for (const db of dbs) {
+      for (const col of db.schema!) {
+        if (col.type !== 'relation') continue;
+        for (const row of this.rowsOf(db)) {
+          const v = row.props?.[col.id];
+          if (Array.isArray(v)) row.props![col.id] = (v as string[]).map((x) => this.ids.get(norm(x))).filter((x): x is string => !!x && this.created.has(x));
+        }
       }
     }
+    // Two-way relations: Notion's dual_property names the property on the other side.
+    for (const db of dbs) {
+      for (const col of db.schema!) {
+        const dual = this.meta.get(col)?.config?.dual_property;
+        if (col.type !== 'relation' || !dual || col.backCol) continue;
+        const target = byId.get(col.relation!)!;
+        const back = target.schema!.find((x) => x !== col && x.type === 'relation' && x.relation === db.id && !x.backCol && sameId(this.meta.get(x)?.notionId, dual.synced_property_id))
+          ?? target.schema!.find((x) => x !== col && x.type === 'relation' && x.relation === db.id && !x.backCol && x.name === dual.synced_property_name);
+        if (back) {
+          col.backCol = back.id;
+          back.backCol = col.id;
+        } else this.note(col, `"${col.name}" in "${db.title}" is a two-way relation in Notion, but its other side ("${dual.synced_property_name ?? '?'}") wasn't imported, so it's one-way here.`);
+      }
+    }
+    // Rollups: relation + property in the linked database + calculation.
+    for (const db of dbs) {
+      for (const col of db.schema!) {
+        if (col.type !== 'rollup') continue;
+        const c = this.meta.get(col)?.config ?? {};
+        const rel = db.schema!.find((x) => sameId(this.meta.get(x)?.notionId, c.relation_property_id)) ?? db.schema!.find((x) => x.name === c.relation_property_name);
+        const target = rel?.type === 'relation' ? byId.get(rel.relation ?? '') : undefined;
+        const tcol = target ? target.schema!.find((x) => sameId(this.meta.get(x)?.notionId, c.rollup_property_id)) ?? target.schema!.find((x) => x.name === c.rollup_property_name) : undefined;
+        const fn = ROLLUP_FNS[c.function as string];
+        if (!rel || !target) this.fallback(db, col, `its relation "${c.relation_property_name ?? '?'}" wasn't imported as a relation`);
+        else if (!tcol) this.fallback(db, col, `the property it adds up ("${c.rollup_property_name ?? '?'}") wasn't imported`);
+        else if (!fn) this.fallback(db, col, `Notion's "${String(c.function).replace(/_/g, ' ')}" calculation isn't available here`);
+        else col.rollup = { rel: rel.id, target: tcol.id, fn };
+      }
+    }
+    // Formulas: Notion may send property references as tokens instead of prop("Name").
+    for (const db of dbs) {
+      for (const col of db.schema!) {
+        if (col.type !== 'formula') continue;
+        const expr = (col.formula ?? '').replace(/\{\{notion:block_property:([^:}]+)[^}]*\}\}/g, (all, pid: string) => {
+          const t = db.schema!.find((x) => sameId(this.meta.get(x)?.notionId, pid));
+          return t ? `prop(${JSON.stringify(t.name)})` : all;
+        });
+        col.formula = expr;
+        if (/\{\{notion:/.test(expr)) {
+          this.fallback(db, col, "it refers to a property that couldn't be identified");
+          continue;
+        }
+        let tree: FNode;
+        try {
+          tree = parseFormula(expr);
+        } catch (e) {
+          this.fallback(db, col, `its formula couldn't be converted (${(e as Error).message})`);
+          continue;
+        }
+        const missing = propNames(tree).find((name) => !db.schema!.some((x) => x.name.toLowerCase() === name.toLowerCase()));
+        if (missing !== undefined) this.fallback(db, col, `it uses "${missing}", which wasn't imported`);
+      }
+    }
+    // Check every formula and rollup against Notion's own results, until nothing changes
+    // (a column falling back can change the formulas that use it).
+    for (let round = 0; round < 10; round++) {
+      const infos: DbInfo[] = dbs.map((d) => ({
+        id: d.id,
+        title: d.title,
+        schema: d.schema!,
+        rows: this.rowsOf(d).map((r) => ({ id: r.id, title: r.title, props: r.props ?? {}, created_at: r.createdAt ?? Date.now(), updated_at: r.updatedAt ?? r.createdAt ?? Date.now() })),
+      }));
+      const comp = new Computer(infos);
+      let changed = false;
+      check: for (const db of dbs) {
+        for (const col of db.schema!) {
+          if (col.type !== 'formula' && col.type !== 'rollup') continue;
+          let checked = 0;
+          for (const row of this.rowsOf(db)) {
+            const nv = row.notion?.[col.id];
+            const ours = comp.value(row.id, col);
+            const same = sameResult(nv, ours);
+            if (same === null) continue;
+            checked++;
+            if (!same) {
+              this.fallback(db, col, `it gives a different result here than in Notion (on "${row.title || 'Untitled'}": Notion ${JSON.stringify(computedText(nv) ?? '')}, here ${JSON.stringify(shown(ours))})`);
+              changed = true;
+              break check; // compute again with this column's values in place
+            }
+          }
+          const m = this.meta.get(col);
+          if (m && col.type !== 'formula' && col.type !== 'rollup') continue;
+          if (m && !checked && this.rowsOf(db).length) m.note = "Notion didn't send its results, so this couldn't be checked against Notion";
+          else if (m && checked) m.note = `matches Notion's results on all ${checked} row${checked === 1 ? '' : 's'}`;
+        }
+      }
+      if (!changed) break;
+    }
+    for (const db of dbs) {
+      const skipped = this.skipped.get(db.id) ?? [];
+      this.progress.columns.push({
+        database: db.title || 'Untitled',
+        columns: [
+          ...db.schema!.map((c) => {
+            const m = this.meta.get(c);
+            return { name: c.name, notion: m?.notionType ?? 'title', type: c.type, ...(m?.note ? { note: m.note } : {}) };
+          }),
+          ...skipped.map((name) => ({ name, notion: 'button', type: 'text' as ColumnType, note: "Buttons hold no data and Notion's API doesn't share what they do, so this column was left out" })),
+        ],
+      });
+    }
+  }
+
+  private note(col: Column, warning: string) {
+    const m = this.meta.get(col);
+    if (m) m.note = warning;
+    this.warn(warning);
+  }
+
+  /** A formula or rollup that can't work here keeps Notion's results as plain values. */
+  private fallback(db: Node, col: Column, why: string) {
+    const kinds = new Set<string>();
+    for (const row of this.rowsOf(db)) {
+      const nv = row.notion?.[col.id];
+      if (nv && nv[nv.type] != null && !(nv.type === 'array' && !nv.array.length)) kinds.add(nv.type);
+    }
+    const only = kinds.size === 1 ? [...kinds][0] : null;
+    const type: ColumnType = only === 'number' ? 'number' : only === 'boolean' ? 'checkbox' : only === 'date' ? 'date' : 'text';
+    const what = col.type === 'formula' ? 'Formula' : 'Rollup';
+    for (const row of this.rowsOf(db)) {
+      const nv = row.notion?.[col.id];
+      if (!row.props) row.props = {};
+      row.props[col.id] =
+        type === 'number' ? nv?.number ?? null : type === 'checkbox' ? !!nv?.boolean : type === 'date' ? dateValue(nv?.date) : computedText(nv);
+    }
+    const expr = col.formula;
+    col.type = type;
+    delete col.formula;
+    delete col.rollup;
+    delete col.format;
+    this.note(col, `${what} "${col.name}" in "${db.title}" was imported as Notion's results (${type === 'checkbox' ? 'checkboxes' : type === 'text' ? 'text' : type + 's'}), because ${why}.${expr ? ` Notion's formula was: ${expr}` : ''}`);
+  }
+
+  private write() {
+    this.finishDatabases();
     // Mentions of pages that weren't imported become links back to Notion.
     const fixMentions = (c: unknown): unknown => {
       if (Array.isArray(c)) return c.map(fixMentions);
@@ -664,10 +904,164 @@ export class NotionApiImporter {
         walk(n.content);
         fillTitles(n.content);
         const parentId = n.id === this.progress.rootId || n.kind === 'synced' ? null : n.parentId && this.created.has(n.parentId) ? n.parentId : this.progress.rootId;
-        this.store.create({ id: n.id, parentId, kind: n.kind, title: n.title, icon: n.icon, cover: n.cover ?? null, content: n.content, props: n.props ?? null, schema: n.schema ?? null, source: 'import', sourceRef: 'notion-api' });
+        this.store.create({
+          id: n.id, parentId, kind: n.kind, title: n.title, icon: n.icon, cover: n.cover ?? null, content: n.content, props: n.props ?? null, schema: n.schema ?? null,
+          source: 'import', sourceRef: 'notion-api', createdAt: n.createdAt, updatedAt: n.updatedAt,
+        });
         if (n.views && n.views.length > 1) this.store.setViews(n.id, n.views);
       }
     })();
+  }
+}
+
+// Notion's number formats that exist here (developers.notion.com/reference/property-object, "Number").
+const NUMBER_FORMATS: Record<string, NumberFormat | undefined> = {
+  number: 'number', number_with_commas: 'comma', percent: 'percent', dollar: 'dollar', euro: 'euro', pound: 'pound', yen: 'yen',
+};
+
+// Notion's rollup functions (the SDK's RollupFunction type) -> ours. count_per_group and
+// percent_per_group have no equivalent here.
+const ROLLUP_FNS: Record<string, RollupFn | undefined> = {
+  show_original: 'show_original', show_unique: 'show_unique', count: 'count', count_values: 'count_values', unique: 'count_unique',
+  empty: 'count_empty', not_empty: 'count_not_empty', percent_empty: 'percent_empty', percent_not_empty: 'percent_not_empty',
+  sum: 'sum', average: 'average', median: 'median', min: 'min', max: 'max', range: 'range', earliest_date: 'earliest', latest_date: 'latest',
+  date_range: 'date_range', checked: 'checked', unchecked: 'unchecked', percent_checked: 'percent_checked', percent_unchecked: 'percent_unchecked',
+};
+
+/**
+ * Status groups. Notion's status property has groups, each listing its option ids; a new status
+ * property gets the groups To-do, In progress and Complete (developers.notion.com/reference/property-object).
+ * Groups are matched by those names, then by position.
+ */
+function statusGroups(c: Any): Record<string, StatusGroup> {
+  const out: Record<string, StatusGroup> = {};
+  const nameOf = new Map<string, string>((c.options ?? []).map((o: Any) => [o.id, o.name]));
+  (c.groups ?? []).forEach((g: Any, i: number) => {
+    const n = String(g.name ?? '').toLowerCase().replace(/[^a-z]/g, '');
+    const group: StatusGroup = n === 'todo' ? 'todo' : n === 'inprogress' ? 'doing' : n === 'complete' || n === 'done' ? 'done' : i === 0 ? 'todo' : i === 1 ? 'doing' : 'done';
+    for (const id of g.option_ids ?? []) if (nameOf.has(id)) out[nameOf.get(id)!] = group;
+  });
+  for (const name of nameOf.values()) out[name] ??= 'todo';
+  return out;
+}
+
+/** Notion's created_time / last_edited_time of a page or database, kept on the imported page. */
+function times(o: Any): { createdAt?: number; updatedAt?: number } {
+  const c = Date.parse(o?.created_time ?? '');
+  const u = Date.parse(o?.last_edited_time ?? '');
+  return { ...(Number.isFinite(c) ? { createdAt: c } : {}), ...(Number.isFinite(u) ? { updatedAt: u } : {}) };
+}
+
+/** A Notion date ({start, end}) as stored here: "start" or "start/end". */
+function dateValue(d: Any): string | null {
+  const start = shortDate(d?.start);
+  if (!start) return null;
+  const end = shortDate(d?.end);
+  return end ? `${start}/${end}` : start;
+}
+
+/** A formula or rollup result from Notion as text. */
+function computedText(r: Any): string | null {
+  if (!r) return null;
+  switch (r.type) {
+    case 'number':
+      return r.number == null ? null : String(r.number);
+    case 'string':
+      return r.string || null;
+    case 'boolean':
+      return r.boolean == null ? null : r.boolean ? 'Yes' : 'No';
+    case 'date': {
+      const d = dateValue(r.date);
+      return d ? d.replace('/', ' → ') : null;
+    }
+    case 'array':
+      return arrayItems(r.array).join(', ') || null;
+    default:
+      return null; // unsupported, incomplete
+  }
+}
+
+function arrayItems(a: Any[] | undefined): string[] {
+  return (a ?? []).map((x: Any) => (x?.type === 'date' ? dateValue(x.date) ?? '' : x?.type === 'formula' ? computedText(x.formula) ?? '' : simpleText(x))).filter(Boolean);
+}
+
+const sameId = (a: string | undefined, b: string | undefined) => {
+  if (!a || !b) return false;
+  const d = (x: string) => {
+    try {
+      return decodeURIComponent(x);
+    } catch {
+      return x;
+    }
+  };
+  return a === b || d(a) === d(b);
+};
+
+/** Names used as prop("Name") in a formula (not prop() on a linked page). */
+function propNames(n: FNode, out: string[] = []): string[] {
+  switch (n.t) {
+    case 'call':
+      if (n.name === 'prop' && n.args.length === 1 && n.args[0].t === 'str') out.push(n.args[0].v);
+      n.args.forEach((a) => propNames(a, out));
+      break;
+    case 'list':
+      n.items.forEach((a) => propNames(a, out));
+      break;
+    case 'un':
+      propNames(n.a, out);
+      break;
+    case 'bin':
+      propNames(n.a, out);
+      propNames(n.b, out);
+      break;
+    case 'cond':
+      propNames(n.c, out);
+      propNames(n.a, out);
+      propNames(n.b, out);
+      break;
+  }
+  return out;
+}
+
+function shown(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (Array.isArray(v)) return v.map((x) => shown(x)).join(', ');
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  return String(v);
+}
+
+const squash = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/** Does our computed value match Notion's result? null when Notion gave nothing to compare. */
+function sameResult(nv: Any, ours: unknown): boolean | null {
+  if (!nv || !nv.type) return null;
+  const empty = ours === null || ours === undefined || ours === '' || (Array.isArray(ours) && !ours.length);
+  switch (nv.type) {
+    case 'number': {
+      if (nv.number == null) return empty;
+      const n = typeof ours === 'number' ? ours : typeof ours === 'string' && ours.trim() ? Number(ours) : NaN;
+      return Number.isFinite(n) && Math.abs(n - nv.number) <= 1e-9 * Math.max(1, Math.abs(nv.number));
+    }
+    case 'boolean':
+      return (nv.boolean === true) === (ours === true);
+    case 'string':
+      return squash(nv.string ?? '') === squash(shown(ours));
+    case 'date': {
+      const want = dateValue(nv.date);
+      if (!want) return empty;
+      if (typeof ours !== 'string') return false;
+      if (ours === want) return true;
+      // one side without a time of day: compare the days
+      const day = (s: string) => s.split('/').map((x) => x.slice(0, 10)).join('/');
+      return (!want.includes('T') || !ours.includes('T')) && day(want) === day(ours);
+    }
+    case 'array': {
+      const a = arrayItems(nv.array).map(squash).sort();
+      const b = (Array.isArray(ours) ? ours : empty ? [] : [ours]).map((x) => squash(shown(x))).filter(Boolean).sort();
+      return a.length === b.length && a.every((x, i) => x === b[i]);
+    }
+    default:
+      return null; // unsupported / incomplete: Notion didn't compute it for the API
   }
 }
 
