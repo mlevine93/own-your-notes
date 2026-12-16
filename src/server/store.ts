@@ -26,6 +26,8 @@ export type PageRow = {
   cover: string | null;
   favorite: number | null;
   template: number;
+  workspace_id: string;
+  created_by: string | null;
   position: number;
   head_rev: number;
   props: string | null;
@@ -94,16 +96,17 @@ export class Store extends EventEmitter {
     };
   }
 
-  /** Every live page with just what the sidebar needs. */
-  tree() {
+  /** Every live page with just what the sidebar needs. `favorite` is that person's own Favorites order. */
+  tree(userId = 'owner') {
     return this.db
       .prepare(
-        `SELECT p.id, p.parent_id, p.kind, p.title, p.icon, p.position, p.favorite, p.updated_at,
+        `SELECT p.id, p.parent_id, p.kind, p.title, p.icon, p.position, f.position AS favorite, p.updated_at, p.workspace_id,
                 (parent.kind = 'database') AS is_row
          FROM pages p LEFT JOIN pages parent ON parent.id = p.parent_id
+         LEFT JOIN favorites f ON f.page_id = p.id AND f.user_id = ?
          WHERE p.deleted_at IS NULL AND p.template = 0 ORDER BY p.position, p.created_at`,
       )
-      .all()
+      .all(userId)
       .map((r: any) => ({ ...r, is_row: !!r.is_row }));
   }
 
@@ -146,13 +149,18 @@ export class Store extends EventEmitter {
     source?: string;
     id?: string;
     template?: boolean;
+    /** Top-level pages only; pages inside another page always join its workspace. */
+    workspaceId?: string;
+    createdBy?: string | null;
   }): Page {
     const id = input.id ?? crypto.randomUUID();
     const t = this.now();
     const parentId = input.parentId ?? null;
+    let workspaceId = input.workspaceId ?? 'default';
     if (parentId) {
       const p = this.row(parentId);
       if (!p || p.deleted_at) throw new BadRequest('Parent page does not exist');
+      workspaceId = p.workspace_id;
     }
     const position =
       input.position ??
@@ -167,8 +175,8 @@ export class Store extends EventEmitter {
     this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO pages (id, parent_id, kind, title, icon, cover, position, head_rev, props, schema, source_ref, created_at, updated_at, template)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO pages (id, parent_id, kind, title, icon, cover, position, head_rev, props, schema, source_ref, created_at, updated_at, template, workspace_id, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -184,10 +192,13 @@ export class Store extends EventEmitter {
           t,
           t,
           input.template ? 1 : 0,
+          workspaceId,
+          input.createdBy ?? null,
         );
       this.insertRevision(id, 1, title, content, input.props ?? null, input.source ?? 'create', null);
       this.index(id, title, content);
     })();
+    this.emit('created', id, parentId);
     this.changed();
     return this.get(id);
   }
@@ -317,6 +328,11 @@ export class Store extends EventEmitter {
       }
     }
     const now = this.now();
+    // A page moved under a page of another workspace joins that workspace, with everything inside it.
+    const followWs = () => {
+      const ws = parentId ? this.row(parentId)!.workspace_id : r.workspace_id;
+      if (ws !== r.workspace_id) this.setWorkspace(id, ws);
+    };
     if (typeof place === 'object' && place) {
       // Renumber the whole sibling list so the order is exact even when old positions tie.
       const sibs = this.children(parentId).filter((s) => s.id !== id).map((s) => s.id);
@@ -328,6 +344,7 @@ export class Store extends EventEmitter {
         sibs.forEach((sid, i) => set.run(i + 1, sid));
         this.db.prepare('UPDATE pages SET parent_id = ?, updated_at = ? WHERE id = ?').run(parentId, now, id);
       })();
+      followWs();
       this.changed();
       return;
     }
@@ -337,6 +354,7 @@ export class Store extends EventEmitter {
         .prepare(`SELECT MAX(position) m FROM pages WHERE ${parentId ? 'parent_id = ?' : 'parent_id IS NULL'}`)
         .get(...(parentId ? [parentId] : [])) as { m: number | null }).m ?? 0) + 1;
     this.db.prepare('UPDATE pages SET parent_id = ?, position = ?, updated_at = ? WHERE id = ?').run(parentId, pos, now, id);
+    followWs();
     this.changed();
   }
 
@@ -390,13 +408,24 @@ export class Store extends EventEmitter {
   }
 
   /** Add to or take off the Favorites list. New favorites go to the bottom. */
-  setFavorite(id: string, on: boolean) {
+  /** Favorites belong to each person (the old pages.favorite column is no longer read). */
+  setFavorite(id: string, on: boolean, userId = 'owner') {
     const r = this.row(id);
     if (!r || r.deleted_at) throw new NotFound('Page not found');
-    const val = on
-      ? (r.favorite ?? ((this.db.prepare('SELECT MAX(favorite) m FROM pages').get() as { m: number | null }).m ?? 0) + 1)
-      : null;
-    this.db.prepare('UPDATE pages SET favorite = ? WHERE id = ?').run(val, id);
+    if (on) {
+      const m = (this.db.prepare('SELECT MAX(position) m FROM favorites WHERE user_id = ?').get(userId) as { m: number | null }).m ?? 0;
+      this.db.prepare('INSERT INTO favorites (user_id, page_id, position) VALUES (?, ?, ?) ON CONFLICT DO NOTHING').run(userId, id, m + 1);
+    } else {
+      this.db.prepare('DELETE FROM favorites WHERE user_id = ? AND page_id = ?').run(userId, id);
+    }
+    this.changed();
+  }
+
+  /** Put a page and everything inside it in another workspace (used when moving across workspaces and after imports). */
+  setWorkspace(id: string, workspaceId: string) {
+    this.db.transaction(() => {
+      for (const pid of this.subtree(id)) this.db.prepare('UPDATE pages SET workspace_id = ? WHERE id = ?').run(workspaceId, pid);
+    })();
     this.changed();
   }
 

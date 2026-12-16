@@ -744,6 +744,7 @@ test('publish panel fits a phone screen', async ({ browser }) => {
   expect(overflow).toBeLessThanOrEqual(0);
   await shot(page, '22-publish-phone.png');
   await ctx.close();
+});
 
 test('presence: two devices see each other on a page, a remote cursor shows a name, closing one removes it', async ({ browser }) => {
   const EDGE_WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';

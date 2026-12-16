@@ -17,7 +17,10 @@ import { importNotionFolder, type ImportReport } from './import/notion.js';
 import { NotionApiImporter, explain, type ApiImportProgress } from './import/notion-api.js';
 import { layout, pageMarkdown, databaseCsv } from './render.js';
 import { Collab } from './collab.js';
-import { pageRoutes } from './routes.js';
+import { pageRoutes, askedWorkspace } from './routes.js';
+import { teamRoutes } from './team-routes.js';
+import { Access, Forbidden } from './access.js';
+import { Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
 import { PublicPages, PUB_CSS, pubHeaders } from './publish-html.js';
 
 export type AppOptions = {
@@ -53,58 +56,163 @@ export function createApp(opts: AppOptions) {
     return good.length === got.length && timingSafeEqual(good, got);
   };
 
-  const collab = new Collab(
-    store,
-    (cookieHeader) => {
-      if (!opts.password) return true;
-      const m = (cookieHeader ?? '').match(/(?:^|;\s*)oyn=([^;]+)/);
-      return !!m && verify(decodeURIComponent(m[1]));
-    },
-    opts.collabDebounceMs ?? 1500,
-  );
+  const access = new Access(store);
+  const sessions = new Sessions(db);
+  // Before accounts are turned on, the app works as it always did: one owner, guarded by
+  // OYN_PASSWORD if set (else only reachable from this computer). After, everyone signs in.
+  const legacyOk = (cookieHeader?: string) => !opts.password || verify(cookieValue(cookieHeader, 'oyn'));
+  const whoFromCookies = (cookieHeader?: string): string | null =>
+    access.accountsOn() ? sessions.user(cookieValue(cookieHeader, SESSION_COOKIE)) : legacyOk(cookieHeader) ? 'owner' : null;
+  const who = (c: Context): string => c.get('userId' as never) as string;
+  const startSession = (c: Context, userId: string) => {
+    setCookie(c, SESSION_COOKIE, sessions.create(userId), { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 60 * 60 * 24 * SESSION_DAYS });
+  };
+
+  const collab = new Collab(store, (cookieHeader) => whoFromCookies(cookieHeader), opts.collabDebounceMs ?? 1500, (userId, pageId) => access.role(userId, pageId));
 
   const app = new Hono();
 
   app.onError((err, c) => {
     if (err instanceof NotFound) return c.json({ error: err.message }, 404);
     if (err instanceof BadRequest) return c.json({ error: err.message }, 400);
+    if (err instanceof Forbidden) return c.json({ error: err.message }, 403);
     console.error(err);
     return c.json({ error: 'Something went wrong on the server. Your notes were not changed.' }, 500);
   });
 
-  // ----- auth (only when a password is configured) -----
-  app.get('/api/session', (c) => c.json({ needsPassword: !!opts.password, signedIn: !opts.password || verify(getCookie(c, 'oyn')) }));
+  // ----- sign-in -----
+  app.get('/api/session', (c) => {
+    const accounts = access.accountsOn();
+    const userId = whoFromCookies(c.req.header('cookie'));
+    const u = userId ? access.user(userId) : undefined;
+    return c.json({
+      needsPassword: !accounts && !!opts.password,
+      accounts,
+      signedIn: !!userId,
+      // `me` only exists once accounts are on; before that every device is the same owner.
+      me: accounts && u ? { ...access.publicUser(u), isAdmin: !!u.is_admin } : null,
+      isAdmin: !!u?.is_admin,
+      workspaces: userId ? access.workspacesOf(userId) : [],
+    });
+  });
   app.post('/api/login', async (c) => {
-    const { password }: any = await c.req.json().catch(() => ({ password: "" }));
+    const b: any = await c.req.json().catch(() => ({}));
+    if (access.accountsOn()) {
+      const u = typeof b.email === 'string' ? access.userByEmail(b.email) : undefined;
+      if (!u || u.disabled_at || !verifyPassword(String(b.password ?? ''), u.password)) return c.json({ error: 'Wrong email or password' }, 401);
+      startSession(c, u.id);
+      return c.json({ ok: true });
+    }
     if (!opts.password) return c.json({ ok: true });
-    const a = Buffer.from(String(password ?? ''));
-    const b = Buffer.from(opts.password);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) return c.json({ error: 'Wrong password' }, 401);
+    const a = Buffer.from(String(b.password ?? ''));
+    const pw = Buffer.from(opts.password);
+    if (a.length !== pw.length || !timingSafeEqual(a, pw)) return c.json({ error: 'Wrong password' }, 401);
     setCookie(c, 'oyn', sign(`u:${Date.now()}`), { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 60 * 60 * 24 * 90 });
     return c.json({ ok: true });
   });
   app.post('/api/logout', (c) => {
+    sessions.end(getCookie(c, SESSION_COOKIE));
+    deleteCookie(c, SESSION_COOKIE, { path: '/' });
     deleteCookie(c, 'oyn', { path: '/' });
     return c.json({ ok: true });
   });
+
+  // Invite links work before sign-in: they show who invited you, then make your account.
+  app.get('/api/invites/:token', async (c) => {
+    const inv = await access.invite(c.req.param('token'));
+    if (!inv) return c.json({ error: 'This invite link isn’t valid. Ask for a new one.' }, 404);
+    const userId = whoFromCookies(c.req.header('cookie'));
+    return c.json({
+      usable: inv.usable,
+      workspace: inv.workspace,
+      role: inv.role,
+      page: inv.page,
+      pageRole: inv.page_role,
+      inviter: inv.inviter,
+      email: inv.email,
+      signedIn: !!userId && access.accountsOn(),
+      me: userId && access.accountsOn() ? access.publicUser(access.user(userId)!) : null,
+    });
+  });
+  app.post('/api/invites/:token/accept', async (c) => {
+    if (!access.accountsOn()) throw new BadRequest('This server doesn’t have accounts turned on.');
+    const token = c.req.param('token');
+    let userId = whoFromCookies(c.req.header('cookie'));
+    if (!userId) {
+      const inv = await access.invite(token);
+      if (!inv?.usable) throw new BadRequest('This invite link has expired or was already used. Ask for a new one.');
+      const b: any = await c.req.json().catch(() => ({}));
+      checkPassword(b.password);
+      const u = access.createUser({ name: b.name, email: b.email, passwordHash: hashPassword(b.password) });
+      userId = u.id;
+      try {
+        const r = await access.accept(token, userId);
+        startSession(c, userId);
+        return c.json(r);
+      } catch (e) {
+        db.prepare('DELETE FROM users WHERE id = ?').run(userId); // nothing else points at it yet
+        throw e;
+      }
+    }
+    return c.json(await access.accept(token, userId));
+  });
+
   const guard = async (c: Context, next: () => Promise<void>) => {
-    if (opts.password && !verify(getCookie(c, 'oyn'))) return c.json({ error: 'Sign in first' }, 401);
+    const userId = whoFromCookies(c.req.header('cookie'));
+    if (!userId) return c.json({ error: 'Sign in first' }, 401);
+    c.set('userId' as never, userId as never);
     await next();
   };
+  const open = new Set(['/api/session', '/api/login', '/api/logout', '/api/health']);
   app.use('/api/*', async (c, next) => {
-    if (c.req.path === '/api/session' || c.req.path === '/api/login' || c.req.path === '/api/health') return next();
+    if (open.has(c.req.path) || c.req.path.startsWith('/api/invites/')) return next();
     return guard(c, next) as never;
   });
   app.use('/files/*', guard as never);
+  // Server-wide tools (backups, full export, imports) are for the person who runs the server.
+  const serverAdmin = async (c: Context, next: () => Promise<void>) => {
+    if (!access.user(who(c))?.is_admin) return c.json({ error: 'Only the person who runs this server can do that.' }, 403);
+    await next();
+  };
+  for (const p of ['/api/import/*', '/api/export', '/api/status', '/api/snapshots']) app.use(p, serverAdmin as never);
+
+  // Turn on accounts: the owner picks their email and password. From then on everyone signs in.
+  app.post('/api/setup', async (c) => {
+    if (access.accountsOn()) throw new BadRequest('Accounts are already on.');
+    if (who(c) !== 'owner') throw new Forbidden('Only the owner can turn on accounts.');
+    const b: any = await c.req.json().catch(() => ({}));
+    access.updateUser('owner', { name: b.name, email: b.email, passwordHash: hashPassword(b.password) });
+    startSession(c, 'owner');
+    if (opts.password) console.log('Accounts are on. OYN_PASSWORD is no longer used to sign in; people sign in with their own email and password.');
+    return c.json({ ok: true });
+  });
+  app.patch('/api/account', async (c) => {
+    if (!access.accountsOn()) throw new BadRequest('Turn on accounts first.');
+    const b: any = await c.req.json().catch(() => ({}));
+    const id = who(c);
+    const full = access.userByEmail(access.user(id)!.email ?? '')!;
+    if (b.password !== undefined || b.email !== undefined) {
+      if (!verifyPassword(String(b.currentPassword ?? ''), full.password)) throw new BadRequest('Your current password isn’t right.');
+    }
+    access.updateUser(id, {
+      ...(b.name !== undefined ? { name: b.name } : {}),
+      ...(b.email !== undefined ? { email: b.email } : {}),
+      ...(b.password !== undefined ? { passwordHash: hashPassword(b.password) } : {}),
+    });
+    if (b.password !== undefined) sessions.endOthers(id, getCookie(c, SESSION_COOKIE));
+    return c.json(access.publicUser(access.user(id)!));
+  });
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
   pageRoutes(app, store, {
+    userId: who,
     gen: (id) => collab.gen(id),
     refresh: (id) => collab.refresh(id),
     flush: (id) => collab.flush(id),
     beforeEmptyTrash: () => snapshots.take(),
   });
+  teamRoutes(app, store, who);
   app.get('/api/pages/:id/markdown', async (c) => {
     const id = c.req.param('id');
     collab.flush(id);
@@ -123,6 +231,8 @@ export function createApp(opts: AppOptions) {
     const f = form.get('file');
     if (!(f instanceof File)) throw new BadRequest('No file');
     if (f.size > 200 * 1024 * 1024) throw new BadRequest('Files up to 200 MB for now');
+    const pageId = (form.get('pageId') as string) || null;
+    if (pageId) access.need(who(c), pageId, 'edit');
     const row = files.put(Buffer.from(await f.arrayBuffer()), f.name || 'file', (form.get('pageId') as string) || null, f.type || undefined);
     return c.json({ id: row.id, url: Files.url(row) });
   });
@@ -139,7 +249,11 @@ export function createApp(opts: AppOptions) {
       'X-Content-Type-Options': 'nosniff',
     });
   };
-  app.get('/files/:id/:name', (c) => sendFile(c, c.req.param('id'), 'private, max-age=31536000, immutable'));
+  app.get('/files/:id/:name', (c) => {
+    const f = files.get(c.req.param('id'));
+    if (f?.page_id && store.row(f.page_id) && !access.role(who(c), f.page_id)) return c.text('Not found', 404);
+    return sendFile(c, c.req.param('id'), 'private, max-age=31536000, immutable');
+  });
 
   // ----- published pages: public, read-only, no sign-in (outside /api and /files, so the guard never sees them) -----
   const pub = new PublicPages(store);
@@ -159,6 +273,22 @@ export function createApp(opts: AppOptions) {
 
   // ----- import -----
   let importing = false;
+  /** Imported top-level pages land in the workspace the importer is looking at. */
+  const intoWorkspace = (c: Context, onlyImported = true) => {
+    const wsId = access.pickWorkspace(who(c), askedWorkspace(c));
+    const r = access.memberRole(wsId, who(c));
+    if (r !== 'owner' && r !== 'admin') throw new Forbidden('Only workspace owners and admins can import.');
+    const roots: string[] = [];
+    const onCreated = (id: string, parentId: string | null) => { if (!parentId) roots.push(id); };
+    store.on('created', onCreated);
+    return () => {
+      store.off('created', onCreated);
+      for (const id of roots) {
+        const row = store.row(id);
+        if (row && (row.source_ref || !onlyImported) && row.workspace_id !== wsId) store.setWorkspace(id, wsId);
+      }
+    };
+  };
   app.post('/api/import/notion', async (c) => {
     if (importing) return c.json({ error: 'An import is already running' }, 409);
     importing = true;
@@ -176,7 +306,12 @@ export function createApp(opts: AppOptions) {
       } catch (e) {
         throw new BadRequest(`That file could not be opened as a zip: ${(e as Error).message}`);
       }
-      report = await importNotionFolder(store, files, work);
+      const done = intoWorkspace(c, false);
+      try {
+        report = await importNotionFolder(store, files, work);
+      } finally {
+        done();
+      }
       return c.json(report);
     } finally {
       importing = false;
@@ -194,11 +329,19 @@ export function createApp(opts: AppOptions) {
     const token = (body.token ?? '').trim();
     if (!/^[\x21-\x7e]{20,300}$/.test(token)) throw new BadRequest('Paste the API token from your Notion connection’s Configuration tab.');
     importing = true;
+    let done: () => void;
+    try {
+      done = intoWorkspace(c);
+    } catch (e) {
+      importing = false;
+      throw e;
+    }
     const job = new NotionApiImporter(store, files, token, opts.notionApi);
     apiJob = job.progress;
     snapshots.take(); // safety copy before a large change
     job
       .run()
+      .finally(() => done())
       .catch((e) => {
         job.progress.phase = 'failed';
         job.progress.error = explain(e);

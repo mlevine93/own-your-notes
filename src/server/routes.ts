@@ -3,6 +3,7 @@
 import type { Context, Hono } from 'hono';
 import { Store, NotFound, BadRequest, type Column } from './store.js';
 import { Publisher } from './publish.js';
+import { Access, Forbidden, atLeast, type Role } from './access.js';
 
 export type RouteHooks = {
   gen: (id: string) => string | undefined;
@@ -12,26 +13,81 @@ export type RouteHooks = {
   beforeEmptyTrash: () => unknown;
   /** May this request publish or unpublish the page? Defaults to yes (one user per server today). */
   canPublish?: (c: Context, pageId: string) => boolean;
+  /** Who is asking. Without accounts (and in the preview) it's always the one owner. */
+  userId?: (c: Context) => string;
 };
 
+/** The workspace a request is about: the X-Workspace header, else the person's first workspace. */
+export const askedWorkspace = (c: Context) => c.req.header('x-workspace') || c.req.query('ws') || null;
+
 export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
+  const access = new Access(store);
+  const me = (c: Context) => (hooks.userId ? hooks.userId(c) : 'owner');
+  const ws = (c: Context) => access.pickWorkspace(me(c), askedWorkspace(c));
+  const visible = (c: Context) => access.visible(me(c), ws(c));
+
+  // Every route about one page checks the person's access to it first.
+  // Reading needs view; changing needs edit; sharing and publishing need full.
+  // Routes added later under /api/pages/:id get the same check (comments set their own below).
+  const PAGE = /^\/api\/(pages|databases)\/([^/]+)(\/.*)?$/;
+  app.use('/api/pages/*', async (c, next) => {
+    const m = PAGE.exec(c.req.path);
+    if (!m) return next();
+    const [, , id, sub = ''] = m;
+    const method = c.req.method;
+    let need: Role = 'edit';
+    if (method === 'GET' || method === 'HEAD') need = 'view';
+    else if (sub === '/favorite' || sub === '/duplicate') need = 'view';
+    else if (sub.startsWith('/comments')) need = 'comment';
+    else if (sub === '/publish' || sub.startsWith('/sharing')) need = 'full';
+    c.set('role' as never, access.need(me(c), id, need) as never);
+    return next();
+  });
+  app.use('/api/databases/*', async (c, next) => {
+    const m = PAGE.exec(c.req.path);
+    if (!m) return next();
+    access.need(me(c), m[2], c.req.method === 'GET' ? 'view' : 'edit');
+    return next();
+  });
+
   // ----- pages -----
-  app.get('/api/tree', (c) => c.json(store.tree()));
+  app.get('/api/tree', (c) => {
+    const vis = visible(c);
+    const items = store
+      .tree(me(c))
+      .filter((t: any) => vis.has(t.id))
+      .map((t: any) => {
+        const v = vis.get(t.id)!;
+        // A page whose parent you can't open shows at the top of your sidebar.
+        const top = !t.parent_id || !vis.has(t.parent_id);
+        return { ...t, parent_id: top ? null : t.parent_id, role: v.role, section: top ? v.section : undefined };
+      });
+    return c.json(items);
+  });
   app.post('/api/pages', async (c) => {
     const b: any = await c.req.json();
     const template = b.template === true;
+    const parentId = template ? null : typeof b.parentId === 'string' ? b.parentId : null;
+    const userId = me(c);
+    const wsId = ws(c);
+    if (parentId) access.need(userId, parentId, 'edit');
+    else if (access.memberRole(wsId, userId) === 'guest') throw new Forbidden('Guests can add pages inside pages shared with them.');
     const page = store.create({
-      parentId: template ? null : b.parentId ?? null,
+      parentId,
       template,
       title: typeof b.title === 'string' ? b.title : '',
       kind: b.kind === 'database' && !template ? 'database' : 'page',
       props: b.props ?? null,
       content: Array.isArray(b.content) ? b.content : [],
+      workspaceId: wsId,
+      createdBy: userId,
     });
+    // Top-level pages start private unless made in the Workspace section; templates are for everyone.
+    if (!parentId) access.placeNewPage(page.id, userId, template || b.section === 'workspace' ? 'workspace' : 'private');
     return c.json(page, 201);
   });
   app.get('/api/pages/:id', (c) => {
-    const page = store.get(c.req.param('id'));
+    const page = { ...store.get(c.req.param('id')), role: c.get('role' as never) as Role };
     // ?copy=1 is the background copy for offline reading: it doesn't open a live document.
     if (c.req.query('copy')) return c.json(page);
     return c.json({ ...page, gen: hooks.gen(page.id) });
@@ -69,19 +125,47 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
       b.before !== undefined
         ? { before: typeof b.before === 'string' ? b.before : null }
         : typeof b.position === 'number' ? b.position : undefined;
-    store.move(c.req.param('id'), parentId, place);
+    const id = c.req.param('id');
+    const userId = me(c);
+    if (parentId) access.need(userId, parentId, 'edit');
+    const row = store.row(id)!;
+    if (!parentId && row.parent_id) {
+      // Out to the top level: it keeps who it was shared with, and the mover keeps access.
+      if (access.memberRole(row.workspace_id, userId) === 'guest') throw new Forbidden('Guests can’t move pages to the top level.');
+      const had = access.role(userId, id);
+      store.move(id, parentId, place);
+      if (!atLeast(access.role(userId, id), had ?? 'full')) access.share(id, `user:${userId}`, had ?? 'full');
+      return c.json({ ok: true });
+    }
+    store.move(id, parentId, place);
     return c.json({ ok: true });
   });
   app.post('/api/pages/:id/duplicate', async (c) => {
     const b: any = await c.req.json().catch(() => ({}));
-    await hooks.flush?.(c.req.param('id'));
-    const page = store.duplicate(c.req.param('id'), {
+    const srcId = c.req.param('id');
+    const src = store.row(srcId)!;
+    const userId = me(c);
+    const target = b.parentId !== undefined ? (typeof b.parentId === 'string' ? b.parentId : null) : b.asTemplate === true ? null : src.parent_id;
+    if (target) access.need(userId, target, 'edit');
+    else if (access.memberRole(src.workspace_id, userId) === 'guest') throw new Forbidden('Guests can’t add top-level pages.');
+    await hooks.flush?.(srcId);
+    const page = store.duplicate(srcId, {
       asTemplate: b.asTemplate === true,
       ...(b.parentId !== undefined ? { parentId: typeof b.parentId === 'string' ? b.parentId : null } : {}),
     });
+    const copy = store.row(page.id)!;
+    if (copy.workspace_id !== src.workspace_id && !copy.parent_id) store.setWorkspace(page.id, src.workspace_id);
+    if (!copy.parent_id) {
+      // A top-level copy goes where the original was: the workspace section, or private to you.
+      const sec = b.asTemplate === true ? 'workspace' : access.visible(userId, src.workspace_id).get(srcId)?.section === 'workspace' ? 'workspace' : 'private';
+      access.placeNewPage(page.id, userId, sec);
+    }
     return c.json(page);
   });
-  app.get('/api/templates', (c) => c.json(store.templates()));
+  app.get('/api/templates', (c) => {
+    const vis = visible(c);
+    return c.json(store.templates().filter((t) => vis.has(t.id)));
+  });
   // Fill a page from a template. The page's earlier state stays in its History.
   app.post('/api/pages/:id/apply-template', async (c) => {
     const b: any = await c.req.json();
@@ -89,6 +173,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     await hooks.flush?.(id);
     await hooks.flush?.(String(b.templateId));
     const page = store.get(id);
+    access.need(me(c), String(b.templateId), 'view');
     const tpl = store.get(String(b.templateId));
     if (!tpl.template || tpl.deleted_at) throw new BadRequest('That template is gone');
     const r = store.save(id, {
@@ -105,7 +190,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
   app.post('/api/pages/:id/favorite', async (c) => {
     const b: any = await c.req.json();
     if (typeof b.on !== 'boolean') throw new BadRequest('on must be true or false');
-    store.setFavorite(c.req.param('id'), b.on);
+    store.setFavorite(c.req.param('id'), b.on, me(c));
     return c.json({ ok: true });
   });
   app.delete('/api/pages/:id', (c) => {
@@ -116,7 +201,10 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     store.restore(c.req.param('id'));
     return c.json({ ok: true });
   });
-  app.get('/api/pages/:id/backlinks', (c) => c.json(store.backlinks(c.req.param('id'))));
+  app.get('/api/pages/:id/backlinks', (c) => {
+    const userId = me(c);
+    return c.json(store.backlinks(c.req.param('id')).filter((b) => access.role(userId, b.id)));
+  });
   app.get('/api/pages/:id/history', (c) => c.json(store.history(c.req.param('id'))));
   app.get('/api/pages/:id/history/:rev', (c) => c.json(store.revision(c.req.param('id'), Number(c.req.param('rev')))));
   app.post('/api/pages/:id/history/:rev/restore', async (c) => {
@@ -125,12 +213,20 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     return c.json(r);
   });
 
-  app.get('/api/trash', (c) => c.json(store.trashList()));
+  // Trash shows what you could edit; emptying it only deletes what you have full access to.
+  app.get('/api/trash', (c) => {
+    const vis = visible(c);
+    return c.json((store.trashList() as { id: string }[]).filter((t) => atLeast(vis.get(t.id)?.role, 'edit')));
+  });
   app.post('/api/trash/empty', async (c) => {
     const b: any = await c.req.json().catch(() => ({}));
     if (b.confirm !== 'DELETE') throw new BadRequest('Type DELETE to confirm');
     hooks.beforeEmptyTrash(); // one last safety copy before the only hard delete in the app
-    return c.json({ deleted: store.emptyTrash(Array.isArray(b.ids) ? b.ids : undefined) });
+    const vis = visible(c);
+    const mine = (store.trashList() as { id: string }[]).map((t) => t.id).filter((id) => atLeast(vis.get(id)?.role, 'full'));
+    const ids = Array.isArray(b.ids) ? b.ids.filter((id: unknown) => typeof id === 'string' && mine.includes(id)) : mine;
+    if (!ids.length) return c.json({ deleted: 0 });
+    return c.json({ deleted: store.emptyTrash(ids) });
   });
 
   // ----- publish to the web (the public pages themselves are served by app.ts at /pub/...) -----
@@ -144,7 +240,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
   const mayPublish = (c: Context, id: string) => {
     const row = store.row(id);
     if (!row || row.deleted_at) throw new NotFound('Page not found');
-    return hooks.canPublish ? hooks.canPublish(c, id) : true;
+    return hooks.canPublish ? hooks.canPublish(c, id) : atLeast(access.role(me(c), id), 'full');
   };
   app.get('/api/pages/:id/publish', (c) => {
     if (!store.row(c.req.param('id'))) throw new NotFound('Page not found');
@@ -167,7 +263,10 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     return c.json(pubStatus(id));
   });
 
-  app.get('/api/search', (c) => c.json(store.search(c.req.query('q') ?? '')));
+  app.get('/api/search', (c) => {
+    const vis = visible(c);
+    return c.json((store.search(c.req.query('q') ?? '', 300) as { id: string }[]).filter((r) => vis.has(r.id)).slice(0, 30));
+  });
 
   // ----- databases -----
   app.get('/api/databases/:id', (c) => c.json(store.database(c.req.param('id'))));

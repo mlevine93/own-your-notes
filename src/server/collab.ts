@@ -28,12 +28,27 @@ export class Collab {
   hocuspocus: Hocuspocus;
   private wss = new WebSocketServer({ noServer: true });
 
-  constructor(private store: Store, private isAllowed: (cookieHeader: string | undefined) => boolean, debounceMs = 1500) {
+  /**
+   * `who` names the signed-in person for a WebSocket's cookies (true = the one owner, for tests).
+   * `role` says what they may do on a page: no role = can't open it; view or comment = read-only.
+   */
+  constructor(
+    private store: Store,
+    private who: (cookieHeader: string | undefined) => string | null | boolean,
+    debounceMs = 1500,
+    private role: (userId: string, pageId: string) => string | null = () => 'full',
+  ) {
     this.hocuspocus = new Hocuspocus({
       debounce: debounceMs,
       maxDebounce: 10_000,
       quiet: true,
-      // Access is checked at the WebSocket upgrade (same cookie as the rest of the app).
+      // Sign-in is checked at the WebSocket upgrade (same cookie as the rest of the app);
+      // access to each page is checked here, when the browser asks for that page.
+      onConnect: async ({ documentName, context, connectionConfig }) => {
+        const r = this.role((context as any)?.userId ?? 'owner', documentName);
+        if (!r) throw new Error('No access to this page');
+        if (r === 'view' || r === 'comment') connectionConfig.readOnly = true;
+      },
       onLoadDocument: async ({ documentName, document }) => {
         const row = this.store.row(documentName);
         if (!row || row.deleted_at) throw new Error('Page not found');
@@ -120,7 +135,9 @@ export class Collab {
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
       const url = new URL(req.url ?? '/', 'http://localhost');
       if (url.pathname !== '/collab') return;
-      if (!this.isAllowed(req.headers.cookie)) {
+      const who = this.who(req.headers.cookie);
+      const userId = who === true ? 'owner' : who || null;
+      if (!userId) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
         return;
@@ -129,7 +146,7 @@ export class Collab {
         const headers = new Headers();
         for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
         const request = new Request(`http://localhost${req.url}`, { headers });
-        const conn = this.hocuspocus.handleConnection(ws as never, request, { clientId: url.searchParams.get('client') ?? undefined });
+        const conn = this.hocuspocus.handleConnection(ws as never, request, { clientId: url.searchParams.get('client') ?? undefined, userId });
         ws.on('message', (data: Buffer | ArrayBuffer | Buffer[]) => {
           const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
           conn.handleMessage(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));

@@ -94,6 +94,74 @@ export const MIGRATIONS: string[] = [
     published_at INTEGER NOT NULL
   );
   `,
+  `
+  -- People, workspaces and sharing. A fresh or upgraded install has one workspace and one owner;
+  -- until the owner turns on accounts (sets an email and password) the app works exactly as before.
+  CREATE TABLE users (
+    id         TEXT PRIMARY KEY,
+    email      TEXT UNIQUE COLLATE NOCASE,
+    name       TEXT NOT NULL,
+    password   TEXT,                                -- scrypt hash; NULL until accounts are on
+    color      TEXT,
+    is_admin   INTEGER NOT NULL DEFAULT 0,          -- runs this server: backups, export, import
+    created_at INTEGER NOT NULL,
+    disabled_at INTEGER
+  );
+  CREATE TABLE sessions (
+    id         TEXT PRIMARY KEY,                    -- SHA-256 of the cookie value
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL
+  );
+  CREATE TABLE workspaces (
+    id         TEXT PRIMARY KEY,
+    name       TEXT NOT NULL,
+    icon       TEXT,
+    created_at INTEGER NOT NULL
+  );
+  CREATE TABLE members (
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    user_id      TEXT NOT NULL REFERENCES users(id),
+    role         TEXT NOT NULL,                     -- owner | admin | member | guest
+    created_at   INTEGER NOT NULL,
+    PRIMARY KEY (workspace_id, user_id)
+  );
+  -- Who can open a page. Applies to the page and everything inside it.
+  CREATE TABLE page_perms (
+    page_id    TEXT NOT NULL REFERENCES pages(id),
+    subject    TEXT NOT NULL,                       -- 'user:<id>' or 'workspace' (every member)
+    role       TEXT NOT NULL,                       -- view | comment | edit | full
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (page_id, subject)
+  );
+  CREATE TABLE invites (
+    id           TEXT PRIMARY KEY,
+    token        TEXT NOT NULL UNIQUE,              -- SHA-256 of the secret in the link
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+    role         TEXT NOT NULL,                     -- member | admin | guest
+    page_id      TEXT,                              -- guests: the page they are invited to
+    page_role    TEXT,
+    email        TEXT,
+    created_by   TEXT,
+    created_at   INTEGER NOT NULL,
+    expires_at   INTEGER NOT NULL,
+    used_at      INTEGER,
+    used_by      TEXT
+  );
+  CREATE TABLE favorites (
+    user_id  TEXT NOT NULL,
+    page_id  TEXT NOT NULL,
+    position REAL NOT NULL,
+    PRIMARY KEY (user_id, page_id)
+  );
+  ALTER TABLE pages ADD COLUMN workspace_id TEXT NOT NULL DEFAULT 'default';
+  ALTER TABLE pages ADD COLUMN created_by TEXT;
+  CREATE INDEX pages_ws ON pages(workspace_id);
+  INSERT INTO users (id, name, is_admin, created_at) VALUES ('owner', 'Owner', 1, CAST(strftime('%s','now') AS INTEGER) * 1000);
+  INSERT INTO workspaces (id, name, created_at) VALUES ('default', 'My notes', CAST(strftime('%s','now') AS INTEGER) * 1000);
+  INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ('default', 'owner', 'owner', CAST(strftime('%s','now') AS INTEGER) * 1000);
+  INSERT INTO favorites (user_id, page_id, position) SELECT 'owner', id, favorite FROM pages WHERE favorite IS NOT NULL;
+  `,
 ];
 
 export function migrate(db: Migratable) {
