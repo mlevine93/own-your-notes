@@ -209,10 +209,20 @@ export class Mirror {
   }
 }
 
+/** Which snapshot files to delete: all but the newest per day (for `days` days) and the `recent` newest. */
+export function pruneList(names: string[], days: number, recent: number): string[] {
+  const sorted = [...names].sort(); // names start with notes-<UTC time>, so this is oldest first
+  const keep = new Set(sorted.slice(-recent));
+  const newestOfDay = new Map<string, string>();
+  for (const n of sorted) newestOfDay.set(n.slice(6, 16), n);
+  for (const n of [...newestOfDay.values()].slice(-days)) keep.add(n);
+  return sorted.filter((n) => !keep.has(n));
+}
+
 export class Snapshots {
   dir: string;
   private timer: NodeJS.Timeout | null = null;
-  constructor(private store: Store, dataDir: string, private keep = 14, private everyMs = 24 * 3600 * 1000) {
+  constructor(private store: Store, dataDir: string, private keep = 14, private everyMs = 24 * 3600 * 1000, private recent = 10) {
     this.dir = path.join(dataDir, 'backups');
     fs.mkdirSync(this.dir, { recursive: true });
   }
@@ -246,9 +256,13 @@ export class Snapshots {
     return name;
   }
 
+  /**
+   * Keeps the newest snapshot of each of the last `keep` days that have one, plus the `recent` newest of
+   * all. Snapshots made by hand, before imports or before Empty trash count only toward the newest, so a
+   * busy day can't push out two weeks of daily copies (it used to keep just the last 14 files).
+   */
   private prune() {
-    const all = this.list();
-    for (const f of all.slice(0, Math.max(0, all.length - this.keep))) fs.unlinkSync(path.join(this.dir, f.name));
+    for (const name of pruneList(this.list().map((f) => f.name), this.keep, this.recent)) fs.unlinkSync(path.join(this.dir, name));
   }
 
   start() {

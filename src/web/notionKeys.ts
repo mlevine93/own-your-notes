@@ -4,6 +4,7 @@ import type { KeyboardEvent } from 'react';
 
 type Ed = {
   getTextCursorPosition: () => { block: Blk };
+  updateBlock: (b: Blk, update: Partial<Blk>) => unknown;
   document: Blk[];
 };
 type Blk = { id: string; type: string; props: Record<string, unknown>; content?: unknown; children: Blk[] };
@@ -15,6 +16,17 @@ export function notionKeys(editor: unknown) {
   return (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;
     // Block types, duplicate and Cmd/Ctrl+Enter live in shortcuts.ts (both editors use it).
+    // ``` starts a code block straight away, as in Notion (BlockNote waits for a space).
+    if (e.key === '`' && !mod(e) && !e.altKey) {
+      const { block } = ed.getTextCursorPosition();
+      const c = block.content as { type: string; text?: string }[] | undefined;
+      if (block.type === 'paragraph' && Array.isArray(c) && c.length === 1 && c[0].type === 'text' && c[0].text === '``' && window.getSelection()?.isCollapsed) {
+        e.preventDefault();
+        e.stopPropagation();
+        ed.updateBlock(block, { type: 'codeBlock', props: {}, content: [] });
+      }
+      return;
+    }
     // Backspace in an empty first line goes up to the title.
     if (e.key === 'Backspace' && !mod(e) && !e.shiftKey && !e.altKey) {
       const { block } = ed.getTextCursorPosition();

@@ -822,7 +822,7 @@ function Safety() {
         </li>
         <li className="card">
           <strong>3. Daily snapshots</strong>
-          <p className="muted">A full copy of the database once a day in <code>{s.snapshots.dir}</code>. The last 14 are kept.</p>
+          <p className="muted">A full copy of the database once a day in <code>{s.snapshots.dir}</code>. One a day is kept for the last 14 days, plus the 10 newest (copies made by hand or before an import never push out the daily ones).</p>
           <p className="small">{s.snapshots.list.length ? `${s.snapshots.list.length} snapshots, newest ${s.snapshots.list.at(-1).name}` : 'No snapshots yet'}</p>
           <button className="btn-secondary" onClick={async () => { await api.snapshot(); await load(); }}>Take a snapshot now</button>
         </li>

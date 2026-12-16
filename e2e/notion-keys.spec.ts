@@ -82,3 +82,36 @@ test('phone: the formatting toolbar stays on screen', async ({ browser }) => {
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   await ctx.close();
 });
+
+test('Ctrl+K on selected text opens the link box, not search', async ({ page }) => {
+  await open(page, [para('broker site')]);
+  await editor(page).getByText('broker site').dblclick();
+  await page.keyboard.press('Control+k');
+  await expect(page.locator('.bn-container input[placeholder]').first()).toBeVisible();
+  await expect(page.getByRole('dialog', { name: /search/i })).toHaveCount(0);
+});
+
+test('[[ opens the page link menu; ``` makes a code block', async ({ page }) => {
+  await open(page, [para('')], 'Target Deal Memo');
+  await open(page, [para('start')], 'Linker');
+  await cursorIn(page, 'start');
+  await page.keyboard.type(' [[Target');
+  const item = page.locator('.bn-suggestion-menu-item', { hasText: 'Target Deal Memo' });
+  await expect(item).toBeVisible();
+  await item.click();
+  await expect(editor(page).locator('a, [data-inline-content-type]', { hasText: 'Target Deal Memo' }).first()).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('```');
+  await expect.poll(async () => (await types(page)).at(-1)).toBe('codeBlock');
+});
+
+test('a page trashed elsewhere says so and can be restored', async ({ page }) => {
+  const id = await open(page, [para('typed here')], 'Gets trashed');
+  await page.request.delete(`/api/pages/${id}`);
+  await cursorIn(page, 'typed here');
+  await page.keyboard.type(' and more');
+  await expect(page.getByText('This page was moved to the trash')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Restore page' }).click();
+  await expect(page.getByText('This page was moved to the trash')).toHaveCount(0);
+  await expect.poll(async () => (await (await page.request.get(`/api/pages/${id}`)).json()).deleted_at ?? null).toBeNull();
+});

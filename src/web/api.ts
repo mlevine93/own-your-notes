@@ -53,6 +53,7 @@ export type Page = {
   schema: Column[] | null;
   views?: View[] | null;
   template?: number;
+  deleted_at?: number | null;
   created_at: number;
   updated_at: number;
   gen?: string;

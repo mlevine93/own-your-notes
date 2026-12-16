@@ -10,7 +10,7 @@ import { openDb, StartupError } from '../src/server/db.js';
 import { MIGRATIONS } from '../src/server/schema.js';
 import { Store } from '../src/server/store.js';
 import { Files } from '../src/server/files.js';
-import { Mirror, Snapshots, atomicWrite } from '../src/server/mirror.js';
+import { Mirror, Snapshots, atomicWrite, pruneList } from '../src/server/mirror.js';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-safety-'));
 const para = (text: string) => [{ type: 'paragraph', props: {}, content: [{ type: 'text', text, styles: {} }], children: [] }] as never;
@@ -111,7 +111,7 @@ describe('opening the database', () => {
     expect(copy.pragma('user_version', { simple: true })).toBe(3);
     expect(copy.prepare('SELECT title FROM pages').get()).toEqual({ title: 'Old page' });
     copy.close();
-    // It sorts with the daily snapshots by time, so the 14-kept rule treats it like one.
+    // It sorts with the daily snapshots by time, so the keep rule treats it like one.
     expect(copies[0]).toMatch(/^notes-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-before-update\.db$/);
   });
 });
@@ -206,5 +206,74 @@ describe('Markdown mirror', () => {
     done = true;
     expect(mirror.lastRun?.written).toBe(300);
     expect(ticks).toBeGreaterThan(5);
+  });
+});
+
+describe('which snapshots are kept', () => {
+  const day = (d: number, hh = 3, extra = '') => `notes-2026-12-${String(d).padStart(2, '0')}T${String(hh).padStart(2, '0')}-00-00${extra}.db`;
+
+  it('20 snapshots taken by hand today do not push out the last two weeks of daily ones', () => {
+    const daily = Array.from({ length: 14 }, (_, i) => day(i + 1)); // Dec 1..14
+    const today = Array.from({ length: 20 }, (_, i) => day(15, 4, `-${i + 1}`)); // Dec 15, by hand
+    const gone = pruneList([...daily, ...today], 14, 10);
+    const kept = [...daily, ...today].filter((n) => !gone.includes(n));
+    // Today's 10 newest, plus the newest of each of the 14 most recent days (Dec 2..15).
+    expect(kept.filter((n) => n.startsWith('notes-2026-12-15'))).toHaveLength(10);
+    for (let d = 2; d <= 14; d++) expect(kept).toContain(day(d));
+    expect(kept).not.toContain(day(1)); // the 15th day back rotates out as before
+  });
+
+  it('a server that was off for months keeps its last 14 daily copies', () => {
+    const names = Array.from({ length: 30 }, (_, i) => `notes-2026-0${1 + Math.floor(i / 28)}-${String((i % 28) + 1).padStart(2, '0')}T03-00-00.db`);
+    expect(names.length - pruneList(names, 14, 10).length).toBe(14);
+  });
+
+  it('take() applies it to real files', () => {
+    const dir = tmp();
+    const store = new Store(openDb(dir));
+    store.create({ title: 'A' });
+    const snaps = new Snapshots(store, dir, 3, 86_400_000, 2);
+    const old = (d: number) => day(d).replace('2026', '2020');
+    for (const d of [1, 2, 3, 4]) fs.writeFileSync(path.join(snaps.dir, old(d)), 'x');
+    snaps.take(); // today, plus 4 old days: keeps today + Dec 3, Dec 4 (3 days), and the 2 newest
+    expect(snaps.list().map((f) => f.name).filter((n) => n.startsWith('notes-2020'))).toEqual([old(3), old(4)]);
+    expect(snaps.list()).toHaveLength(3);
+  });
+});
+
+describe('Empty trash', () => {
+  it('deletes pages that were opened, shared, published, favorited or commented on', () => {
+    const db = openDb(tmp());
+    const store = new Store(db);
+    const keep = store.create({ title: 'Keep' });
+    const parent = store.create({ title: 'Parent' });
+    const child = store.create({ title: 'Child', parentId: parent.id });
+    const now = Date.now();
+    for (const id of [parent.id, child.id, keep.id]) {
+      db.prepare("INSERT INTO ydocs (page_id, gen, state, rev, updated_at) VALUES (?, 'g', x'00', 1, ?)").run(id, now);
+      db.prepare("INSERT INTO page_perms (page_id, subject, role, created_at) VALUES (?, 'workspace', 'edit', ?)").run(id, now);
+      db.prepare("INSERT INTO favorites (user_id, page_id, position) VALUES ('u1', ?, 1)").run(id);
+      db.prepare("INSERT INTO comment_threads (id, page_id, created_by, created_at) VALUES (?, ?, 'u1', ?)").run('t' + id, id, now);
+      db.prepare("INSERT INTO comments (id, thread_id, author_id, body, created_at) VALUES (?, ?, 'u1', 'hi', ?)").run('c' + id, 't' + id, now);
+    }
+    db.prepare("INSERT INTO published (page_id, slug, published_at) VALUES (?, 'p', ?)").run(parent.id, now);
+    store.trash(parent.id);
+    expect(store.emptyTrash()).toBe(2);
+    expect(() => store.get(parent.id)).toThrow();
+    expect(() => store.get(child.id)).toThrow();
+    expect(store.get(keep.id).title).toBe('Keep');
+    expect(db.prepare('SELECT count(*) AS n FROM ydocs').get()).toEqual({ n: 1 });
+    expect(db.prepare('SELECT count(*) AS n FROM comments').get()).toEqual({ n: 1 });
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  });
+
+  it('never deletes a live page that sits under a trashed one', () => {
+    const db = openDb(tmp());
+    const store = new Store(db);
+    const parent = store.create({ title: 'Parent' });
+    const child = store.create({ title: 'Live child', parentId: parent.id });
+    db.prepare('UPDATE pages SET deleted_at = ? WHERE id = ?').run(Date.now(), parent.id); // parent only
+    expect(store.emptyTrash()).toBe(1);
+    expect(store.get(child.id).title).toBe('Live child');
   });
 });

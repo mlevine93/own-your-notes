@@ -28,6 +28,7 @@ export class Collab {
   hocuspocus: Hocuspocus;
   private wss = new WebSocketServer({ noServer: true });
   private lastUser = new Map<string, string>();
+  private told = new Map<string, boolean>();
 
   /**
    * `who` names the signed-in person for a WebSocket's cookies (true = the one owner, for tests).
@@ -192,6 +193,19 @@ export class Collab {
           conn.sendStateless('access-changed');
         }
       }
+    }
+  }
+
+  /**
+   * A page that is open somewhere went to the trash (or came back): tell those editors, so nobody keeps
+   * typing into a trashed page without knowing. Their words are still saved as versions either way.
+   */
+  trashState() {
+    for (const [name, doc] of this.hocuspocus.documents) {
+      const trashed = !!this.store.row(name)?.deleted_at;
+      if ((this.told.get(name) ?? false) === trashed) continue;
+      this.told.set(name, trashed);
+      for (const conn of doc.connections.keys()) conn.sendStateless(trashed ? 'trashed' : 'restored');
     }
   }
 
