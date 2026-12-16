@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Own Your Notes site preview</title>
+<meta name="claude:search" content="Landing page preview for Own Your Notes, an open-source, self-hosted Notion alternative that keeps every version of every page and a plain Markdown copy on your own disk. Flat off-white design with coral buttons, teal logo and real app screenshots. Covers the promise, Notion import, what's included, self-hosting and pricing.">
+<style>
+:root{color-scheme:light;--ink:#101820;--ink-2:#4a5361;--canvas:#f7f5ef;--surface:#fff;--line:#ddd8cc;--teal:#006778;--teal-dark:#004f5c;--accent:#ff7849;--accent-dark:#f0612f;--accent-tint:#fff0e8;--font:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--canvas);color:var(--ink);font:17px/1.6 var(--font);overflow-x:clip}
+a{color:var(--teal)}a:hover{color:var(--teal-dark)}
+:focus-visible{outline:3px solid var(--teal);outline-offset:3px}
+::selection{background:var(--accent);color:var(--ink)}
+img{max-width:100%;height:auto;display:block}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+.note{background:var(--ink);color:#fff;font-size:14px;text-align:center;padding:8px 16px}
+header{position:sticky;top:0;z-index:5;background:rgba(247,245,239,.94);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:18px;color:var(--ink);text-decoration:none;flex:none}
+.logo{width:26px;height:26px;border-radius:7px;background:var(--teal);border:1px solid var(--ink);display:inline-grid;align-content:center;gap:2px;padding:0 5px}
+.logo i{display:block;height:3px;border-radius:2px;background:#fff}.logo i:nth-child(2){background:var(--accent)}.logo i:nth-child(3){width:70%}
+nav{display:flex;gap:20px;overflow-x:auto}
+nav a{color:var(--ink-2);font-size:15px;font-weight:600;text-decoration:none;white-space:nowrap}nav a:hover{color:var(--ink);text-decoration:underline}
+section{padding:72px 0 0}
+h1{font-weight:850;line-height:1.12;letter-spacing:-.025em;text-wrap:balance;font-size:clamp(38px,6.6vw,68px);margin:18px 0 18px}
+h2{font-weight:800;font-size:clamp(28px,4vw,42px);line-height:1.15;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance}
+h3{font-weight:750;font-size:20px;margin:14px 0 6px;line-height:1.3}
+p{margin:0 0 14px}
+.hl{background:var(--accent);border-radius:10px;padding:0 .14em}
+.hero{text-align:center;padding-top:56px}
+.pill{display:inline-block;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px 14px;color:var(--ink-2);font-weight:600;font-size:15px}
+.lede{color:var(--ink-2);font-size:21px;max-width:650px;margin:0 auto 26px}
+.btns{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:13px 28px;border-radius:12px;border:2px solid var(--ink);font-weight:800;font-size:16px;color:var(--ink);text-decoration:none;background:var(--surface)}
+.btn:hover{background:var(--accent-tint);color:var(--ink)}
+.btn.main{background:var(--accent)}.btn.main:hover{background:var(--accent-dark)}
+.btn:active{transform:translateY(1px)}
+.trust{color:var(--ink-2);font-size:15px;margin-top:14px}
+.frame{border:1px solid var(--ink);border-radius:14px;overflow:hidden;background:var(--surface);margin-top:36px}
+.frame .cap{border-top:1px solid var(--ink);padding:9px 14px;font-size:14px;color:var(--ink-2);text-align:left;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:22px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;align-items:center}
+.num{width:34px;height:34px;border-radius:50%;background:var(--teal);border:1px solid var(--ink);color:#fff;font-weight:800;display:grid;place-items:center}
+.muted{color:var(--ink-2)}
+.intro{max-width:720px}
+table{width:100%;border-collapse:collapse;background:var(--surface);font-size:16px}
+th{background:var(--ink);color:#fff;text-align:left;padding:11px 14px;font-weight:700}
+td{border-top:1px solid var(--line);padding:11px 14px;vertical-align:top}
+td:first-child{font-weight:700}
+.tbl{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+td a{font-weight:400;font-size:14px}
+ul.dots{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+ul.dots li{padding-left:22px;position:relative}
+ul.dots li::before{content:"";position:absolute;left:4px;top:.62em;width:8px;height:8px;border-radius:50%;background:var(--teal)}
+pre{background:var(--ink);color:#f7f5ef;border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:14px;line-height:1.6;margin:0 0 14px}
+.files{font:14px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;white-space:pre;overflow-x:auto;margin:0}
+.price{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.price .card.pick{border:2px solid var(--ink)}
+.big{font-size:30px;font-weight:800;margin:6px 0 8px}
+.cta{text-align:center;border:1px solid var(--ink);border-radius:14px;background:var(--surface);padding:40px 22px}
+details{border-top:1px solid var(--line);padding:14px 0}details:last-child{border-bottom:1px solid var(--line)}
+summary{font-weight:750;cursor:pointer;font-size:18px}details p{margin:10px 0 0;color:var(--ink-2)}
+footer{margin-top:72px;border-top:1px solid var(--line);padding:24px 0 40px;color:var(--ink-2);font-size:15px}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.phone{max-width:260px;margin:0 auto;border:1px solid var(--ink);border-radius:22px;overflow:hidden}
+@media(max-width:820px){.grid3,.price,.grid2{grid-template-columns:minmax(0,1fr)}section{padding-top:38px}.wrap{padding:0 16px}.btn{width:100%}.lede{font-size:18px}nav{gap:14px}}
+@media(max-width:600px){header nav{display:none}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-top:1px solid var(--line)}.stack td{border:0;padding:3px 14px}.stack td::before{content:attr(data-l);display:block;font-size:13px;color:var(--ink-2);font-weight:600}}
+@media(prefers-reduced-motion:reduce){.btn:active{transform:none}}
+</style>
+</head>
+<body>
+<div class="note">Preview for review only. Not published anywhere. Screenshots are the real app with sample notes.</div>
+<header><div class="wrap">
+  <a class="brand" href="#top"><span class="logo"><i></i><i></i><i></i></span>Own Your Notes</a>
+  <nav aria-label="Sections"><a href="#safe">Why</a><a href="#switch">Switch from Notion</a><a href="#features">Features</a><a href="#self-host">Self-host</a><a href="#pricing">Pricing</a></nav>
+</div></header>
+
+<main id="top">
+<section class="hero"><div class="wrap">
+  <span class="pill">Open source. Free to self-host.</span>
+  <h1>The notes app that <span class="hl">can't lose</span> your notes.</h1>
+  <p class="lede">Every version kept forever. A plain Markdown copy on your own disk. Your Notion workspace moved over in one upload.</p>
+  <div class="btns"><a class="btn main" href="#switch">Import from Notion, free</a><a class="btn" href="#self-host">Self-host it in 5 minutes</a></div>
+  <p class="trust">AGPL-3.0. Runs on your computer or server. No account needed.</p>
+  <div class="frame"><img src="board.jpg" alt="Own Your Notes showing a content calendar database as a board with Idea, Drafting and Editing columns" width="2560" height="1600"><div class="cap"><span>A database as a board. Drag cards between columns.</span><span>Sample notes</span></div></div>
+</div></section>
+
+<section id="problem"><div class="wrap intro">
+  <h2>Your notes are only as safe as the company holding them.</h2>
+  <p>You've put years into Notion. Then you need last spring's version of a page, and the history stops at 7, 30 or 90 days depending on your plan (<a href="https://www.notion.com/pricing">Notion pricing</a>). Or you try to get everything out, and Notion says a big export can take up to 30 hours (<a href="https://www.notion.com/help/export-your-content">Notion help</a>).</p>
+</div></section>
+
+<section id="safe"><div class="wrap">
+  <h2>Three promises</h2>
+  <div class="grid3">
+    <div class="card"><div class="num">1</div><h3>Nothing is ever lost</h3><p class="muted">Every save is a version you can restore, with no time limit. Two devices editing one page merge instead of overwriting. Offline edits are kept in your browser and sync later. The trash only empties when you type DELETE, after a backup.</p></div>
+    <div class="card"><div class="num">2</div><h3>Your notes are files you can read without us</h3><p class="muted">Every page is also a .md file and every database a .csv, in a folder you own, updated seconds after you type. If this app disappeared tomorrow, you'd still have everything.</p></div>
+    <div class="card"><div class="num">3</div><h3>Switching takes one upload</h3><p class="muted">Export from Notion, upload the .zip. Pages, sub-pages, databases as real tables, images, files and links come across. Anything that can't be converted is kept as text and listed, never dropped.</p></div>
+  </div>
+</div></section>
+
+<section><div class="wrap grid2">
+  <div><h2>Every version. Forever.</h2><p class="muted">Open History on any page, click a version, see it exactly as it was, and restore it. Restoring adds a new version, so nothing in between is lost either.</p></div>
+  <div class="frame" style="margin:0"><img src="history.jpg" alt="History panel listing every saved version of a page with a Restore this version button" width="2560" height="1600"></div>
+</div></section>
+
+<section><div class="wrap grid2">
+  <div><h2>Plain files, on your disk</h2><p class="muted">This is the actual folder the app writes, seconds after each change. Open it in any editor, sync it with Dropbox, keep it in git. A full database backup is also saved there every day, last 14 kept.</p></div>
+  <pre class="files" aria-label="Markdown folder">data/markdown/
+  Q1 plan.md
+  Content calendar.csv
+  Content calendar/
+    Year in review.md
+    Board view tips.md
+    …
+
+# Q1 plan
+
+## This week
+
+* [x] Export the Notion workspace
+* [x] Import it and check the databases
+* [ ] Share the board with the team</pre>
+</div></section>
+
+<section id="switch"><div class="wrap">
+  <h2>Switch from Notion in three steps</h2>
+  <div class="grid3">
+    <div class="card"><div class="num">1</div><h3>Export from Notion</h3><p class="muted">Settings, then Export. Choose Markdown &amp; CSV (or HTML) and include subpages.</p></div>
+    <div class="card"><div class="num">2</div><h3>Upload the .zip</h3><p class="muted">Click Import from Notion and pick the file. Your original .zip is kept in your data folder.</p></div>
+    <div class="card"><div class="num">3</div><h3>Check what came over</h3><p class="muted">You get a count of pages, databases, rows and files, plus a list of anything that needs a look.</p></div>
+  </div>
+  <div class="frame"><img src="import.jpg" alt="Import result after uploading a real Notion export: pages, one database with 270 rows" width="2560" height="1600"><div class="cap"><span>A real Notion export after import: 8 pages and a 270-row database.</span><span>Notion test export from the open-source Obsidian importer</span></div></div>
+</div></section>
+
+<section id="features"><div class="wrap">
+  <h2>What you get today</h2>
+  <div class="grid2" style="align-items:start">
+    <ul class="dots">
+      <li>Notion-style editor with / commands, to-dos, toggles, code and images</li>
+      <li>Pages inside pages, drag to move in the sidebar</li>
+      <li>Databases with table, board and calendar views</li>
+      <li>Select, multi-select, date, number, checkbox, link and relation columns</li>
+      <li>Live editing across your devices</li>
+      <li>Full-text search with Ctrl or Cmd + K</li>
+      <li>Daily backups in your own folder and one-click export of everything</li>
+      <li>Works in your phone's browser</li>
+    </ul>
+    <div class="phone"><img src="phone.jpg" alt="A page open on a phone-sized screen" width="780" height="1560"></div>
+  </div>
+  <p class="muted" style="margin-top:22px">Not there yet, honestly: multi-user workspaces, comments, formulas and rollups, timeline and gallery views, native apps.</p>
+</div></section>
+
+<section id="compare"><div class="wrap">
+  <h2>Notion and Own Your Notes</h2>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>Feature</th><th>Notion</th><th>Own Your Notes</th></tr></thead>
+    <tbody>
+      <tr><td>Page history</td><td>7, 30 or 90 days by plan <a href="https://www.notion.com/pricing">source</a></td><td>Every version, forever</td></tr>
+      <tr><td>A copy you can read without the app</td><td>Manual export, up to 30 hours <a href="https://www.notion.com/help/export-your-content">source</a></td><td>Live .md and .csv files in your folder</td></tr>
+      <tr><td>Deleted pages</td><td>Trash keeps them 30 days by default <a href="https://notion.com/help/duplicate-delete-and-restore-content">source</a></td><td>Kept until you type DELETE, after a backup</td></tr>
+      <tr><td>Where it runs</td><td>Notion's servers</td><td>Your computer or server</td></tr>
+      <tr><td>Price</td><td>Plus $10, Business $20 per seat per month <a href="https://www.notion.com/pricing">source</a></td><td>Free to self-host</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section id="self-host"><div class="wrap grid2" style="align-items:start">
+  <div><h2>Self-host it in 5 minutes</h2><p class="muted">One container, one folder. Set your password in docker-compose.yml, then start it. The app won't start without a password on a network, so a fresh install can't be left open by accident.</p><p class="muted">Back up the data folder and you have everything.</p></div>
+  <pre>git clone &lt;repo&gt;
+cd own-your-notes
+docker compose up -d --build
+
+# open http://localhost:3000</pre>
+</div></section>
+
+<section id="pricing"><div class="wrap">
+  <h2>Pricing</h2>
+  <div class="price">
+    <div class="card pick"><h3>Self-host</h3><div class="big">Free</div><p class="muted">Everything, on your machine. Docker or Node.</p></div>
+    <div class="card"><h3>Hosted</h3><div class="big">Later</div><p class="muted">We run it for you with off-site backups, and you can still download your Markdown folder any time. Not built yet.</p></div>
+    <div class="card"><h3>Commercial license</h3><div class="big">Ask</div><p class="muted">For companies that want to change it and run it without sharing their changes under AGPL.</p></div>
+  </div>
+</div></section>
+
+<section id="faq"><div class="wrap intro">
+  <h2>Questions</h2>
+  <details><summary>Is it really free?</summary><p>Yes. The code is AGPL-3.0. Self-hosting costs nothing but your own computer or server.</p></details>
+  <details><summary>What happens to my notes if you stop working on this?</summary><p>You keep the Markdown folder and the database file. Both open without this app.</p></details>
+  <details><summary>Does it import my Notion databases?</summary><p>Yes, from Notion's Markdown &amp; CSV or HTML export, as tables with typed columns. Formulas and rollups come across as text for now.</p></details>
+  <details><summary>Can my team use it?</summary><p>Not yet. Today it's one person, one password. Multi-user is on the roadmap.</p></details>
+</div></section>
+
+<section><div class="wrap"><div class="cta">
+  <h2>Keep your notes for the next ten years.</h2>
+  <p class="muted">Import your Notion workspace and see everything come across.</p>
+  <div class="btns"><a class="btn main" href="#switch">Import from Notion, free</a></div>
+</div></div></section>
+</main>
+
+<footer><div class="wrap">
+  <span>Own Your Notes. Open source, AGPL-3.0.</span>
+  <span>Built by Mack Levine with AI. Want a tool like this for your business? <a href="https://macklevine.co">Get in touch</a></span>
+</div></footer>
+</body>
+</html>
