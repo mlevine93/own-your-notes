@@ -2,6 +2,7 @@
 import { serverEditor } from './editor.js';
 
 import type { Block } from './text.js';
+import { eachInline } from '../shared/mention.js';
 export { blocksToText, type Block } from './text.js';
 
 const ed = serverEditor;
@@ -69,4 +70,14 @@ export function mentionsToLinks(blocks: Block[], titleOf: (pageId: string) => st
     }
   };
   walk(blocks);
+}
+
+/** Person mentions show the person's current name (they follow renames, like page mentions). */
+export function currentPersonNames(blocks: Block[], nameOf: (userId: string) => string | undefined): void {
+  eachInline(blocks, (o) => {
+    if (o.type === 'person' && o.props) {
+      const n = nameOf(String(o.props.userId ?? ''));
+      if (n) o.props.name = n;
+    }
+  });
 }

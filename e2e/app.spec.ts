@@ -830,3 +830,197 @@ test('presence: two devices see each other on a page, a remote cursor shows a na
   await expect(a.locator('.here-avatar')).toHaveCount(0, { timeout: 10_000 });
   await ctxA.close();
 });
+
+test('comments: select text, comment, reply, resolve; still there after reload; page discussion', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Budget review');
+  await expect(editor(page)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('The budget needs another look before Friday');
+  await waitSaved(page);
+  // Select a word: the formatting toolbar offers Comment.
+  await editor(page).getByText('The budget needs').dblclick({ position: { x: 40, y: 8 } });
+  const quote = await page.evaluate(() => window.getSelection()!.toString().trim());
+  expect(quote.length).toBeGreaterThan(1);
+  await page.locator('.bn-formatting-toolbar').getByRole('button', { name: 'Comment' }).click();
+  const panel = page.getByRole('complementary', { name: 'Comments' });
+  await panel.getByLabel('New comment').fill('Is 40k enough?');
+  await panel.getByRole('button', { name: 'Comment', exact: true }).click();
+  const thread = panel.locator('.c-thread[data-thread]').first();
+  await expect(thread).toContainText('Is 40k enough?');
+  await expect(thread.locator('.c-quote-text')).toHaveText(quote);
+  await expect(thread.locator('.c-removed')).toHaveCount(0);
+  // The commented text is highlighted in the page (without changing the page).
+  await expect.poll(() => page.evaluate(() => (CSS as any).highlights.get('oyn-comment-active')?.size ?? 0)).toBe(1);
+  await expect(page.getByRole('button', { name: /^Comments/ })).toContainText('1');
+  // Reply.
+  await thread.getByLabel('Reply').fill('Probably not, ask finance');
+  await thread.getByRole('button', { name: 'Reply' }).click();
+  await expect(thread.locator('.c-comment')).toHaveCount(2);
+  // Edit your own reply.
+  await thread.locator('.c-comment').nth(1).getByRole('button', { name: 'Edit' }).click();
+  await thread.getByLabel('Edit comment').fill('Probably not, ask finance today');
+  await thread.getByRole('button', { name: 'Save' }).click();
+  await expect(thread.locator('.c-comment').nth(1)).toContainText('ask finance today');
+  await expect(thread.locator('.c-comment').nth(1)).toContainText('edited');
+  await shot(page, '32-comments.png');
+  // Resolve: it moves to Resolved.
+  await thread.getByRole('button', { name: 'Resolve' }).click();
+  await expect(panel.locator('.c-thread[data-thread]')).toHaveCount(0);
+  await panel.getByRole('tab', { name: 'Resolved' }).click();
+  await expect(panel.locator('.c-thread[data-thread]')).toHaveCount(1);
+  await expect(panel).toContainText('Resolved by');
+  // Comment on the whole page, at its foot.
+  const discussion = page.getByRole('region', { name: 'Discussion' });
+  await discussion.getByLabel('Add a comment to this page').fill('Overall this looks right');
+  await discussion.getByRole('button', { name: 'Comment' }).click();
+  await expect(discussion.locator('.c-thread')).toContainText('Overall this looks right');
+  // Reload: all still there.
+  await page.reload();
+  await expect(editor(page)).toContainText('another look');
+  await expect(page.getByRole('region', { name: 'Discussion' })).toContainText('Overall this looks right');
+  await page.getByRole('button', { name: /^Comments/ }).click();
+  await page.getByRole('complementary', { name: 'Comments' }).getByRole('tab', { name: 'Resolved' }).click();
+  const again = page.getByRole('complementary', { name: 'Comments' }).locator('.c-thread[data-thread]');
+  await expect(again).toContainText('Is 40k enough?');
+  await expect(again).toContainText('ask finance today');
+  // Reopen, then delete the reply.
+  await again.getByRole('button', { name: 'Reopen' }).click();
+  await page.getByRole('complementary', { name: 'Comments' }).getByRole('tab', { name: 'Open' }).click();
+  const open = page.getByRole('complementary', { name: 'Comments' }).locator('.c-thread[data-thread]', { hasText: 'Is 40k' });
+  page.once('dialog', (d) => void d.accept());
+  await open.locator('.c-comment').nth(1).getByRole('button', { name: 'Delete' }).click();
+  await expect(open.locator('.c-comment')).toHaveCount(1);
+  // Delete the text it was on: the thread stays, marked as on removed text.
+  await editor(page).getByText('The budget needs').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.type('Rewritten');
+  await waitSaved(page);
+  await expect(open.locator('.c-removed')).toHaveText('On removed text', { timeout: 15_000 });
+  await page.getByRole('complementary', { name: 'Comments' }).getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('complementary', { name: 'Comments' })).toHaveCount(0);
+});
+
+test('@ mentions a person: a chip in the page, kept after reload, @Name in Markdown; and in a comment', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.tree a', { hasText: 'Budget review' }).click();
+  await expect(editor(page)).toContainText('Rewritten');
+  await editor(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Owner: @Own');
+  await expect(page.locator('.bn-suggestion-menu-item', { hasText: 'Person' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await waitSaved(page);
+  await expect(editor(page).locator('.person-mention')).toHaveText('@Owner');
+  await page.reload();
+  await expect(editor(page).locator('.person-mention')).toHaveText('@Owner');
+  await expect
+    .poll(() => {
+      const f = path.resolve('.data-e2e/markdown/Budget review.md');
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+    }, { timeout: 10_000 })
+    .toContain('Owner: @Owner');
+  // In a comment: type @, pick the person.
+  const discussion = page.getByRole('region', { name: 'Discussion' });
+  const box = discussion.getByLabel('Add a comment to this page');
+  await box.fill('Over to ');
+  await box.press('End');
+  await box.pressSequentially('@Ow');
+  await discussion.getByRole('option', { name: 'Owner' }).click();
+  await box.pressSequentially('for sign-off');
+  await discussion.getByRole('button', { name: 'Comment' }).click();
+  await expect(discussion.locator('.c-body .person-mention')).toHaveText('@Owner');
+  await expect(discussion).toContainText('Over to @Owner for sign-off');
+  await shot(page, '33-person-mention.png');
+});
+
+test('comments on a phone: in the More menu, the panel fits, dark mode', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open pages' }).click();
+  await page.locator('.tree a', { hasText: 'Budget review' }).click();
+  await expect(editor(page)).toContainText('Rewritten');
+  await expect(page.locator('.bar-actions').getByRole('button', { name: /^Comments/ })).toBeHidden();
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: /^Comments/ }).click();
+  const panel = page.getByRole('complementary', { name: 'Comments' });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+  await expect(panel.locator('.c-thread[data-thread]').first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await shot(page, '34-comments-phone-dark.png');
+  await ctx.close();
+});
+
+test('inbox and a commenter: two people on their own server', async ({ browser }) => {
+  // Turning on accounts changes the whole server, so this runs on a separate one with its own data folder.
+  const { spawn } = await import('node:child_process');
+  const port = Number(process.env.OYN_E2E_PORT || 3917) + 2;
+  const dir = path.resolve('.data-e2e-team');
+  fs.rmSync(dir, { recursive: true, force: true });
+  const server = spawn('node', ['dist/server.js'], { env: { ...process.env, OYN_DATA_DIR: dir, PORT: String(port) }, stdio: 'ignore' });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    for (let i = 0; i < 100; i++) {
+      if (await fetch(`${base}/api/health`).then((r) => r.ok, () => false)) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    const ownerCtx = await browser.newContext({ baseURL: base });
+    const owner = await ownerCtx.newPage();
+    expect((await owner.request.post('/api/setup', { data: { name: 'Olive', email: 'olive@example.com', password: 'owner-password-1' } })).ok()).toBe(true);
+    const inv = await (await owner.request.post('/api/workspaces/default/invites', { data: { role: 'member' } })).json();
+    const caraCtx = await browser.newContext({ baseURL: base });
+    const cara = await caraCtx.newPage();
+    expect((await cara.request.post(`/api/invites/${inv.token}/accept`, { data: { name: 'Cara', email: 'cara@example.com', password: 'member-password-1' } })).ok()).toBe(true);
+    const caraId = (await (await cara.request.get('/api/session')).json()).me.id;
+    // Olive writes a page and lets Cara comment on it (read-only editor for Cara).
+    const pg = await (await owner.request.post('/api/pages', { data: { title: 'Launch plan', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'We launch on the first of March', styles: {} }] }] } })).json();
+    expect((await owner.request.put(`/api/pages/${pg.id}/sharing`, { data: { subject: `user:${caraId}`, role: 'comment' } })).ok()).toBe(true);
+
+    await cara.goto(`/p/${pg.id}`);
+    await expect(editor(cara)).toContainText('first of March');
+    await expect(editor(cara)).toHaveAttribute('contenteditable', 'false');
+    await editor(cara).getByText('We launch on').dblclick({ position: { x: 30, y: 8 } });
+    await cara.locator('.bn-formatting-toolbar').getByRole('button', { name: 'Comment' }).click();
+    const panel = cara.getByRole('complementary', { name: 'Comments' });
+    const box = panel.getByLabel('New comment');
+    await box.pressSequentially('Can we move it? @Ol');
+    await panel.getByRole('option', { name: 'Olive' }).click();
+    await panel.getByRole('button', { name: 'Comment', exact: true }).click();
+    await expect(panel.locator('.c-thread[data-thread]')).toContainText('Can we move it? @Olive');
+    // A commenter can't resolve someone else's thread, but can resolve their own: the button shows.
+    await expect(panel.getByRole('button', { name: 'Resolve' })).toBeVisible();
+
+    // Olive's inbox shows it; opening it lands on the thread.
+    await owner.goto('/');
+    await expect(owner.locator('.inbox-link .inbox-count')).toHaveText('1');
+    await owner.locator('.inbox-link').click();
+    const item = owner.locator('.inbox-item').first();
+    await expect(item).toContainText('Cara mentioned you in a comment on Launch plan');
+    await expect(item).toContainText('Can we move it? @Olive');
+    await item.click();
+    await expect(owner.getByLabel('Page title')).toHaveValue('Launch plan');
+    const ownerPanel = owner.getByRole('complementary', { name: 'Comments' });
+    await expect(ownerPanel.locator('.c-thread.active')).toContainText('Can we move it?');
+    await expect(owner.locator('.inbox-link .inbox-count')).toHaveCount(0);
+    // Olive replies; Cara sees it appear without reloading, and gets an inbox item.
+    await ownerPanel.locator('.c-thread.active').getByLabel('Reply').fill('Yes, the 15th');
+    await ownerPanel.locator('.c-thread.active').getByRole('button', { name: 'Reply' }).click();
+    await expect(panel.locator('.c-thread[data-thread]')).toContainText('Yes, the 15th', { timeout: 10_000 });
+    await cara.goto('/inbox');
+    await expect(cara.locator('.inbox-item.unread')).toContainText('Olive replied to a comment on Launch plan');
+    await cara.getByRole('button', { name: 'Mark all as read' }).click();
+    await expect(cara.locator('.inbox-item.unread')).toHaveCount(0);
+    await expect(cara.locator('.inbox-link .inbox-count')).toHaveCount(0);
+    await shot(cara, '35-inbox.png');
+    await ownerCtx.close();
+    await caraCtx.close();
+  } finally {
+    server.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

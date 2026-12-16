@@ -20,6 +20,7 @@ import { Collab } from './collab.js';
 import { pageRoutes, askedWorkspace } from './routes.js';
 import { teamRoutes } from './team-routes.js';
 import { Access, Forbidden } from './access.js';
+import { Comments } from './comments.js';
 import { Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
 import { PublicPages, PUB_CSS, pubHeaders } from './publish-html.js';
 
@@ -68,7 +69,14 @@ export function createApp(opts: AppOptions) {
     setCookie(c, SESSION_COOKIE, sessions.create(userId), { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 60 * 60 * 24 * SESSION_DAYS });
   };
 
-  const collab = new Collab(store, (cookieHeader) => whoFromCookies(cookieHeader), opts.collabDebounceMs ?? 1500, (userId, pageId) => access.role(userId, pageId));
+  const comments = new Comments(store, access);
+  const collab = new Collab(
+    store,
+    (cookieHeader) => whoFromCookies(cookieHeader),
+    opts.collabDebounceMs ?? 1500,
+    (userId, pageId) => access.role(userId, pageId),
+    (pageId, userId, before, after) => comments.pageSaved(pageId, userId, before, after),
+  );
 
   const app = new Hono();
 

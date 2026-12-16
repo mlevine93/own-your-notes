@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems } from '@blocknote/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems, FormattingToolbarController, FormattingToolbar, getFormattingToolbarItems, useComponentsContext } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
 import { CollaborationExtension } from '@blocknote/core/yjs';
@@ -13,7 +13,9 @@ import { DatabaseView } from './DatabaseView';
 import { HistoryPanel, when } from './HistoryPanel';
 import { navigate } from './router';
 import { DEMO } from './demo';
-import { schema, setTitles } from './mention';
+import { schema, setTitles, loadPeople, getPeople } from './mention';
+import { CommentsPanel, PageDiscussion, selectionAnchor, takeThreadAsk, useCommentHighlights, useThreads, type Anchor } from './Comments';
+import type { Thread } from './api';
 import { EmojiGrid } from './EmojiGrid';
 import { useTheme } from './theme';
 import { keepPage, keptPage, unreachable } from './offline';
@@ -30,7 +32,33 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   const [reloadKey, setReloadKey] = useState(0);
   const [typed, setTyped] = useState(false); // hides the template chooser once you start writing
   const [provider, setProvider] = useState<HocuspocusProvider | null>(null);
+  const [showComments, setShowComments] = useState(false);
+  const [draft, setDraft] = useState<Anchor | null>(null);
+  const [activeThread, setActiveThread] = useState<string | null>(null);
+  const docRef = useRef<HTMLDivElement>(null);
+  const threads = useThreads(id);
   useEffect(() => setTitles(tree), [tree]);
+  useEffect(() => void loadPeople(), []);
+  // Opened from the inbox: show that thread.
+  useEffect(() => {
+    const t = takeThreadAsk(id);
+    if (t) {
+      setActiveThread(t);
+      setShowComments(true);
+    }
+  }, [id]);
+  const pickThread = useCallback((t: Thread) => {
+    setActiveThread(t.id);
+    setShowComments(true);
+  }, []);
+  const startComment = useCallback(() => {
+    const a = selectionAnchor(docRef.current);
+    if (!a) return;
+    setDraft(a);
+    setActiveThread(null);
+    setShowComments(true);
+  }, []);
+  const found = useCommentHighlights(docRef, threads.data, activeThread, pickThread);
 
   useEffect(() => {
     let alive = true;
@@ -71,8 +99,13 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   if (error) return <div className="empty"><h2>Can’t open this page</h2><p>{error}</p></div>;
   if (!page) return <div className="loading">Loading…</div>;
   const crumbs = breadcrumbs(tree, page.id);
+  const openCount = threads.data?.threads.filter((t) => !t.resolvedAt).length ?? 0;
+  const toggleComments = () => {
+    setShowComments((v) => !v);
+    setDraft(null);
+  };
   return (
-    <div className="page-wrap" onInput={(e) => !typed && (e.target as HTMLElement).closest?.('.bn-editor') && setTyped(true)}>
+    <div className={`page-wrap${showComments ? ' with-comments' : ''}`} onInput={(e) => !typed && (e.target as HTMLElement).closest?.('.bn-editor') && setTyped(true)}>
       <div className="page-bar">
         <nav className="crumbs" aria-label="Breadcrumb">
           {!!page.template && <a href="/templates" onClick={(e) => { e.preventDefault(); navigate('/templates'); }}>Templates</a>}
@@ -87,8 +120,12 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           {provider && <WhosHere key={page.id} provider={provider} />}
           {!page.template && <FavButton id={page.id} tree={tree} onTreeChange={onTreeChange} />}
           {!page.template && <PublishButton page={page} />}
+          {/* On phones this lives in the More menu, to keep the bar on one line. */}
+          <button className="btn-quiet bar-wide" aria-pressed={showComments} onClick={toggleComments}>
+            Comments{openCount > 0 && <span className="c-count" aria-label={`${openCount} open`}>{openCount}</span>}
+          </button>
           <button className="btn-quiet" onClick={() => setShowHistory((v) => !v)}>History</button>
-          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} />
+          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} onComments={toggleComments} commentCount={openCount} />
         </div>
       </div>
       {notice && <div className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Dismiss</button></div>}
@@ -117,8 +154,10 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           }}
         />
       )}
+      <div ref={docRef} className="doc-holder">
       <Editor
         key={`${page.id}:${reloadKey}`}
+        onComment={startComment}
         page={page}
         tree={tree}
         onTreeChange={onTreeChange}
@@ -129,6 +168,30 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         onReload={() => setReloadKey((k) => k + 1)}
         onLive={setProvider}
       />
+      </div>
+      {!page.template && <PageDiscussion pageId={page.id} threads={threads} active={activeThread} />}
+      {showComments && (
+        <CommentsPanel
+          pageId={page.id}
+          threads={threads}
+          found={found}
+          draft={draft}
+          active={activeThread}
+          onPick={(t) => {
+            setActiveThread(t.id);
+            if (t.blockId) docRef.current?.querySelector(`.bn-block[data-id="${CSS.escape(t.blockId)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          }}
+          onDraftDone={(tid) => {
+            setDraft(null);
+            if (tid) setActiveThread(tid);
+          }}
+          onClose={() => {
+            setShowComments(false);
+            setDraft(null);
+            setActiveThread(null);
+          }}
+        />
+      )}
       {showHistory && (
         <HistoryPanel
           pageId={page.id}
@@ -325,7 +388,7 @@ function PublishButton({ page }: { page: Page }) {
   );
 }
 
-function PageMenu({ page, tree, onTreeChange }: { page: Page; tree: TreeItem[]; onTreeChange: () => void }) {
+function PageMenu({ page, tree, onTreeChange, onComments, commentCount }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onComments: () => void; commentCount: number }) {
   const [open, setOpen] = useState(false);
   // Siblings as the sidebar shows them, for Move up / Move down (handy on phones, where dragging is awkward).
   const me = tree.find((t) => t.id === page.id);
@@ -345,6 +408,16 @@ function PageMenu({ page, tree, onTreeChange }: { page: Page; tree: TreeItem[]; 
       <button className="btn-quiet" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>More</button>
       {open && (
         <div className="menu" role="menu" onMouseLeave={() => setOpen(false)}>
+          <button
+            role="menuitem"
+            className="menu-narrow"
+            onClick={() => {
+              setOpen(false);
+              onComments();
+            }}
+          >
+            Comments{commentCount > 0 ? ` (${commentCount})` : ''}
+          </button>
           {!DEMO && <a role="menuitem" href={`/api/pages/${page.id}/markdown`} download={`${page.title || 'Untitled'}.md`}>Download as Markdown</a>}
           {!DEMO && page.kind === 'database' && <a role="menuitem" href={`/api/databases/${page.id}/csv`}>Download as CSV</a>}
           <button
@@ -508,9 +581,9 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
   return { live, ready, offlineEmpty };
 }
 
-function Editor({ page, tree, onTreeChange, onSaveState, onLive }: {
+function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment }: {
   page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void; onReload: () => void;
-  onLive: (p: HocuspocusProvider | null) => void;
+  onLive: (p: HocuspocusProvider | null) => void; onComment: () => void;
 }) {
   // The preview has no server to sync through; DEMO is fixed at build time, so the hook order never changes.
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -626,6 +699,7 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive }: {
         rows={1}
         value={title}
         placeholder="Untitled"
+        readOnly={!canEdit(page)}
         aria-label="Page title"
         onChange={(e) => {
           const t = e.target.value.replace(/\n/g, ' ');
@@ -641,9 +715,9 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive }: {
       />
       {page.kind === 'database' && <DatabaseView id={page.id} tree={tree} onTreeChange={onTreeChange} />}
       {DEMO ? (
-        <LocalEditor key={page.id} page={page} tree={tree} onTreeChange={onTreeChange} onSaveState={onSaveState} />
+        <LocalEditor key={page.id} page={page} tree={tree} onTreeChange={onTreeChange} onSaveState={onSaveState} onComment={onComment} />
       ) : live && ready ? (
-        <LiveEditor key={page.id + page.gen} page={page} tree={tree} live={live} onTreeChange={onTreeChange} />
+        <LiveEditor key={page.id + page.gen} page={page} tree={tree} live={live} onTreeChange={onTreeChange} onComment={onComment} />
       ) : offlineEmpty ? (
         <>
           <div className="notice">Read only for now: this page hasn’t been opened on this device before, so it can be read but not changed until the connection is back.</div>
@@ -729,7 +803,7 @@ function CoverPicker({ pageId, onPick, onClose }: { pageId: string; onPick: (c: 
   );
 }
 
-function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: TreeItem[]; live: Live; onTreeChange: () => void }) {
+function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page; tree: TreeItem[]; live: Live; onTreeChange: () => void; onComment: () => void }) {
   const theme = useTheme();
   const editor = useCreateBlockNote({
     schema,
@@ -746,9 +820,10 @@ function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: Tree
   const slashItems = makeSlashItems(editor, page, tree, onTreeChange);
 
   return (
-    <BlockNoteView editor={editor} theme={theme} slashMenu={false}>
+    <BlockNoteView editor={editor} theme={theme} slashMenu={false} formattingToolbar={false} editable={canEdit(page)}>
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
+      <Toolbar page={page} onComment={onComment} />
     </BlockNoteView>
   );
 }
@@ -831,7 +906,19 @@ function insertMention(editor: any, t: TreeItem) {
 function mentionItems(editor: any, page: Page, tree: TreeItem[]) {
   return async (query: string) => {
     const q = query.toLowerCase();
-    return tree
+    await loadPeople();
+    const people = getPeople()
+      .filter((p) => p.name.toLowerCase().includes(q))
+      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)))
+      .slice(0, 5)
+      .map((p) => ({
+        title: p.name,
+        subtext: 'Person',
+        group: 'People',
+        icon: <span className="c-dot" style={{ background: p.color }} aria-hidden="true" />,
+        onItemClick: () => editor.insertInlineContent([{ type: 'person', props: { userId: p.id, name: p.name } }, ' ']),
+      }));
+    const pages = tree
       .filter((t) => t.id !== page.id && (t.title || 'Untitled').toLowerCase().includes(q))
       .sort((a, b) => Number(a.is_row) - Number(b.is_row) || Number(!(a.title || '').toLowerCase().startsWith(q)) - Number(!(b.title || '').toLowerCase().startsWith(q)))
       .slice(0, 8)
@@ -841,6 +928,7 @@ function mentionItems(editor: any, page: Page, tree: TreeItem[]) {
         group: 'Link to page',
         onItemClick: () => insertMention(editor, t),
       }));
+    return [...people, ...pages];
   };
 }
 
@@ -852,7 +940,7 @@ function ReadOnlyEditor({ page }: { page: Page }) {
   return <BlockNoteView editor={editor} theme={theme} editable={false} slashMenu={false} />;
 }
 
-function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void }) {
+function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void; onComment: () => void }) {
   const theme = useTheme();
   const editor = useCreateBlockNote({
     schema,
@@ -884,6 +972,8 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tr
       editor={editor}
       theme={theme}
       slashMenu={false}
+      formattingToolbar={false}
+      editable={canEdit(page)}
       onChange={() => {
         onSaveState('saving');
         window.clearTimeout(timer.current);
@@ -892,7 +982,36 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tr
     >
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
+      <Toolbar page={page} onComment={onComment} />
     </BlockNoteView>
+  );
+}
+
+const RANK = { view: 1, comment: 2, edit: 3, full: 4 } as const;
+/** Copies saved before accounts have no role: they were always yours to edit. */
+const canEdit = (page: Page) => !page.role || RANK[page.role] >= RANK.edit;
+const canComment = (page: Page) => !page.role || RANK[page.role] >= RANK.comment;
+
+/** BlockNote's formatting toolbar, plus Comment on the selected text (also for people who can only comment). */
+function Toolbar({ page, onComment }: { page: Page; onComment: () => void }) {
+  return (
+    <FormattingToolbarController
+      formattingToolbar={() => (
+        <FormattingToolbar>
+          {getFormattingToolbarItems()}
+          {canComment(page) && !page.template && <CommentButton onComment={onComment} />}
+        </FormattingToolbar>
+      )}
+    />
+  );
+}
+
+function CommentButton({ onComment }: { onComment: () => void }) {
+  const C = useComponentsContext()!;
+  return (
+    <C.FormattingToolbar.Button className="bn-button oyn-comment-btn" label="Comment" mainTooltip="Comment on the selected text" onClick={onComment}>
+      Comment
+    </C.FormattingToolbar.Button>
   );
 }
 

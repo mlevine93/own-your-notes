@@ -1,8 +1,8 @@
-// The one server-side BlockNote editor, with the same schema as the browser (default blocks + page mentions).
+// The one server-side BlockNote editor, with the same schema as the browser (default blocks + page and person mentions).
 import { BlockNoteSchema, createBlockSpec, createInlineContentSpec, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core';
 import { ServerBlockNoteEditor } from '@blocknote/server-util';
 import { getDocument } from '@blocknote/server-util/dom';
-import { mentionConfig } from '../shared/mention.js';
+import { mentionConfig, personMentionConfig } from '../shared/mention.js';
 import { calloutConfig } from '../shared/callout.js';
 import { equationConfig, inlineMathConfig } from '../shared/math.js';
 import { tocConfig } from '../shared/toc.js';
@@ -14,6 +14,16 @@ const mention = createInlineContentSpec(mentionConfig, {
     a.setAttribute('data-mention', ic.props.pageId);
     a.textContent = ic.props.title || 'Untitled';
     return { dom: a as unknown as HTMLElement };
+  },
+});
+
+// A person: "@Name" in Markdown and HTML.
+const person = createInlineContentSpec(personMentionConfig, {
+  render: (ic) => {
+    const span = getDocument().createElement('span');
+    span.setAttribute('data-person', ic.props.userId);
+    span.textContent = `@${ic.props.name || 'someone'}`;
+    return { dom: span as unknown as HTMLElement };
   },
 });
 
@@ -68,7 +78,7 @@ const toc = createBlockSpec(tocConfig, {
 
 export const schema = BlockNoteSchema.create({
   blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc() },
-  inlineContentSpecs: { ...defaultInlineContentSpecs, mention, math },
+  inlineContentSpecs: { ...defaultInlineContentSpecs, mention, person, math },
 });
 
 let editor: ServerBlockNoteEditor<any, any, any> | null = null;

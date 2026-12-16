@@ -162,6 +162,46 @@ export const MIGRATIONS: string[] = [
   INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ('default', 'owner', 'owner', CAST(strftime('%s','now') AS INTEGER) * 1000);
   INSERT INTO favorites (user_id, page_id, position) SELECT 'owner', id, favorite FROM pages WHERE favorite IS NOT NULL;
   `,
+  `
+  -- Comments: a thread on the whole page (block_id NULL) or on some text of one block.
+  -- quote is the text that was selected; if it is edited away the thread stays, marked as on removed text.
+  CREATE TABLE comment_threads (
+    id          TEXT PRIMARY KEY,
+    page_id     TEXT NOT NULL REFERENCES pages(id),
+    block_id    TEXT,
+    quote       TEXT,
+    created_by  TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    resolved_at INTEGER,
+    resolved_by TEXT,
+    deleted_at  INTEGER                             -- set when its last comment is deleted
+  );
+  CREATE INDEX comment_threads_page ON comment_threads(page_id, created_at);
+  CREATE TABLE comments (
+    id         TEXT PRIMARY KEY,
+    thread_id  TEXT NOT NULL REFERENCES comment_threads(id),
+    author_id  TEXT NOT NULL,
+    body       TEXT NOT NULL,                       -- plain text; <@userId> marks a person mention
+    created_at INTEGER NOT NULL,
+    edited_at  INTEGER,
+    deleted_at INTEGER
+  );
+  CREATE INDEX comments_thread ON comments(thread_id, created_at);
+  -- Inbox: someone mentioned you (in a page or a comment) or replied in a thread you are part of.
+  CREATE TABLE inbox (
+    id         TEXT PRIMARY KEY,
+    user_id    TEXT NOT NULL,
+    kind       TEXT NOT NULL,                       -- mention | comment_mention | reply
+    page_id    TEXT NOT NULL,
+    thread_id  TEXT,
+    comment_id TEXT,
+    actor_id   TEXT,
+    snippet    TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL,
+    read_at    INTEGER
+  );
+  CREATE INDEX inbox_user ON inbox(user_id, created_at);
+  `,
 ];
 
 export function migrate(db: Migratable) {

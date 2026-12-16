@@ -5,6 +5,7 @@ import { navigate, usePath } from './router';
 import { DEMO } from './demo';
 import { setTheme, useThemeChoice } from './theme';
 import { PageView } from './PageView';
+import { Inbox, useUnread } from './Inbox';
 import { when } from './HistoryPanel';
 import { keepAll, keepTree, keptTree, unreachable } from './offline';
 
@@ -139,7 +140,8 @@ function Shell() {
   if (path.startsWith('/p/')) {
     const id = path.slice(3);
     main = <PageView key={id} id={id} tree={tree} onTreeChange={refresh} onSaveState={(s, info) => setSave({ s, info })} />;
-  } else if (path === '/trash') main = <Trash onChange={refresh} />;
+  } else if (path === '/inbox') main = <Inbox />;
+  else if (path === '/trash') main = <Trash onChange={refresh} />;
   else if (path === '/templates') main = <Templates onChange={refresh} />;
   else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
   else if (path === '/safety' && !DEMO) main = <Safety />;
@@ -154,6 +156,7 @@ function Shell() {
         <button className="search-btn" onClick={() => setSearchOpen(true)}>
           Search <kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
+        <InboxLink />
         <div className="side-new">
           <button className="btn-primary" onClick={() => newPage()}>New page</button>
           <button className="btn-secondary" onClick={() => newPage(null, 'database')} title="New database">New database</button>
@@ -179,6 +182,16 @@ function Shell() {
       </main>
       {searchOpen && <Search onClose={() => setSearchOpen(false)} />}
     </div>
+  );
+}
+
+function InboxLink() {
+  const path = usePath();
+  const n = useUnread();
+  return (
+    <a href="/inbox" className={`inbox-link${path === '/inbox' ? ' here' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/inbox'); }}>
+      Inbox{n > 0 && <span className="inbox-count" aria-label={`${n} unread`}>{n}</span>}
+    </a>
   );
 }
 

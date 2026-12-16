@@ -29,6 +29,36 @@ export type Page = {
   created_at: number;
   updated_at: number;
   gen?: string;
+  /** Your access to this page: view, comment, edit or full. Missing on copies saved before accounts. */
+  role?: 'view' | 'comment' | 'edit' | 'full';
+};
+
+export type PersonInfo = { id: string; name: string; color: string };
+export type CommentItem = { id: string; authorId: string; body: string; createdAt: number; editedAt: number | null };
+export type Thread = {
+  id: string;
+  blockId: string | null;
+  quote: string | null;
+  createdBy: string;
+  createdAt: number;
+  resolvedAt: number | null;
+  resolvedBy: string | null;
+  removed: boolean;
+  comments: CommentItem[];
+};
+export type ThreadList = { threads: Thread[]; people: Record<string, PersonInfo>; me: string; role: 'view' | 'comment' | 'edit' | 'full' };
+export type InboxItem = {
+  id: string;
+  kind: 'mention' | 'comment_mention' | 'reply';
+  pageId: string;
+  pageTitle: string;
+  pageIcon: string | null;
+  threadId: string | null;
+  commentId: string | null;
+  actor: PersonInfo | null;
+  snippet: string;
+  createdAt: number;
+  readAt: number | null;
 };
 
 export type PublishStatus =
@@ -97,6 +127,16 @@ export const api = {
   importNotion: (file: File) => req<any>('POST', '/api/import/notion', file),
   importNotionApi: (token: string) => req<any>('POST', '/api/import/notion-api', { token }),
   importNotionApiStatus: () => req<any>('GET', '/api/import/notion-api'),
+  people: () => req<(PersonInfo & { email: string | null; role: string })[]>('GET', '/api/people'),
+  comments: (pageId: string) => req<ThreadList>('GET', `/api/pages/${pageId}/comments`),
+  addThread: (pageId: string, b: { body: string; blockId?: string; quote?: string }) =>
+    req<{ threadId: string; commentId: string }>('POST', `/api/pages/${pageId}/comments`, b),
+  reply: (pageId: string, threadId: string, body: string) => req<{ threadId: string; commentId: string }>('POST', `/api/pages/${pageId}/comments/${threadId}/replies`, { body }),
+  editComment: (pageId: string, threadId: string, commentId: string, body: string) => req('PATCH', `/api/pages/${pageId}/comments/${threadId}/${commentId}`, { body }),
+  deleteComment: (pageId: string, threadId: string, commentId: string) => req('DELETE', `/api/pages/${pageId}/comments/${threadId}/${commentId}`),
+  resolveThread: (pageId: string, threadId: string, resolved: boolean) => req('POST', `/api/pages/${pageId}/comments/${threadId}/resolve`, { resolved }),
+  inbox: () => req<{ unread: number; items: InboxItem[] }>('GET', '/api/inbox'),
+  inboxRead: (b: { ids?: string[]; all?: boolean; read?: boolean }) => req('POST', '/api/inbox/read', b),
   upload: async (file: File, pageId?: string) => {
     const fd = new FormData();
     fd.append('file', file);

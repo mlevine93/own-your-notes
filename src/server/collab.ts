@@ -27,6 +27,7 @@ const same = (live: unknown, stored: unknown) => {
 export class Collab {
   hocuspocus: Hocuspocus;
   private wss = new WebSocketServer({ noServer: true });
+  private lastUser = new Map<string, string>();
 
   /**
    * `who` names the signed-in person for a WebSocket's cookies (true = the one owner, for tests).
@@ -37,6 +38,8 @@ export class Collab {
     private who: (cookieHeader: string | undefined) => string | null | boolean,
     debounceMs = 1500,
     private role: (userId: string, pageId: string) => string | null = () => 'full',
+    /** Called after the live document was saved as a new version (used for @-mention notifications). */
+    private onSaved?: (pageId: string, userId: string | null, before: Block[], after: Block[]) => void,
   ) {
     this.hocuspocus = new Hocuspocus({
       debounce: debounceMs,
@@ -54,6 +57,11 @@ export class Collab {
         if (!row || row.deleted_at) throw new Error('Page not found');
         this.load(documentName, document);
         return document;
+      },
+      // Who typed last on each page, so a saved @-mention names the person who wrote it.
+      onChange: async ({ documentName, context }) => {
+        const u = (context as any)?.userId;
+        if (u) this.lastUser.set(documentName, u);
       },
       onStoreDocument: async ({ documentName, document, lastContext }) => {
         this.persist(documentName, document, (lastContext as any)?.clientId);
@@ -106,9 +114,17 @@ export class Collab {
     if (!row) return;
     const blocks = ed().yDocToBlocks(doc, FRAGMENT) as Block[];
     let rev = row.head_rev;
-    if (!same(blocks, this.store.get(pageId).content)) {
+    const before = this.store.get(pageId).content;
+    if (!same(blocks, before)) {
       const r = this.store.save(pageId, { baseRev: row.head_rev, content: blocks, clientId: `live:${clientId ?? 'unknown'}` });
-      if (r.ok) rev = r.rev;
+      if (r.ok) {
+        rev = r.rev;
+        try {
+          this.onSaved?.(pageId, this.lastUser.get(pageId) ?? null, before, blocks);
+        } catch (e) {
+          console.error('Could not record mentions:', e); // the words are saved; never fail the save over this
+        }
+      }
     }
     this.saveState(pageId, doc, rev);
   }

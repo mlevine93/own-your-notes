@@ -4,6 +4,7 @@ import type { Context, Hono } from 'hono';
 import { Store, NotFound, BadRequest, type Column } from './store.js';
 import { Publisher } from './publish.js';
 import { Access, Forbidden, atLeast, type Role } from './access.js';
+import { commentRoutes } from './comment-routes.js';
 
 export type RouteHooks = {
   gen: (id: string) => string | undefined;
@@ -49,6 +50,9 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     access.need(me(c), m[2], c.req.method === 'GET' ? 'view' : 'edit');
     return next();
   });
+
+  // Comments and the inbox (comment-routes.ts). The checks above already apply to them.
+  const comments = commentRoutes(app, store, access, me);
 
   // ----- pages -----
   app.get('/api/tree', (c) => {
@@ -114,8 +118,14 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     if (b.content !== undefined && !Array.isArray(b.content)) throw new BadRequest('content must be a list of blocks');
     if (b.icon !== undefined) b.icon = checkIcon(b.icon);
     if (b.cover !== undefined) b.cover = checkCover(b.cover);
-    const r = store.save(c.req.param('id'), b);
-    if (r.ok) await hooks.refresh(c.req.param('id'));
+    const id = c.req.param('id');
+    const before = Array.isArray(b.content) ? store.get(id).content : null;
+    const r = store.save(id, b);
+    if (r.ok) {
+      // People newly @-mentioned get an inbox item (compared with the content before this save).
+      if (before) comments.pageSaved(id, me(c), before, b.content);
+      await hooks.refresh(id);
+    }
     return c.json(r, r.ok ? 200 : 409);
   });
   app.post('/api/pages/:id/move', async (c) => {

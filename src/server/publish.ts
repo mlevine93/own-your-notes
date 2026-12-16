@@ -202,6 +202,8 @@ export function publicBlocks(blocks: Block[], links: PublicLinks): Block[] {
         const title = links.title(id) ?? o.props?.title ?? '';
         const href = links.page(id);
         out.push(href ? { type: 'link', href, content: [text(title || 'Untitled')] } : text(title || 'Untitled'));
+      } else if (o.type === 'person') {
+        out.push(text(`@${String(o.props?.name ?? '') || 'someone'}`));
       } else if (o.type === 'link') {
         const href = typeof o.href === 'string' ? mapHref(o.href) : undefined;
         const kids = inline(o.content ?? []) as unknown[];
