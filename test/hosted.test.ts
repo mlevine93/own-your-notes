@@ -13,6 +13,7 @@ import { Bucket, backupAll, restoreTenant } from '../src/server/hosted/backup';
 import { stripeFromEnv, untilHour } from '../src/server/hosted/run';
 import { fakeStripe } from './fake-stripe';
 import { fakeS3 } from './fake-s3';
+import { fakeAnthropic } from './fake-anthropic';
 
 const DOMAIN = 'example.test';
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-hosted-'));
@@ -255,7 +256,8 @@ describe('billing with Stripe (stand-in, test keys)', () => {
     expect(r.status).toBe(303);
     expect(r.headers.get('location')).toBe(stripe.portals.at(-1).url);
     expect(stripe.portals.at(-1)).toMatchObject({ customer: 'cus_sub_bill', return_url: 'http://acme.example.test' });
-    expect(await (await call('acme', 'GET', '/_hosted/status')).json()).toMatchObject({ status: 'trialing', access: 'full', billing: true });
+    expect(await (await call('acme', 'GET', '/_hosted/status', undefined, a)).json()).toMatchObject({ status: 'trialing', access: 'full', billing: true });
+    expect(await (await call('acme', 'GET', '/_hosted/status')).json()).toEqual({ signedIn: false });
 
     // A teammate (not an admin) can't.
     const t = await host.tenant('acme');
@@ -285,6 +287,117 @@ describe('billing with Stripe (stand-in, test keys)', () => {
     expect(stripe.subs.get('sub_seats')!.items.data[0].quantity).toBe(2);
     expect(stripe.updates.at(-1)).toMatchObject({ proration_behavior: 'create_prorations' });
     expect(host.isOpen('acme')).toBe(false); // it was closed before, so it's closed again
+  });
+});
+
+describe('after a plan ends, and what strangers see (found by qa/hosted.ts)', () => {
+  let stripe: Awaited<ReturnType<typeof fakeStripe>>;
+  beforeAll(async () => {
+    stripe = await fakeStripe();
+  });
+  afterAll(async () => {
+    await stripe.close();
+  });
+  const ended = async () => {
+    const m = make({ stripe: stripe.options });
+    await m.signup('acme');
+    stripe.addSub('sub_ro', 'acme');
+    const ev = (type: string, obj: unknown) => stripe.event(type, obj);
+    const hook = (e: { payload: string; header: string }) => m.call('', 'POST', '/stripe/webhook', e.payload, undefined, { 'stripe-signature': e.header });
+    await hook(ev('checkout.session.completed', { object: 'checkout.session', mode: 'subscription', client_reference_id: 'acme', subscription: 'sub_ro' }));
+    const a = await m.login('acme');
+    const p: any = await (await m.call('acme', 'POST', '/api/pages', { title: 'Plan notes', content: [] }, a)).json();
+    const token: string = ((await (await m.call('acme', 'POST', '/api/tokens', { name: 'connector', scopes: ['read', 'write'] }, a)).json()) as any).token;
+    await hook(ev('customer.subscription.deleted', { ...stripe.subs.get('sub_ro')!, status: 'canceled' }));
+    expect(m.host.control.get('acme')!.status).toBe('canceled');
+    return { ...m, a, p, token };
+  };
+
+  it('a lapsed customer can still reset a forgotten password', async () => {
+    const { call } = await ended();
+    const r = await call('acme', 'POST', '/api/password/forgot', { email: 'acme@example.com' });
+    expect(r.status).not.toBe(402);
+    expect((await call('acme', 'POST', '/api/password/reset/not-a-real-token', { password: 'new password 123' })).status).not.toBe(402);
+    // Other changes stay refused.
+    expect((await call('acme', 'POST', '/api/pages', { title: 'x' })).status).toBe(402);
+  });
+
+  it('a lapsed customer’s Claude/ChatGPT connector can still read, but can’t change anything', async () => {
+    const { call, a, p, token } = await ended();
+    const mcp = (name: string, args: unknown) =>
+      call('acme', 'POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, undefined, { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream' });
+    const read = await mcp('search', { query: 'Plan notes' });
+    expect(read.status).toBe(200);
+    expect(await read.text()).toContain(p.id);
+    const write: any = await (await mcp('create_page', { title: 'Written while lapsed', markdown: 'x' })).json();
+    expect(write.result.isError).toBe(true);
+    expect(write.result.content[0].text).toContain('Nothing was deleted');
+    const tree = await (await call('acme', 'GET', '/api/tree', undefined, a)).text();
+    expect(tree).not.toContain('Written while lapsed');
+    // The REST API's changes are still refused at the door.
+    expect((await call('acme', 'POST', '/api/v1/pages', { title: 'x' }, undefined, { authorization: `Bearer ${token}` })).status).toBe(402);
+  });
+
+  it('strangers can’t see whether a customer’s plan ended', async () => {
+    const { call, a } = await ended();
+    expect(await (await call('acme', 'GET', '/_hosted/status')).json()).toEqual({ signedIn: false });
+    expect(await (await call('acme', 'GET', '/_hosted/status', undefined, a)).json()).toMatchObject({ status: 'canceled', access: 'read' });
+  });
+});
+
+describe('included AI on the hosted plan', () => {
+  let stripe: Awaited<ReturnType<typeof fakeStripe>>;
+  let claude: ReturnType<typeof fakeAnthropic>;
+  let port = 0;
+  beforeAll(async () => {
+    stripe = await fakeStripe();
+    const probe = http.createServer();
+    await new Promise<void>((ok) => probe.listen(0, '127.0.0.1', () => ok()));
+    port = (probe.address() as AddressInfo).port;
+    await new Promise((ok) => probe.close(ok));
+    claude = fakeAnthropic(port);
+    await claude.listen();
+    process.env.OYN_AI_MANAGED = '1';
+    process.env.OYN_ANTHROPIC_API_KEY = 'sk-ant-api03-host-key-0000000000000000hhhh';
+  });
+  afterAll(async () => {
+    delete process.env.OYN_AI_MANAGED;
+    delete process.env.OYN_ANTHROPIC_API_KEY;
+    await new Promise((ok) => claude.server.close(ok));
+    await stripe.close();
+  });
+
+  it('is for members: a free guest can’t spend it, but can bring their own key', async () => {
+    const { call, signup, login } = make({ stripe: stripe.options, appOptions: { anthropicBaseUrl: `http://127.0.0.1:${port}` } as never });
+    await signup('acme');
+    stripe.addSub('sub_ai_g', 'acme');
+    const e = stripe.event('checkout.session.completed', { object: 'checkout.session', mode: 'subscription', client_reference_id: 'acme', subscription: 'sub_ai_g' });
+    await call('', 'POST', '/stripe/webhook', e.payload, undefined, { 'stripe-signature': e.header });
+    const a = await login('acme');
+    const p: any = await (await call('acme', 'POST', '/api/pages', { title: 'Shared with a guest', content: [] }, a)).json();
+
+    // Control: the owner (a paying seat) uses the included AI.
+    const before = claude.seen.length;
+    const own = await call('acme', 'POST', '/api/ai/ask', { question: 'summarize', pageId: p.id }, a);
+    expect(own.status).toBe(200);
+    await own.text(); // the answer streams
+    expect(claude.seen.length).toBeGreaterThan(before);
+
+    const inv: any = await (await call('acme', 'POST', `/api/pages/${p.id}/sharing/invite`, { email: 'gus@example.com', role: 'view' }, a)).json();
+    const g = cookieOf(await call('acme', 'POST', `/api/invites/${inv.invite.token}/accept`, { name: 'Gus', email: 'gus@example.com', password: 'guest password 1' }));
+    expect(g).not.toBe('');
+    const n = claude.seen.length;
+    const refused = await call('acme', 'POST', '/api/ai/ask', { question: 'summarize', pageId: p.id }, g);
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as any).error).toContain('your own Claude API key');
+    expect(claude.seen.length).toBe(n);
+
+    // With their own key, the guest's requests go to Claude on that key.
+    expect((await call('acme', 'PUT', '/api/ai/my-key', { apiKey: 'sk-ant-api03-guest-key-00000000000000000gggg' }, g)).status).toBe(200);
+    const mine = await call('acme', 'POST', '/api/ai/ask', { question: 'summarize', pageId: p.id }, g);
+    expect(mine.status).toBe(200);
+    await mine.text();
+    expect(claude.seen.at(-1)!.key).toBe('sk-ant-api03-guest-key-00000000000000000gggg');
   });
 });
 

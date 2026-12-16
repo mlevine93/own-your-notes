@@ -46,10 +46,11 @@ const values = z
   .describe('Column name to value. Text and url: text. Number: number. Checkbox: true/false. Date: "2026-12-31" or "2026-12-31T09:30". Select: one option. Multi-select: list of options (new options are added). Relation: list of row ids or exact row titles from the linked database. null clears a value.');
 
 /** One MCP server for one caller. Stateless: a new one per request, which is how the SDK recommends it. */
-export function buildServer(notes: Notes, caller: Caller) {
+export function buildServer(notes: Notes, caller: Caller, readOnly: string | null = null) {
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
-  const canWrite = caller.scopes.includes('write');
-  const writeNote = canWrite ? '' : ' (This connection is read only; the user has to connect again and allow changes.)';
+  const canWrite = caller.scopes.includes('write') && !readOnly;
+  const refusal = readOnly ?? 'This connection may only read your notes. Connect it again and allow changes.';
+  const writeNote = canWrite ? '' : readOnly ? ` (Changes are paused: ${readOnly})` : ' (This connection is read only; the user has to connect again and allow changes.)';
 
   // ---- reading ----
   server.registerTool(
@@ -108,7 +109,7 @@ export function buildServer(notes: Notes, caller: Caller) {
   );
 
   // ---- changing ----
-  const guard = <T>(fn: () => T | Promise<T>) => (canWrite ? fn() : Promise.reject(new Forbidden('This connection may only read your notes. Connect it again and allow changes.')));
+  const guard = <T>(fn: () => T | Promise<T>) => (canWrite ? fn() : Promise.reject(new Forbidden(refusal)));
 
   server.registerTool(
     'create_page',
@@ -270,7 +271,7 @@ export function mcpRoutes(app: Hono, deps: ApiDeps) {
     const who = authenticate(c, deps);
     if (who instanceof Response) return who;
     const notes = new Notes(deps, deps.baseUrl(c), who);
-    const server = buildServer(notes, who);
+    const server = buildServer(notes, who, deps.readOnly?.() ?? null);
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     await server.connect(transport);
     try {

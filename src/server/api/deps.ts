@@ -13,6 +13,8 @@ export type ApiDeps = {
   /** Write live-edited words of a page to storage first, so reads and changes never miss them. */
   flush?: (pageId: string) => unknown;
   beforeEmptyTrash: () => unknown;
+  /** Set when changes are refused for everyone (hosted: the plan ended). Returns the reason, else null. */
+  readOnly?: () => string | null;
 };
 
 export type OAuthDeps = ApiDeps & {

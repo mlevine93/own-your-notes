@@ -17,6 +17,7 @@ const CHECKS = {
   'crash-typing': ['node', 'qa/crash-typing.mjs'],
   offline: ['node', 'qa/offline.mjs'],
   teams: ['node', 'qa/teams.mjs'],
+  hosted: ['npx', 'tsx', 'qa/hosted.ts'],
   screens: ['node', 'qa/screens.mjs'],
   scale: ['node', 'qa/scale.mjs'],
 };
