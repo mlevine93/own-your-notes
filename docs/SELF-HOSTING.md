@@ -1,0 +1,120 @@
+# Self-hosting Own Your Notes
+
+One container, one folder. About five minutes if Docker is already installed.
+
+## What you need
+- A computer or server with Docker and Docker Compose (Docker Desktop on Mac/Windows includes both).
+- About 600 MB of disk for the app image, plus room for your notes.
+- Linux x64 or arm64, macOS, or Windows with Docker.
+
+## 1. Get the code
+
+```bash
+git clone https://github.com/mlevine93/own-your-notes.git
+cd own-your-notes
+```
+
+## 2. Pick a password
+
+Open `docker-compose.yml` and replace `change-me` with a long password of your own. The app refuses to start
+while the password is still `change-me`, and it refuses to start on a network address with no password at all,
+so a fresh install can't be left open by accident.
+
+## 3. Start it
+
+```bash
+docker compose up -d --build
+```
+
+Open http://localhost:3000 (or `http://<your-server>:3000`) and sign in with your password.
+
+Check it's healthy:
+
+```bash
+docker compose ps          # STATUS should say (healthy) after about 30 seconds
+docker compose logs notes  # shows why, if it isn't
+```
+
+## 4. Bring your Notion workspace over
+In Notion: Settings → Export → "Markdown & CSV" (or HTML), include subpages. Then in Own Your Notes click
+"Import from Notion" in the sidebar and upload the .zip. Your original .zip is kept in `data/imports/`.
+
+Very large exports can be imported from the command line instead:
+
+```bash
+docker compose cp ~/Downloads/Export-xxxx.zip notes:/tmp/export.zip
+docker compose exec notes node dist/server.js import /tmp/export.zip
+```
+
+## Where your notes are
+Everything lives in `./data` next to `docker-compose.yml`:
+
+| Path | What it is |
+|---|---|
+| `notes.db` | Every page and every saved version |
+| `markdown/` | Every page as a `.md` file and every database as `.csv`, updated seconds after each change. Readable with no app at all |
+| `backups/` | A full copy of the database once a day, last 14 kept |
+| `files/` | Images and attachments |
+| `imports/` | The original Notion .zip files |
+
+To back up, copy the `data` folder anywhere (another disk, Dropbox, Backblaze, a USB stick). For a copy that is
+guaranteed consistent while the app is running, use the newest file in `data/backups/`, or "Backups and export"
+in the app to make one on demand.
+
+## Updating
+
+```bash
+cp -r data data-before-update   # cheap insurance
+git pull
+docker compose up -d --build
+```
+
+Database changes between versions run automatically on start.
+
+## Reaching it from the internet (HTTPS)
+Don't expose port 3000 directly. Put a reverse proxy with HTTPS in front. With [Caddy](https://caddyserver.com),
+which gets certificates automatically, the whole config is:
+
+```
+notes.example.com {
+    reverse_proxy localhost:3000
+}
+```
+
+Live editing uses a WebSocket on `/collab`; Caddy passes it through without extra settings. With nginx you need
+the usual `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";` lines.
+
+> Not yet tested by us: the Caddy and nginx setups above. Everything else on this page was run end to end
+> (see "How this guide was tested").
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OYN_PASSWORD` | none | Sign-in password. Required unless the app only listens on this computer |
+| `PORT` | 3000 | Port inside the container |
+| `OYN_DATA_DIR` | `/data` | Where everything is stored |
+| `OYN_HOST` | `0.0.0.0` in Docker | Address to listen on |
+| `OYN_ALLOW_NO_PASSWORD` | off | Set to `1` only if something in front of the app already handles sign-in |
+
+## Without Docker
+Needs Node.js 22 or newer.
+
+```bash
+npm ci
+npm run build
+OYN_PASSWORD='something long' npm start
+```
+
+With no password it listens only on 127.0.0.1, which is fine for a laptop.
+
+## How this guide was tested (2026-12-16)
+- `docker build` of this repo's Dockerfile, then the container run with a data folder mounted.
+- `docker compose up -d` with this repo's compose file (password changed): container reached `(healthy)`.
+- A browser script (`scripts/docker-check.mjs`): API locked without sign-in (401), sign in, write a page,
+  restart the container, page still there; Markdown copy appeared in `data/markdown/`; a backup appeared in
+  `data/backups/`; full export downloads.
+- Both real Notion test exports imported inside the container (8 pages + 270-row database; 4 pages + 5 files).
+- Starting with no password on a network address, or with `change-me`, stops with a clear message.
+
+Known: the image is about 550 MB, and the app runs as root inside the container.

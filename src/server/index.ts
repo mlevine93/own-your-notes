@@ -16,6 +16,15 @@ const port = Number(process.env.PORT || 3000);
 const password = process.env.OYN_PASSWORD || undefined;
 // Without a password, only this computer can reach the app.
 const host = process.env.OYN_HOST || (password ? '0.0.0.0' : '127.0.0.1');
+const loopback = ['127.0.0.1', 'localhost', '::1'].includes(host);
+if (password === 'change-me') {
+  console.error('OYN_PASSWORD is still "change-me". Pick your own password in docker-compose.yml, then start again.');
+  process.exit(1);
+}
+if (!password && !loopback && process.env.OYN_ALLOW_NO_PASSWORD !== '1') {
+  console.error(`Refusing to start: listening on ${host} with no OYN_PASSWORD would let anyone on your network read your notes.\nSet OYN_PASSWORD (or OYN_ALLOW_NO_PASSWORD=1 if something in front of this app already handles sign-in).`);
+  process.exit(1);
+}
 
 const { app, store, files, mirror, snapshots, collab, close } = createApp({ dataDir, webDir, password });
 

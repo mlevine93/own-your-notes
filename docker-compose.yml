@@ -4,7 +4,7 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Required when the app is reachable from other devices.
+      # Pick your own. The app won't start while this is still change-me.
       OYN_PASSWORD: "change-me"
     volumes:
       - ./data:/data

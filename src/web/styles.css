@@ -109,6 +109,7 @@ kbd { font: 12px var(--font); border: 1px solid var(--line); border-radius: 6px;
 .save { font-size: 13px; font-weight: 700; border-radius: 999px; padding: 3px 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); }
 .save-saved { color: var(--ok); }
 .save-saving { color: var(--ink-2); }
+.save-local { color: var(--teal); background: var(--teal-tint); }
 .save-offline, .save-conflict { color: var(--warn); background: var(--gold-tint); }
 .save-error { color: var(--bad); background: var(--bad-bg); border-color: var(--bad); }
 .scrim { display: none; }

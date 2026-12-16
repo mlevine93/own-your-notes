@@ -189,11 +189,44 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
       if (e?.status) ws = e.status;
       if (ws === 'connected') everConnected = true;
       const down = ws === 'disconnected' || (ws === 'connecting' && everConnected);
-      if (!down && ws !== 'connected') onSaveState('saving');
-      else if (provider.unsyncedChanges > 0) onSaveState(down ? 'offline' : 'saving', 'Saved on this device. It will sync when the server is reachable.');
+      if (localErr) onSaveState('error', 'This browser could not keep a copy of your last edit. Stay on this page until it reconnects.');
+      else if (!down && ws !== 'connected') onSaveState('saving');
+      else if (provider.unsyncedChanges > 0 && down) {
+        if (localPending > 0) onSaveState('saving', 'Saving a copy on this device…');
+        else onSaveState('local', 'Saved on this device. It will sync when the server is reachable.');
+      } else if (provider.unsyncedChanges > 0) onSaveState('saving');
       else if (down) onSaveState('offline', 'Not connected. Edits are saved on this device and will sync when the server is reachable.');
       else onSaveState('saved');
     };
+    // Only say "saved on this device" once the browser has actually written it. IndexedDB runs write
+    // transactions on the same store in order, so when this empty one completes, y-indexeddb's write
+    // for the same edit (queued just before it) is on disk.
+    let localPending = 0;
+    let localErr = false;
+    const onUpdate = (_u: Uint8Array, origin: unknown) => {
+      if (origin === idb) return;
+      localPending++;
+      void idb.whenSynced.then(() => {
+        const settle = (ok: boolean) => {
+          localPending--;
+          if (!ok) localErr = true;
+          status();
+        };
+        try {
+          const tx = (idb.db as IDBDatabase).transaction(['updates'], 'readwrite');
+          tx.oncomplete = () => settle(true);
+          tx.onerror = tx.onabort = () => settle(false);
+        } catch {
+          settle(false);
+        }
+      });
+    };
+    doc.on('update', onUpdate);
+    // Closing the tab in the few milliseconds before the browser has written an edit: ask first.
+    const guard = (e: BeforeUnloadEvent) => {
+      if (localPending > 0 && provider.unsyncedChanges > 0) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', guard);
     provider.on('unsyncedChanges', status);
     provider.on('status', status);
     // The browser knows before the socket does: drop and resume the connection with it.
@@ -206,6 +239,8 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
       window.removeEventListener('offline', off);
       window.removeEventListener('online', on);
       clearTimeout(t);
+      doc.off('update', onUpdate);
+      window.removeEventListener('beforeunload', guard);
       provider.destroy();
       void idb.destroy();
       doc.destroy();

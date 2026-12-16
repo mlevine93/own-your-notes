@@ -19,7 +19,7 @@ Reachable from other devices? Set a password (without one it only listens on thi
 OYN_PASSWORD='something long' OYN_HOST=0.0.0.0 npm start
 ```
 
-Docker: `docker compose up -d` (edit the password in docker-compose.yml first). The Dockerfile has not been tested yet.
+Docker: set your password in docker-compose.yml, then `docker compose up -d --build`. Full guide, with backups, updates and HTTPS: [docs/SELF-HOSTING.md](docs/SELF-HOSTING.md).
 
 Import a large Notion export from the command line:
 
@@ -48,7 +48,7 @@ Back up that folder and you have everything.
 - Edits made offline are kept in the browser (IndexedDB) and sync when the connection is back, even after closing the tab
 - Trash with restore; permanent delete only when you type DELETE
 - Search across all pages
-- Databases: table view, add/hide columns, text, number, checkbox, date, select, link types, filter, sort
+- Databases: table, board and calendar views (drag cards between columns or days), sort and filter saved per view; text, number, checkbox, date, select, multi-select, link and relation columns
 - Notion import (Markdown & CSV, and HTML exports): page tree, databases with typed columns, images and files, links between pages
 - Download a page as Markdown, a database as CSV, or everything as one .zip
 - Works on phones (drawer sidebar)

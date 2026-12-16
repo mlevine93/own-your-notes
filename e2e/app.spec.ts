@@ -46,7 +46,8 @@ test('an edit made while offline is kept on the device and synced later', async 
   await page.keyboard.press('Control+End');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Typed while offline');
-  await expect(page.locator('.save')).toHaveText('Not saved yet', { timeout: 15_000 });
+  // The badge only says this after the browser has written the edit to IndexedDB.
+  await expect(page.locator('.save')).toHaveText('Saved on this device', { timeout: 15_000 });
   await shot(page, '03-offline.png');
   // Close the tab while still offline, then come back online and reopen.
   await page.close();

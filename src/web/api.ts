@@ -124,7 +124,7 @@ export const pending = {
   },
 };
 
-export type SaveState = 'saved' | 'saving' | 'offline' | 'conflict' | 'error';
+export type SaveState = 'saved' | 'saving' | 'local' | 'offline' | 'conflict' | 'error';
 
 /** Saves a page title (or other small fields). Kept in browser storage until the server confirms. */
 export class MetaSaver {

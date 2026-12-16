@@ -1,9 +1,10 @@
 # One container, one data folder. Everything you own lives in /data.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
-RUN npm ci
+# better-sqlite3 ships ready-made binaries for Linux x64/arm64, so no compiler is needed.
+# --ignore-scripts skips its source build; the next line fails the build loudly if the binary doesn't load.
+RUN npm ci --ignore-scripts && node -e "new (require('better-sqlite3'))(':memory:').exec('select 1')"
 COPY . .
 RUN npm run build && npm prune --omit=dev
 

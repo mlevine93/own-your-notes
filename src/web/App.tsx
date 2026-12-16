@@ -141,7 +141,7 @@ function SideLink({ to, children }: { to: string; children: React.ReactNode }) {
 }
 
 function SaveBadge({ s, info }: { s: SaveState; info?: string }) {
-  const text = { saved: 'Saved', saving: 'Saving…', offline: 'Not saved yet', conflict: 'Changed elsewhere', error: 'Problem saving' }[s];
+  const text = { saved: 'Saved', saving: 'Saving…', local: 'Saved on this device', offline: 'Not saved yet', conflict: 'Changed elsewhere', error: 'Problem saving' }[s];
   return <span className={`save save-${s}`} title={info} role="status" aria-live="polite">{text}</span>;
 }
 
