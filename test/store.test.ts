@@ -208,3 +208,33 @@ describe('markdown mirror and snapshots', () => {
     expect(copy.pragma('integrity_check', { simple: true })).toBe('ok');
   });
 });
+
+describe('database views', () => {
+  it('a new database has a table view; views save, reload and are validated', async () => {
+    const { databaseCsv } = await import('../src/server/render.js');
+    const store = new Store(openDb(tmp()));
+    const props = store.create({ title: 'Properties', kind: 'database' });
+    const oak = store.create({ parentId: props.id, title: 'Oak Ridge' });
+    const db = store.create({ title: 'Tasks', kind: 'database' });
+    expect(store.get(db.id).views).toEqual([{ id: 'table', name: 'Table', type: 'table' }]);
+    expect(store.get(oak.id).views).toBeNull();
+
+    const views = [
+      { id: 'table', name: 'Table', type: 'table' as const },
+      { id: 'b', name: 'By status', type: 'board' as const, groupBy: 'status', filter: 'x', sort: { col: 'title', dir: -1 as const } },
+    ];
+    store.setViews(db.id, views);
+    expect(store.get(db.id).views).toEqual(views);
+    expect(() => store.setViews(db.id, [])).toThrow();
+    expect(() => store.setViews(db.id, [views[0], views[0]])).toThrow();
+    expect(() => store.setViews(db.id, [{ id: 'z', name: 'Z', type: 'gallery' as any }])).toThrow();
+    expect(() => store.setViews(oak.id, views)).toThrow();
+    expect(store.get(db.id).views).toEqual(views);
+
+    // relation values export as the linked rows' titles, not ids
+    const schema = [...(store.get(db.id).schema ?? []), { id: 'prop', name: 'Property', type: 'relation' as const, relation: props.id }];
+    store.setSchema(db.id, schema);
+    store.create({ parentId: db.id, title: 'Tour', props: { prop: [oak.id] } });
+    expect(databaseCsv(store, db.id)).toContain('Tour,Oak Ridge');
+  });
+});

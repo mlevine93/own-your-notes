@@ -178,6 +178,11 @@ export function createApp(opts: AppOptions) {
     store.setSchema(c.req.param('id'), b.schema as Column[]);
     return c.json({ ok: true });
   });
+  app.put('/api/databases/:id/views', async (c) => {
+    const b: any = await c.req.json();
+    store.setViews(c.req.param('id'), b.views);
+    return c.json({ ok: true });
+  });
   app.get('/api/databases/:id/csv', (c) => {
     c.header('Content-Disposition', `attachment; filename="database.csv"`);
     return c.body(databaseCsv(store, c.req.param('id')), 200, { 'Content-Type': 'text/csv; charset=utf-8' });

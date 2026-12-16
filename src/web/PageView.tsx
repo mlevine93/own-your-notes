@@ -256,7 +256,7 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
 
   return (
     <div
-      className="doc"
+      className={page.kind === 'database' ? 'doc wide' : 'doc'}
       onClick={(e) => {
         const a = (e.target as HTMLElement).closest('a');
         const href = a?.getAttribute('href');
@@ -285,7 +285,7 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
           }
         }}
       />
-      {page.kind === 'database' && <DatabaseView id={page.id} onTreeChange={onTreeChange} />}
+      {page.kind === 'database' && <DatabaseView id={page.id} tree={tree} onTreeChange={onTreeChange} />}
       {live && ready ? (
         <LiveEditor key={page.id + page.gen} page={page} tree={tree} live={live} onTreeChange={onTreeChange} />
       ) : offlineEmpty ? (

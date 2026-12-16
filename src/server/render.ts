@@ -54,6 +54,12 @@ export function propToText(v: PropValue | undefined): string {
   return String(v);
 }
 
+/** Text for one database value; relations show the linked rows' titles. */
+export function colText(store: Store, col: Column, v: PropValue | undefined): string {
+  if (col.type === 'relation' && Array.isArray(v)) return v.map((id) => store.row(id)?.title ?? '').filter(Boolean).join(', ');
+  return propToText(v);
+}
+
 function csvCell(s: string) {
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
@@ -63,7 +69,7 @@ export function databaseCsv(store: Store, dbId: string): string {
   const cols = page.schema as Column[];
   const lines = [cols.map((c) => csvCell(c.name)).join(',')];
   for (const r of rows) {
-    lines.push(cols.map((c) => csvCell(c.type === 'title' ? r.title : propToText(r.props[c.id]))).join(','));
+    lines.push(cols.map((c) => csvCell(c.type === 'title' ? r.title : colText(store, c, r.props[c.id]))).join(','));
   }
   return '﻿' + lines.join('\r\n') + '\r\n';
 }
@@ -102,7 +108,7 @@ export async function pageMarkdown(
     const cols = (JSON.parse(parent.schema || '[]') as Column[]).filter((c) => c.type !== 'title');
     if (cols.length) {
       fm.push('properties:');
-      for (const c of cols) fm.push(`  ${yamlStr(c.name)}: ${yamlStr(propToText(page.props[c.id]))}`);
+      for (const c of cols) fm.push(`  ${yamlStr(c.name)}: ${yamlStr(colText(store, c, page.props[c.id]))}`);
     }
   }
   fm.push('---', '');

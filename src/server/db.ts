@@ -76,6 +76,9 @@ const MIGRATIONS: string[] = [
     updated_at INTEGER NOT NULL
   );
   `,
+  `
+  ALTER TABLE pages ADD COLUMN views TEXT; -- JSON: saved views of a database (table, board, calendar)
+  `,
 ];
 
 export function openDb(dataDir: string): DB {

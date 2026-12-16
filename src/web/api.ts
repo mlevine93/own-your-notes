@@ -10,7 +10,8 @@ export type TreeItem = {
   updated_at: number;
   is_row: boolean;
 };
-export type Column = { id: string; name: string; type: 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'url'; options?: string[] };
+export type Column = { id: string; name: string; type: 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'url' | 'relation'; options?: string[]; relation?: string };
+export type View = { id: string; name: string; type: 'table' | 'board' | 'calendar'; groupBy?: string; dateCol?: string; sort?: { col: string; dir: 1 | -1 } | null; filter?: string };
 export type Page = {
   id: string;
   parent_id: string | null;
@@ -21,6 +22,7 @@ export type Page = {
   content: any[];
   props: Record<string, any> | null;
   schema: Column[] | null;
+  views?: View[] | null;
   created_at: number;
   updated_at: number;
   gen?: string;
@@ -67,6 +69,7 @@ export const api = {
   search: (q: string) => req<{ id: string; title: string; kind: string; snippet: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}`),
   database: (id: string) => req<{ page: Page; rows: { id: string; title: string; props: Record<string, any>; head_rev: number; position: number; updated_at: number }[] }>('GET', `/api/databases/${id}`),
   setSchema: (id: string, schema: Column[]) => req('PUT', `/api/databases/${id}/schema`, { schema }),
+  setViews: (id: string, views: View[]) => req('PUT', `/api/databases/${id}/views`, { views }),
   status: () => req<any>('GET', '/api/status'),
   snapshot: () => req<{ name: string }>('POST', '/api/snapshots'),
   importNotion: (file: File) => req<any>('POST', '/api/import/notion', file),

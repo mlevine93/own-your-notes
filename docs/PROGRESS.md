@@ -8,6 +8,31 @@ Read this first in every new session. Newest session on top.
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
+## Session 2 — 2026-12-16 (later)
+Mack's go-aheads this session: AGPL-3.0 + paid commercial license ("Yes."); Notes gets its own accent color (coral #ff7849 proposed with screenshots, NOT applied until he picks); "KEEP COOKIN" with priority board view, then Docker + self-host guide, then prepared (not published) launch materials.
+
+Built:
+- Live editing: page bodies are Yjs documents synced over Hocuspocus (/collab), with an IndexedDB copy in the browser. Merged state is saved as normal revisions, so history, search and the Markdown mirror are unchanged.
+- LICENSE (AGPL-3.0 text from SPDX). A contributor agreement (CLA) is needed before taking outside code, or dual licensing breaks.
+- Database views: tabs per database, each view keeps its own sort and filter. Board (group by Select/Checkbox, drag between columns, + New per column, "Move to" picker on touch screens). Calendar (month grid, drag to another day, + on a day). Database pages are wider (1280px).
+- New column types: multi-select (pick or add options in the cell) and relation (link rows of any database; CSV and Markdown show titles).
+
+Tested:
+- `npx vitest run`: 24/24 (new: views validation + relation CSV export).
+- `npx playwright test`: 15/15 in Chrome (new: board drag + reload, calendar add/drag + reload, relation + multi-select + CSV).
+- Fixed while testing: Playwright's dragTo cancels HTML5 drags in a sideways-scrolling board, so tests drag with real mouse steps.
+
+Not tested / gaps:
+- Touch "Move to" picker on board cards has no test. Calendar drag doesn't work on phones (open the row instead).
+- Relations are one-way. Notion relations still import as text.
+- Docker: still never built here (no daemon).
+
+Next, in order:
+1. Docker image + 5-minute self-host guide (try to build; if impossible here, say so plainly).
+2. Prepare launch materials (README, landing copy, one-line promise). Nothing published.
+3. Notion API importer; map Notion relations to the relation type.
+4. Page mentions with live titles, backlinks, sibling reorder.
+
 ## Session 1 — 2026-12-16
 Inputs missing: the master brief, launch strategy and acceptance tests Mack mentioned never arrived. Built against his kickoff message and his build-playbook / own-your-style skills. Re-check everything below against the brief when it lands.
 

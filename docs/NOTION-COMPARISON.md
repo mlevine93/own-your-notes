@@ -53,10 +53,15 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 | Feature | Notion | Own Your Notes | Status |
 |---|---|---|---|
 | Table view | Yes | Yes | Have |
-| Board, calendar, timeline, gallery, list, chart views | Yes | No | Missing |
-| Property types | ~20 | Text, number, checkbox, date, select, link | Partial |
-| Multi-select, person, relation, rollup, formula, files, status | Yes | No | Missing |
-| Sort, filter | Saved per view | Click-to-sort, text filter, not saved | Partial |
+| Board view | Yes | Group by a Select or Checkbox field, drag cards between columns, "+ New" per column | Have (browser test: drag, reload) |
+| Calendar view | Yes | Month grid, drag a row to another day (keeps its time), "+" on a day | Have (browser test: add, drag, reload) |
+| Timeline, gallery, list, chart views | Yes | No | Missing |
+| Drag on phones | Yes | Board cards get a "Move to" picker on touch screens; calendar drag is desktop-only | Partial (picker not covered by a test) |
+| Property types | ~20 | Text, number, checkbox, date, select, multi-select, link, relation | Partial |
+| Multi-select | Yes | Pick or add options from the cell | Have (browser test) |
+| Relation | Yes | Link rows from any database; shows as clickable titles; CSV and Markdown copies show titles | Have (browser + unit test). One-way only: the other database doesn't show the link back yet |
+| Person, rollup, formula, files, status | Yes | No | Missing |
+| Sort, filter | Saved per view | Click-to-sort and text filter, saved per view | Partial (no multi-condition filters yet) |
 | Rows are pages | Yes | Yes | Have |
 | Inline databases | Yes | Full-page only | Missing |
 | Large databases | Users report slowdowns at ~5,000-10,000 rows ([review](https://dev.to/onsen/notion-review-2026-honest-opinion-after-3-years-of-daily-use-3322)) | Loads all rows at once; not measured past 270 | Unknown |
@@ -66,7 +71,7 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 | Feature | Notion | Own Your Notes | Status |
 |---|---|---|---|
 | Multiple users, workspaces | Yes | One password, one user | Missing |
-| Real-time co-editing | Yes | No (Yjs is the planned path) | Missing |
+| Real-time co-editing | Yes | Page bodies merge live between devices and after offline edits (Yjs) | Have (browser tests: two devices, offline then reconnect) |
 | Comments, mentions | Yes | No | Missing |
 | Permissions, guests | Yes | No | Missing |
 | Publish page to web | Notion Sites | No | Missing |
@@ -89,8 +94,8 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 | Hosted | Free / $10 Plus / $20 Business per seat per month ([pricing](https://www.notion.com/pricing)) | Not built. Price not set |
 
 ## Biggest gaps, in the order I'd close them
-1. Real-time sync between devices (Yjs) so two open tabs merge instead of conflicting.
-2. Page mentions with live titles, backlinks, sibling reordering in the sidebar.
-3. Board and calendar views, multi-select, relations.
-4. Notion API importer (one click, keeps icons, relations, comments).
+1. Docker image tested end to end + 5-minute self-host guide.
+2. Notion API importer (one click, keeps icons, relations, comments). Import Notion relations into the new relation type.
+3. Page mentions with live titles, backlinks, sibling reordering in the sidebar.
+4. Two-way relations, rollups, formulas.
 5. Multi-user + the hosted version.

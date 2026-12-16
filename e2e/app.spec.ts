@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -244,4 +244,130 @@ test('drag a page onto another to move it inside', async ({ page }) => {
   const dst = page.locator('.tree .node', { hasText: 'Deal pipeline' }).first();
   await src.dragTo(dst);
   await expect(page.locator('.crumbs')).toContainText('Deal pipeline', { timeout: 5000 });
+});
+
+// Playwright's dragTo scrolls the target into view after the mouse is down, which cancels an HTML5 drag
+// inside a sideways-scrolling board. Bring both into view first, then move the mouse in steps like a person.
+const dragHtml5 = async (page: Page, src: Locator, dst: Locator) => {
+  await dst.scrollIntoViewIfNeeded();
+  await src.scrollIntoViewIfNeeded();
+  const a = (await src.boundingBox())!;
+  const b = (await dst.boundingBox())!;
+  await page.mouse.move(a.x + 12, a.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(a.x + 30, a.y + 16, { steps: 4 });
+  await page.mouse.move(b.x + b.width / 2, b.y + Math.min(40, b.height / 2), { steps: 10 });
+  await page.mouse.up();
+};
+const newDatabase = async (page: Page, title: string) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New database' }).click();
+  await page.getByLabel('Page title').fill(title);
+  await page.getByLabel('Page title').press('Tab');
+  await expect(page.locator('.tree')).toContainText(title);
+  return page.url().split('/p/')[1];
+};
+const addColumn = async (page: Page, name: string, type: string, extra?: (p: Page) => Promise<void>) => {
+  await page.getByRole('button', { name: 'Add column' }).click();
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Type').selectOption(type);
+  if (extra) await extra(page);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.db-table thead')).toContainText(name);
+};
+
+test('board: group by status, drag a card to another column, it stays after reload', async ({ page }) => {
+  const dbId = await newDatabase(page, 'Tasks');
+  await addColumn(page, 'Status', 'select', (p) => p.getByLabel('Options, one per line').fill('To do\nDoing\nDone'));
+  await page.getByRole('button', { name: 'New row' }).click();
+  const row = page.locator('.db-table tbody tr').last();
+  await row.locator('input').first().fill('Write README');
+  await row.locator('input').first().press('Enter');
+  await row.locator('input').nth(1).fill('To do');
+  await row.locator('input').nth(1).press('Enter');
+
+  await page.getByRole('button', { name: '+ Add view' }).click();
+  await page.getByRole('menuitem', { name: 'Board' }).click();
+  await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
+  const lane = (name: string) => page.locator('.lane', { has: page.locator('.lane-head', { hasText: new RegExp(`^${name}\\d`) }) });
+  await expect(lane('To do')).toContainText('Write README');
+  await dragHtml5(page, lane('To do').locator('.board-card'), lane('Done'));
+  await expect(lane('Done')).toContainText('Write README');
+  await lane('Doing').getByRole('button', { name: '+ New' }).click();
+  await expect(lane('Doing').locator('.board-card')).toHaveCount(1);
+  await page.waitForTimeout(800);
+
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true');
+  await expect(lane('Done')).toContainText('Write README');
+  await expect(lane('To do').locator('.board-card')).toHaveCount(0);
+  await expect(lane('Doing').locator('.board-card')).toHaveCount(1);
+  const d = await (await page.request.get('/api/databases/' + dbId)).json();
+  const statusCol = d.page.schema.find((c: any) => c.name === 'Status').id;
+  expect(d.rows.map((r: any) => r.props[statusCol]).sort()).toEqual(['Doing', 'Done']);
+  await shot(page, '13-board.png');
+});
+
+test('calendar: add a row on a day, drag it to another day, it stays after reload', async ({ page }) => {
+  const dbId = await newDatabase(page, 'Showings');
+  await addColumn(page, 'When', 'date');
+  await page.getByRole('button', { name: '+ Add view' }).click();
+  await page.getByRole('menuitem', { name: 'Calendar' }).click();
+  const now = new Date();
+  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  await page.getByRole('button', { name: `New row on ${ym}-10` }).click();
+  const day = (d: string) => page.locator(`.cal-day[data-day="${ym}-${d}"]`);
+  await expect(day('10').locator('.cal-item')).toHaveCount(1);
+  await dragHtml5(page, day('10').locator('.cal-item'), day('20'));
+  await expect(day('20').locator('.cal-item')).toHaveCount(1);
+  await expect(day('10').locator('.cal-item')).toHaveCount(0);
+  await page.waitForTimeout(800);
+  await page.reload();
+  await expect(day('20').locator('.cal-item')).toHaveCount(1);
+  const d = await (await page.request.get('/api/databases/' + dbId)).json();
+  const col = d.page.schema.find((c: any) => c.name === 'When').id;
+  expect(d.rows.map((r: any) => r.props[col])).toEqual([`${ym}-20`]);
+  await page.getByRole('button', { name: 'Next month' }).click();
+  await expect(page.locator('.cal-item')).toHaveCount(0);
+  await shot(page, '14-calendar.png');
+});
+
+test('relation and multi-select columns: link a row from another database, tag it, export shows titles', async ({ page }) => {
+  const propsDb = await newDatabase(page, 'Properties');
+  await page.getByRole('button', { name: 'New row' }).click();
+  const prow = page.locator('.db-table tbody tr').last();
+  await prow.locator('input').first().fill('Oak Ridge');
+  await prow.locator('input').first().press('Enter');
+  await expect.poll(async () => (await (await page.request.get('/api/databases/' + propsDb)).json()).rows.map((r: any) => r.title)).toEqual(['Oak Ridge']);
+
+  const dbId = await newDatabase(page, 'Contacts');
+  await addColumn(page, 'Property', 'relation', (p) => p.getByLabel('Link to rows of').selectOption({ label: 'Properties' }));
+  await addColumn(page, 'Tags', 'multi_select');
+  await page.getByRole('button', { name: 'New row' }).click();
+  const row = page.locator('.db-table tbody tr').last();
+  await row.locator('input').first().fill('Dana Broker');
+  await row.locator('input').first().press('Enter');
+
+  await row.getByRole('button', { name: 'Edit Property' }).click();
+  await page.getByRole('dialog').getByLabel('Oak Ridge').check();
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+  await expect(row.locator('.link-pill')).toHaveText('Oak Ridge');
+
+  await row.getByRole('button', { name: /^Tags:/ }).click();
+  await page.getByPlaceholder('Find or add an option').fill('Hot lead');
+  await page.getByPlaceholder('Find or add an option').press('Enter');
+  await expect(page.getByRole('dialog').getByLabel('Hot lead')).toBeChecked();
+  await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
+  await expect(row.locator('.pill')).toHaveText('Hot lead');
+  await page.waitForTimeout(800);
+
+  await page.reload();
+  const r2 = page.locator('.db-table tbody tr').last();
+  await expect(r2.locator('.link-pill')).toHaveText('Oak Ridge');
+  await expect(r2.locator('.pill')).toHaveText('Hot lead');
+  const csv = await (await page.request.get(`/api/databases/${dbId}/csv`)).text();
+  expect(csv).toContain('Dana Broker,Oak Ridge,Hot lead');
+  await r2.locator('.link-pill').click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Oak Ridge');
 });

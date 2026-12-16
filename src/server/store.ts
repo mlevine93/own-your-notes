@@ -4,9 +4,19 @@ import { EventEmitter } from 'node:events';
 import type { DB } from './db.js';
 import { blocksToText, type Block } from './convert.js';
 
-export type ColumnType = 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'url';
-export type Column = { id: string; name: string; type: ColumnType; options?: string[] };
+export type ColumnType = 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'url' | 'relation';
+export type Column = { id: string; name: string; type: ColumnType; options?: string[]; relation?: string };
 export type PropValue = string | number | boolean | string[] | null;
+export type View = {
+  id: string;
+  name: string;
+  type: 'table' | 'board' | 'calendar';
+  groupBy?: string; // board: column id
+  dateCol?: string; // calendar: column id
+  sort?: { col: string; dir: 1 | -1 } | null;
+  filter?: string;
+};
+const DEFAULT_VIEWS: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
 
 export type PageRow = {
   id: string;
@@ -18,16 +28,18 @@ export type PageRow = {
   head_rev: number;
   props: string | null;
   schema: string | null;
+  views: string | null;
   source_ref: string | null;
   created_at: number;
   updated_at: number;
   deleted_at: number | null;
 };
 
-export type Page = Omit<PageRow, 'props' | 'schema'> & {
+export type Page = Omit<PageRow, 'props' | 'schema' | 'views'> & {
   content: Block[];
   props: Record<string, PropValue> | null;
   schema: Column[] | null;
+  views: View[] | null;
 };
 
 export type SaveInput = {
@@ -75,6 +87,7 @@ export class Store extends EventEmitter {
       content: rev ? JSON.parse(rev.content) : [],
       props: r.props ? JSON.parse(r.props) : null,
       schema: r.schema ? JSON.parse(r.schema) : null,
+      views: r.kind === 'database' ? (r.views ? JSON.parse(r.views) : DEFAULT_VIEWS) : null,
     };
   }
 
@@ -264,6 +277,19 @@ export class Store extends EventEmitter {
     }
     // Removing a column never deletes row values; they stay in props and come back if re-added.
     this.db.prepare('UPDATE pages SET schema = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(schema), this.now(), id);
+    this.changed();
+  }
+
+  setViews(id: string, views: View[]) {
+    const r = this.row(id);
+    if (!r || r.kind !== 'database') throw new BadRequest('Not a database');
+    if (!Array.isArray(views) || !views.length) throw new BadRequest('A database needs at least one view');
+    const ids = new Set<string>();
+    for (const v of views) {
+      if (!v.id || ids.has(v.id) || !['table', 'board', 'calendar'].includes(v.type)) throw new BadRequest('Bad view');
+      ids.add(v.id);
+    }
+    this.db.prepare('UPDATE pages SET views = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(views), this.now(), id);
     this.changed();
   }
 
