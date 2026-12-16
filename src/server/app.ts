@@ -58,7 +58,7 @@ export function createApp(opts: AppOptions) {
   // ----- auth (only when a password is configured) -----
   app.get('/api/session', (c) => c.json({ needsPassword: !!opts.password, signedIn: !opts.password || verify(getCookie(c, 'oyn')) }));
   app.post('/api/login', async (c) => {
-    const { password } = await c.req.json().catch(() => ({ password: '' }));
+    const { password }: any = await c.req.json().catch(() => ({ password: "" }));
     if (!opts.password) return c.json({ ok: true });
     const a = Buffer.from(String(password ?? ''));
     const b = Buffer.from(opts.password);
@@ -85,7 +85,7 @@ export function createApp(opts: AppOptions) {
   // ----- pages -----
   app.get('/api/tree', (c) => c.json(store.tree()));
   app.post('/api/pages', async (c) => {
-    const b = await c.req.json();
+    const b: any = await c.req.json();
     const page = store.create({
       parentId: b.parentId ?? null,
       title: typeof b.title === 'string' ? b.title : '',
@@ -97,14 +97,14 @@ export function createApp(opts: AppOptions) {
   });
   app.get('/api/pages/:id', (c) => c.json(store.get(c.req.param('id'))));
   app.put('/api/pages/:id', async (c) => {
-    const b = await c.req.json();
+    const b: any = await c.req.json();
     if (typeof b.baseRev !== 'number') throw new BadRequest('baseRev is required');
     if (b.content !== undefined && !Array.isArray(b.content)) throw new BadRequest('content must be a list of blocks');
     const r = store.save(c.req.param('id'), b);
     return c.json(r, r.ok ? 200 : 409);
   });
   app.post('/api/pages/:id/move', async (c) => {
-    const b = await c.req.json();
+    const b: any = await c.req.json();
     store.move(c.req.param('id'), b.parentId ?? null, typeof b.position === 'number' ? b.position : undefined);
     return c.json({ ok: true });
   });
@@ -128,7 +128,7 @@ export function createApp(opts: AppOptions) {
 
   app.get('/api/trash', (c) => c.json(store.trashList()));
   app.post('/api/trash/empty', async (c) => {
-    const b = await c.req.json().catch(() => ({}));
+    const b: any = await c.req.json().catch(() => ({}));
     if (b.confirm !== 'DELETE') throw new BadRequest('Type DELETE to confirm');
     snapshots.take(); // one last safety copy before the only hard delete in the app
     return c.json({ deleted: store.emptyTrash(Array.isArray(b.ids) ? b.ids : undefined) });
@@ -139,7 +139,7 @@ export function createApp(opts: AppOptions) {
   // ----- databases -----
   app.get('/api/databases/:id', (c) => c.json(store.database(c.req.param('id'))));
   app.put('/api/databases/:id/schema', async (c) => {
-    const b = await c.req.json();
+    const b: any = await c.req.json();
     store.setSchema(c.req.param('id'), b.schema as Column[]);
     return c.json({ ok: true });
   });

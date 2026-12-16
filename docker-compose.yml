@@ -1,0 +1,11 @@
+services:
+  notes:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      # Required when the app is reachable from other devices.
+      OYN_PASSWORD: "change-me"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

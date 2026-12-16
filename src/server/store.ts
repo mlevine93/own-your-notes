@@ -107,6 +107,7 @@ export class Store extends EventEmitter {
       title: r.title,
       icon: r.icon,
       props: r.props ? JSON.parse(r.props) : {},
+      head_rev: r.head_rev,
       position: r.position,
       updated_at: r.updated_at,
     }));

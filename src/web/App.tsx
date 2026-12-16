@@ -1,0 +1,452 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, pending, type SaveState, type TreeItem } from './api';
+import { navigate, usePath } from './router';
+import { PageView } from './PageView';
+import { when } from './HistoryPanel';
+
+export function App() {
+  const [session, setSession] = useState<{ needsPassword: boolean; signedIn: boolean } | null>(null);
+  useEffect(() => {
+    api.session().then(setSession).catch(() => setSession({ needsPassword: false, signedIn: true }));
+  }, []);
+  if (!session) return <div className="loading">Loading…</div>;
+  if (!session.signedIn) return <Login onDone={() => setSession({ ...session, signedIn: true })} />;
+  return <Shell />;
+}
+
+function Login({ onDone }: { onDone: () => void }) {
+  const [pw, setPw] = useState('');
+  const [err, setErr] = useState('');
+  return (
+    <div className="login">
+      <form
+        className="card"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            await api.login(pw);
+            onDone();
+          } catch (x) {
+            setErr((x as Error).message);
+          }
+        }}
+      >
+        <div className="brand"><Logo /> Own Your Notes</div>
+        <label className="lbl">Password<input className="field" type="password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+        {err && <div className="error-banner" role="alert">{err}</div>}
+        <button className="btn-primary">Sign in</button>
+      </form>
+    </div>
+  );
+}
+
+export function Logo() {
+  return (
+    <span className="logo" aria-hidden="true">
+      <i /><i /><i />
+    </span>
+  );
+}
+
+function Shell() {
+  const path = usePath();
+  const [tree, setTree] = useState<TreeItem[]>([]);
+  const [save, setSave] = useState<{ s: SaveState; info?: string }>({ s: 'saved' });
+  const [navOpen, setNavOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const refresh = useCallback(() => api.tree().then(setTree).catch(() => undefined), []);
+
+  useEffect(() => {
+    void refresh();
+    // Send edits left in this browser for pages that are not open right now.
+    const open = path.startsWith('/p/') ? path.slice(3) : null;
+    for (const p of pending.all()) {
+      if (p.pageId === open) continue;
+      api
+        .save(p.pageId, { baseRev: p.baseRev, title: p.title, content: p.content, props: p.props, clientId: 'recovered' })
+        .then(() => pending.clear(p.pageId, p.at))
+        .catch((e) => {
+          if (e?.status === 409 || e?.status === 404) pending.clear(p.pageId, p.at);
+        });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+
+  useEffect(() => setNavOpen(false), [path]);
+
+  const newPage = async (parentId: string | null = null, kind: 'page' | 'database' = 'page') => {
+    const p = await api.create({ parentId, kind, title: '' });
+    await refresh();
+    navigate(`/p/${p.id}`);
+  };
+
+  let main: React.ReactNode;
+  if (path.startsWith('/p/')) {
+    const id = path.slice(3);
+    main = <PageView key={id} id={id} tree={tree} onTreeChange={refresh} onSaveState={(s, info) => setSave({ s, info })} />;
+  } else if (path === '/trash') main = <Trash onChange={refresh} />;
+  else if (path === '/import') main = <Import onDone={refresh} />;
+  else if (path === '/safety') main = <Safety />;
+  else main = <Home tree={tree} onNew={() => newPage()} />;
+
+  return (
+    <div className={`shell ${navOpen ? 'nav-open' : ''}`}>
+      <aside className="sidebar" aria-label="Pages">
+        <div className="side-head">
+          <a className="brand" href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }}><Logo /> Own Your Notes</a>
+        </div>
+        <button className="search-btn" onClick={() => setSearchOpen(true)}>
+          Search <kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
+        </button>
+        <div className="side-new">
+          <button className="btn-primary" onClick={() => newPage()}>New page</button>
+          <button className="btn-secondary" onClick={() => newPage(null, 'database')} title="New database">New database</button>
+        </div>
+        <Tree tree={tree} current={path.startsWith('/p/') ? path.slice(3) : null} onNewChild={(id) => newPage(id)} onMoved={refresh} />
+        <nav className="side-foot">
+          <SideLink to="/import">Import from Notion</SideLink>
+          <SideLink to="/trash">Trash</SideLink>
+          <SideLink to="/safety">Backups and export</SideLink>
+        </nav>
+      </aside>
+      <div className="scrim" onClick={() => setNavOpen(false)} />
+      <main className="main">
+        <header className="topbar">
+          <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages">Pages</button>
+          <SaveBadge s={save.s} info={save.info} />
+        </header>
+        {main}
+      </main>
+      {searchOpen && <Search onClose={() => setSearchOpen(false)} />}
+    </div>
+  );
+}
+
+function SideLink({ to, children }: { to: string; children: React.ReactNode }) {
+  const path = usePath();
+  return (
+    <a href={to} className={path === to ? 'here' : ''} onClick={(e) => { e.preventDefault(); navigate(to); }}>{children}</a>
+  );
+}
+
+function SaveBadge({ s, info }: { s: SaveState; info?: string }) {
+  const text = { saved: 'Saved', saving: 'Saving…', offline: 'Not saved yet', conflict: 'Changed elsewhere', error: 'Problem saving' }[s];
+  return <span className={`save save-${s}`} title={info} role="status" aria-live="polite">{text}</span>;
+}
+
+function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; current: string | null; onNewChild: (id: string) => void; onMoved: () => void }) {
+  const kids = useMemo(() => {
+    const m = new Map<string | null, TreeItem[]>();
+    for (const t of tree) {
+      if (t.is_row) continue;
+      const k = t.parent_id ?? null;
+      if (!m.has(k)) m.set(k, []);
+      m.get(k)!.push(t);
+    }
+    return m;
+  }, [tree]);
+  const [open, setOpen] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem('oyn:open') || '[]')));
+  const [drag, setDrag] = useState<string | null>(null);
+  useEffect(() => {
+    // Keep the path to the current page open.
+    if (!current) return;
+    const byId = new Map(tree.map((t) => [t.id, t]));
+    let p: string | null | undefined = current;
+    const next = new Set(open);
+    let changed = false;
+    while (p) {
+      if (!next.has(p)) {
+        next.add(p);
+        changed = true;
+      }
+      p = byId.get(p)?.parent_id ?? null;
+    }
+    if (changed) setOpen(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, tree]);
+  useEffect(() => localStorage.setItem('oyn:open', JSON.stringify([...open])), [open]);
+
+  const drop = async (target: string | null) => {
+    if (!drag || drag === target) return;
+    try {
+      await api.move(drag, target);
+    } catch (e) {
+      alert((e as Error).message);
+    }
+    setDrag(null);
+    onMoved();
+  };
+
+  const render = (parent: string | null, depth: number): React.ReactNode => (
+    <ul className="tree" role={depth === 0 ? 'tree' : 'group'}>
+      {(kids.get(parent) ?? []).map((t) => {
+        const has = (kids.get(t.id) ?? []).length > 0;
+        const isOpen = open.has(t.id);
+        return (
+          <li key={t.id} role="treeitem" aria-expanded={has ? isOpen : undefined}>
+            <div
+              className={`node ${current === t.id ? 'current' : ''}`}
+              style={{ paddingLeft: 6 + depth * 14 }}
+              draggable
+              onDragStart={() => setDrag(t.id)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                void drop(t.id);
+              }}
+            >
+              <button
+                className="twisty"
+                aria-label={isOpen ? 'Collapse' : 'Expand'}
+                style={{ visibility: has ? 'visible' : 'hidden' }}
+                onClick={() => {
+                  const n = new Set(open);
+                  if (isOpen) n.delete(t.id);
+                  else n.add(t.id);
+                  setOpen(n);
+                }}
+              >
+                {isOpen ? '▾' : '▸'}
+              </button>
+              <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
+                {t.kind === 'database' && <span className="tag-db">DB</span>}
+                {t.title || 'Untitled'}
+              </a>
+              <button className="add-child" aria-label="Add a page inside" title="Add a page inside" onClick={() => onNewChild(t.id)}>+</button>
+            </div>
+            {has && isOpen && render(t.id, depth + 1)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+  return (
+    <div className="tree-wrap" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.target === e.currentTarget) void drop(null); }}>
+      {render(null, 0)}
+      {drag && <div className="drop-top" onDragOver={(e) => e.preventDefault()} onDrop={() => void drop(null)}>Drop here to move to the top level</div>}
+    </div>
+  );
+}
+
+function Search({ onClose }: { onClose: () => void }) {
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState<{ id: string; title: string; kind: string; snippet: string }[]>([]);
+  const [i, setI] = useState(0);
+  const timer = useRef<number>(0);
+  useEffect(() => {
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => api.search(q).then((r) => { setRes(r); setI(0); }), 120);
+  }, [q]);
+  const go = (id: string) => {
+    onClose();
+    navigate(`/p/${id}`);
+  };
+  return (
+    <div className="modal-back" onClick={onClose}>
+      <div className="modal search" role="dialog" aria-label="Search" onClick={(e) => e.stopPropagation()}>
+        <input
+          className="field big"
+          autoFocus
+          placeholder="Search every page"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') onClose();
+            if (e.key === 'ArrowDown') { e.preventDefault(); setI((x) => Math.min(x + 1, res.length - 1)); }
+            if (e.key === 'ArrowUp') { e.preventDefault(); setI((x) => Math.max(x - 1, 0)); }
+            if (e.key === 'Enter' && res[i]) go(res[i].id);
+          }}
+        />
+        <ul className="results">
+          {res.map((r, k) => (
+            <li key={r.id}>
+              <button className={k === i ? 'picked' : ''} onClick={() => go(r.id)} onMouseEnter={() => setI(k)}>
+                <strong>{r.title || 'Untitled'}</strong>
+                <span className="snip">{highlight(r.snippet)}</span>
+              </button>
+            </li>
+          ))}
+          {q && !res.length && <li className="muted pad">No pages match.</li>}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function highlight(s: string) {
+  return s.split(/(\[\[.*?\]\])/g).map((part, k) => (part.startsWith('[[') ? <mark key={k}>{part.slice(2, -2)}</mark> : part));
+}
+
+function Home({ tree, onNew }: { tree: TreeItem[]; onNew: () => void }) {
+  const recent = [...tree].filter((t) => !t.is_row).sort((a, b) => b.updated_at - a.updated_at).slice(0, 8);
+  if (!tree.length)
+    return (
+      <div className="home">
+        <h1>Your notes, <span className="hl">yours</span>.</h1>
+        <p className="lede">Start a page, or bring everything over from Notion in one step.</p>
+        <div className="row-btns">
+          <button className="btn-primary" onClick={onNew}>New page</button>
+          <button className="btn-secondary" onClick={() => navigate('/import')}>Import from Notion</button>
+        </div>
+      </div>
+    );
+  return (
+    <div className="home">
+      <h2>Recently edited</h2>
+      <ul className="cards">
+        {recent.map((t) => (
+          <li key={t.id} className="card">
+            <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
+              <strong>{t.title || 'Untitled'}</strong>
+              <span className="muted small">{when(t.updated_at)}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Trash({ onChange }: { onChange: () => void }) {
+  const [list, setList] = useState<any[]>([]);
+  const [confirm, setConfirm] = useState('');
+  const load = () => api.trashList().then(setList);
+  useEffect(() => void load(), []);
+  return (
+    <div className="screen">
+      <h1>Trash</h1>
+      <p className="lede">Pages stay here until you empty the trash. Nothing is removed automatically.</p>
+      {!list.length && <p className="muted">The trash is empty.</p>}
+      <ul className="list">
+        {list.map((t) => (
+          <li key={t.id} className="card row">
+            <span><strong>{t.title || 'Untitled'}</strong> <span className="muted small">moved to trash {when(t.deleted_at)}</span></span>
+            <button className="btn-secondary" onClick={async () => { await api.restore(t.id); await load(); onChange(); }}>Restore</button>
+          </li>
+        ))}
+      </ul>
+      {list.length > 0 && (
+        <div className="danger-zone card">
+          <h3>Delete forever</h3>
+          <p className="muted">This is the only way to permanently delete pages. A backup copy is made first. Type DELETE to confirm.</p>
+          <div className="row-btns">
+            <input className="field" value={confirm} onChange={(e) => setConfirm(e.target.value)} aria-label="Type DELETE to confirm" />
+            <button className="btn-secondary danger" disabled={confirm !== 'DELETE'} onClick={async () => { await api.emptyTrash(); setConfirm(''); await load(); }}>Empty trash</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Import({ onDone }: { onDone: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [report, setReport] = useState<any>(null);
+  const [err, setErr] = useState('');
+  return (
+    <div className="screen">
+      <h1>Import from Notion</h1>
+      <ol className="steps">
+        <li className="card"><span className="step">1</span><div><strong>Export from Notion</strong><p className="muted">In Notion open Settings, then General, then Export all workspace content. Choose HTML or Markdown & CSV and include everything. If you see “Create folders for subpages”, leave it on so your page structure comes across.</p></div></li>
+        <li className="card"><span className="step">2</span><div><strong>Download the .zip</strong><p className="muted">Notion emails you a link. Large workspaces can take a while. Don’t unzip it.</p></div></li>
+        <li className="card"><span className="step">3</span><div><strong>Upload it here</strong><p className="muted">Your pages, sub-pages, databases, images, files and links between pages come across. The original .zip is kept in your data folder.</p></div></li>
+      </ol>
+      <div className="card upload">
+        <label className={`drop ${file ? 'chosen' : ''}`}>
+          <input type="file" accept=".zip,application/zip" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          {file ? `${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)` : 'Choose your Notion export .zip'}
+        </label>
+        <button
+          className="btn-primary"
+          disabled={!file || busy}
+          onClick={async () => {
+            setBusy(true);
+            setErr('');
+            setReport(null);
+            try {
+              const r = await api.importNotion(file!);
+              setReport(r);
+              onDone();
+            } catch (e) {
+              setErr((e as Error).message);
+            }
+            setBusy(false);
+          }}
+        >
+          {busy ? 'Importing…' : 'Import'}
+        </button>
+      </div>
+      {err && <div className="error-banner" role="alert">{err}</div>}
+      {report && (
+        <div className="card report">
+          <h3>Import finished</h3>
+          <ul>
+            <li>{report.pages} pages</li>
+            <li>{report.databases} databases with {report.rows} rows</li>
+            <li>{report.attachments} images and files</li>
+          </ul>
+          {report.warnings.length > 0 && (
+            <details>
+              <summary>{report.warnings.length} things to check</summary>
+              <ul className="small">{report.warnings.slice(0, 200).map((w: string, k: number) => <li key={k}>{w}</li>)}</ul>
+            </details>
+          )}
+          {report.rootId && <button className="btn-secondary" onClick={() => navigate(`/p/${report.rootId}`)}>Open imported pages</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Safety() {
+  const [s, setS] = useState<any>(null);
+  const load = () => api.status().then(setS);
+  useEffect(() => void load(), []);
+  if (!s) return <div className="loading">Loading…</div>;
+  return (
+    <div className="screen">
+      <h1>Backups and export</h1>
+      <p className="lede">Your notes are kept three ways. Any one of them is enough to get everything back.</p>
+      <div className="kpis">
+        <div className="kpi card"><span>Pages</span><b>{s.pages}</b></div>
+        <div className="kpi card"><span>Saved versions</span><b>{s.revisions}</b></div>
+        <div className="kpi card"><span>Files</span><b>{s.files}</b></div>
+        <div className="kpi card"><span>In trash</span><b>{s.trashed}</b></div>
+      </div>
+      <ul className="list">
+        <li className="card">
+          <strong>1. The database</strong>
+          <p className="muted">Every page and every saved version, in <code>{s.dataDir}/notes.db</code>. Written safely so a crash or power cut can’t leave a half-saved page.</p>
+        </li>
+        <li className="card">
+          <strong>2. Plain Markdown copy</strong>
+          <p className="muted">Every page as a .md file and every database as a .csv file in <code>{s.mirror.dir}</code>, updated a second or two after each change. You can read these with any text editor, without this app.</p>
+          <p className="small">{s.mirror.lastRun ? (s.mirror.lastRun.error ? <span className="bad">Last update failed: {s.mirror.lastRun.error}</span> : <>Last updated {when(s.mirror.lastRun.at)}</>) : 'Not run yet'}</p>
+        </li>
+        <li className="card">
+          <strong>3. Daily snapshots</strong>
+          <p className="muted">A full copy of the database once a day in <code>{s.snapshots.dir}</code>. The last 14 are kept.</p>
+          <p className="small">{s.snapshots.list.length ? `${s.snapshots.list.length} snapshots, newest ${s.snapshots.list.at(-1).name}` : 'No snapshots yet'}</p>
+          <button className="btn-secondary" onClick={async () => { await api.snapshot(); await load(); }}>Take a snapshot now</button>
+        </li>
+      </ul>
+      <div className="card closing">
+        <h2>Take everything with you</h2>
+        <p className="muted">One .zip with every page as Markdown, databases as CSV, all files, and the full database.</p>
+        <a className="btn-primary" href="/api/export">Download everything</a>
+      </div>
+    </div>
+  );
+}

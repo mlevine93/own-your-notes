@@ -4,7 +4,12 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "vitest run",
+    "build": "vite build && esbuild src/server/index.ts --bundle --platform=node --format=esm --target=node22 --outfile=dist/server.js --packages=external",
+    "start": "node dist/server.js",
+    "dev": "tsx watch src/server/index.ts",
+    "typecheck": "tsc -p .",
+    "e2e": "playwright test"
   },
   "keywords": [],
   "author": "",
