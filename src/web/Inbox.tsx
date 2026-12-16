@@ -1,4 +1,4 @@
-// Inbox: someone @-mentioned you, or replied in a thread you're part of. Nothing is emailed.
+// Inbox: someone @-mentioned you, replied in a thread you're part of, asked for or gave you access. Nothing is emailed.
 import { useCallback, useEffect, useState } from 'react';
 import { api, type InboxItem } from './api';
 import { navigate } from './router';
@@ -33,6 +33,8 @@ const WHAT: Record<InboxItem['kind'], string> = {
   mention: 'mentioned you in',
   comment_mention: 'mentioned you in a comment on',
   reply: 'replied to a comment on',
+  access_request: 'asked for access to',
+  access_granted: 'gave you access to',
 };
 
 export function Inbox() {
@@ -52,7 +54,8 @@ export function Inbox() {
     if (!i.readAt) await api.inboxRead({ ids: [i.id] }).catch(() => undefined);
     tell(Math.max(0, unread - (i.readAt ? 0 : 1)));
     if (i.threadId) askToOpenThread(i.pageId, i.threadId);
-    navigate(`/p/${i.pageId}`);
+    // A request for access opens the page's Share menu, where it can be approved.
+    navigate(`/p/${i.pageId}${i.kind === 'access_request' ? '#share' : ''}`);
   };
   const anyUnread = items?.some((i) => !i.readAt);
   return (
@@ -72,7 +75,7 @@ export function Inbox() {
           </button>
         )}
       </div>
-      <p className="muted">When someone @-mentions you in a page or a comment, or replies in a thread you’re part of, it shows up here.</p>
+      <p className="muted">When someone @-mentions you, replies in a thread you’re part of, or asks for access to a page you manage, it shows up here.</p>
       {err && <p className="bad" role="alert">{err}</p>}
       {items && !items.length && <p className="muted inbox-empty">Nothing here yet.</p>}
       <ul className="inbox-list">

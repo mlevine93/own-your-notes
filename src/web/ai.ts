@@ -17,7 +17,14 @@ export type AiSettings = {
   admin?: boolean;
   server?: { configured: boolean; fromEnv: boolean; keyHint: string | null; model: string; shared: boolean };
   mine?: { keyHint: string; model: string | null; broken: boolean } | null;
+  /** Hosted plan: AI included (no key or model to set). */
+  managed?: boolean;
+  /** The server's environment sets the monthly limit. */
+  limitFromHost?: boolean;
+  usage?: AiUsage;
 };
+/** This month's AI use on the server's key for the person signed in. `limitUsd` null = no limit. */
+export type AiUsage = { calls: number; spentUsd: number; limitUsd: number | null; percent: number | null; resetsOn: string };
 export type AiLine =
   | { type: 'text'; text: string; replace?: boolean }
   | { type: 'status'; text: string }
@@ -37,7 +44,7 @@ async function json<T>(method: string, url: string, body?: unknown): Promise<T> 
 
 export const aiApi = {
   settings: () => json<AiSettings>('GET', '/api/ai/settings'),
-  save: (b: { apiKey?: string | null; model?: string; shared?: boolean }) => json<AiSettings>('PUT', '/api/ai/settings', b),
+  save: (b: { apiKey?: string | null; model?: string; shared?: boolean; monthlyLimitUsd?: number | null }) => json<AiSettings>('PUT', '/api/ai/settings', b),
   saveMine: (b: { apiKey?: string | null; model?: string }) => json<AiSettings>('PUT', '/api/ai/my-key', b),
   checkpoint: (pageId: string) => json<{ ok: true }>('POST', '/api/ai/checkpoint', { pageId }),
   test: () => json<{ ok: boolean; model?: string; source?: 'yours' | 'server'; error?: string }>('POST', '/api/ai/test'),

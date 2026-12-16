@@ -1,6 +1,6 @@
 // Accounts, workspaces, members, invite links and page sharing.
 import { useEffect, useRef, useState } from 'react';
-import { api, currentWs, type Invite, type Member, type Page, type Role, type Session, type Sharing, type WsRole } from './api';
+import { api, currentWs, type Invite, type LinkSubject, type Member, type Page, type Role, type Session, type Sharing, type TeamMember, type Teamspace, type WsRole } from './api';
 import { navigate } from './router';
 import { forgetThisDevice } from './forget';
 
@@ -479,7 +479,122 @@ function TeamSettings({ session, onSession }: { session: Session; onSession: () 
         </section>
       )}
 
+      {ws.role !== 'guest' && <Teamspaces wsId={ws.id} members={members} me={me.id} />}
+
       <AccountCard me={me} onSaved={onSession} />
+    </div>
+  );
+}
+
+/** Teamspaces: groups inside a workspace, each with its own sidebar section and members. Open ones anyone can join. */
+function Teamspaces({ wsId, members, me }: { wsId: string; members: Member[]; me: string }) {
+  const [teams, setTeams] = useState<Teamspace[] | null>(null);
+  const [name, setName] = useState('');
+  const [closed, setClosed] = useState(false);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const { err, run } = useErr();
+  const load = async () => {
+    setTeams(await api.teamspaces());
+    window.dispatchEvent(new Event('oyn:teams'));
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void load().catch(() => setTeams([])), [wsId]);
+  if (!teams) return null;
+  return (
+    <section className="card" aria-labelledby="teams-h">
+      <h2 id="teams-h">Teamspaces</h2>
+      <p className="muted small">A teamspace is a group inside the workspace with its own section in the sidebar. Pages made there are shared with its members. Anyone can join an open teamspace; a closed one only takes people its owners add.</p>
+      {err && <div className="error-banner" role="alert">{err}</div>}
+      {teams.length > 0 && (
+        <ul className="people" aria-label="Teamspaces">
+          {teams.map((t) => (
+            <li key={t.id} className="team-li">
+              <div className="team-line">
+                <span className="avatar team-av" aria-hidden="true">{t.icon || t.name.slice(0, 1).toUpperCase()}</span>
+                <div className="who">
+                  <strong>{t.name}</strong>
+                  <span className="muted small">{t.closed ? 'Closed' : 'Open'} · {t.members} {t.members === 1 ? 'member' : 'members'}{t.myRole ? ` · you’re ${t.myRole === 'owner' ? 'an owner' : 'a member'}` : ''}</span>
+                </div>
+                {!t.myRole && (!t.closed || t.canManage) && (
+                  <button className="btn-secondary btn-small" onClick={async () => { if ((await run(() => api.joinTeam(t.id))) !== undefined) await load(); }}>Join</button>
+                )}
+                {t.canManage && (
+                  <button className="btn-quiet" aria-expanded={openId === t.id} onClick={() => setOpenId(openId === t.id ? null : t.id)}>Manage</button>
+                )}
+                {t.myRole && (
+                  <button className="btn-quiet" onClick={async () => { if ((await run(() => api.setTeamMember(t.id, me, null))) !== undefined) await load(); }}>Leave</button>
+                )}
+              </div>
+              {openId === t.id && <TeamManage team={t} members={members} onChange={load} run={run} />}
+            </li>
+          ))}
+        </ul>
+      )}
+      <form
+        className="row-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if ((await run(() => api.createTeamspace(name, closed))) !== undefined) {
+            setName('');
+            setClosed(false);
+            await load();
+          }
+        }}
+      >
+        <input className="field" aria-label="New teamspace name" placeholder="New teamspace name" value={name} onChange={(e) => setName(e.target.value)} />
+        <label className="inline-lbl"><input type="checkbox" checked={closed} onChange={(e) => setClosed(e.target.checked)} /> Closed</label>
+        <button className="btn-secondary" disabled={!name.trim()}>Create teamspace</button>
+      </form>
+    </section>
+  );
+}
+
+function TeamManage({ team, members, onChange, run }: { team: Teamspace; members: Member[]; onChange: () => Promise<void>; run: ReturnType<typeof useErr>['run'] }) {
+  const [people, setPeople] = useState<TeamMember[]>([]);
+  const [name, setName] = useState(team.name);
+  const [add, setAdd] = useState('');
+  useEffect(() => void api.teamMembers(team.id).then(setPeople).catch(() => undefined), [team.id]);
+  const inTeam = new Set(people.map((p) => p.id));
+  const addable = members.filter((m) => m.role !== 'guest' && !inTeam.has(m.id));
+  const setRole = async (user: string, role: 'owner' | 'member' | null) => {
+    const r = await run(() => api.setTeamMember(team.id, user, role));
+    if (r) {
+      setPeople(r);
+      await onChange();
+    }
+  };
+  return (
+    <div className="team-manage">
+      <form className="row-form" onSubmit={async (e) => { e.preventDefault(); if ((await run(() => api.updateTeamspace(team.id, { name }))) !== undefined) await onChange(); }}>
+        <input className="field" aria-label={`Name of ${team.name}`} value={name} onChange={(e) => setName(e.target.value)} />
+        <button className="btn-secondary" disabled={!name.trim() || name.trim() === team.name}>Rename</button>
+      </form>
+      <label className="inline-lbl">
+        <input type="checkbox" checked={team.closed} onChange={async (e) => { const on = e.target.checked; if ((await run(() => api.updateTeamspace(team.id, { closed: on }))) !== undefined) await onChange(); }} />
+        <span>Closed: only owners can add people</span>
+      </label>
+      <ul className="people" aria-label={`Members of ${team.name}`}>
+        {people.map((p) => (
+          <li key={p.id}>
+            <Avatar name={p.name} color={p.color} />
+            <div className="who"><strong>{p.name}</strong>{p.email && <span className="muted small">{p.email}</span>}</div>
+            <select className="field" aria-label={`${p.name} in ${team.name}`} value={p.role} onChange={(e) => void setRole(p.id, e.target.value as 'owner' | 'member')}>
+              <option value="owner">Owner</option>
+              <option value="member">Member</option>
+            </select>
+            <button className="btn-quiet" aria-label={`Remove ${p.name} from ${team.name}`} onClick={() => void setRole(p.id, null)}>Remove</button>
+          </li>
+        ))}
+      </ul>
+      {addable.length > 0 && (
+        <form className="row-form" onSubmit={async (e) => { e.preventDefault(); if (add) { await setRole(add, 'member'); setAdd(''); } }}>
+          <select className="field" aria-label={`Add to ${team.name}`} value={add} onChange={(e) => setAdd(e.target.value)}>
+            <option value="">Add someone…</option>
+            {addable.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </select>
+          <button className="btn-secondary" disabled={!add}>Add</button>
+        </form>
+      )}
     </div>
   );
 }
@@ -546,7 +661,11 @@ export function Avatar({ name, color }: { name: string; color: string }) {
 // ---------- Share a page ----------
 
 export function ShareButton({ page }: { page: Page }) {
-  const [open, setOpen] = useState(false);
+  // Opening a request for access from the inbox lands on /p/<id>#share.
+  const [open, setOpen] = useState(() => location.hash === '#share');
+  useEffect(() => {
+    if (location.hash === '#share') history.replaceState(history.state, '', location.pathname + location.search);
+  }, []);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -576,23 +695,55 @@ function SharePanel({ page }: { page: Page }) {
   const [emailRole, setEmailRole] = useState<Role>('view');
   const [link, setLink] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const [teams, setTeams] = useState<Teamspace[]>([]);
+  const [addTeam, setAddTeam] = useState('');
+  const [teamRole, setTeamRole] = useState<Role>('edit');
   const { err, run } = useErr();
   useEffect(() => {
-    api.sharing(page.id).then(setS).catch(() => undefined);
+    api.sharing(page.id).then((r) => {
+      setS(r);
+      if (r.accounts && r.canShareWide) api.teamspaces().then(setTeams).catch(() => undefined);
+    }).catch(() => undefined);
     api.people().then(setMembers).catch(() => undefined);
   }, [page.id]);
   if (!s) return <div className="menu share-panel" role="dialog" aria-label="Share"><div className="loading small">Loading…</div></div>;
   const full = s.myRole === 'full';
   const listed = new Set([...s.people.map((p) => p.user.id), ...s.inherited.map((p) => p.user.id)]);
   const addable = members.filter((m) => !listed.has(m.id));
+  const teamListed = new Set(s.teams.map((t) => t.team.id));
+  const teamAddable = teams.filter((t) => !teamListed.has(t.id));
   const set = async (subject: string, role: Role | null) => {
     const r = await run(() => api.share(page.id, subject, role));
     if (r) setS(r);
   };
+  const decide = async (requestId: string, role: Role | null) => {
+    const r = await run(() => api.decideRequest(page.id, requestId, role));
+    if (r) setS(r);
+  };
+  const linkKind: LinkSubject | '' = s.link?.subject ?? '';
+  const linkRole: Role = s.link?.role ?? 'view';
   return (
     <div className="menu share-panel" role="dialog" aria-label="Share">
       <h2 className="share-h">Share “{page.title || 'Untitled'}”</h2>
       {!full && <p className="muted small">You can see who has access. Only people with full access can change it.</p>}
+      {full && s.requests.length > 0 && (
+        <section className="share-requests" aria-label="Asked for access">
+          <h3 className="share-sub">Asked for access</h3>
+          <ul className="people">
+            {s.requests.map((q) => (
+              <li key={q.id}>
+                <Avatar name={q.user.name} color={q.user.color} />
+                <div className="who">
+                  <strong>{q.user.name}</strong>
+                  <span className="muted small">Wants: {ROLE_TEXT[q.role].toLowerCase()}{q.message ? ` · “${q.message}”` : ''}</span>
+                </div>
+                <button className="btn-secondary btn-small" aria-label={`Approve ${q.user.name}`} onClick={() => void decide(q.id, q.role)}>Approve</button>
+                <button className="btn-quiet" aria-label={`Decline ${q.user.name}`} onClick={() => void decide(q.id, null)}>Decline</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {s.hasParent && (
         <label className="inline-lbl restrict">
           <input
@@ -636,7 +787,35 @@ function SharePanel({ page }: { page: Page }) {
             <div className="who"><strong>{p.user.name}</strong><span className="muted small">{ROLE_TEXT[p.role]} from “{p.from.title || 'Untitled'}”</span></div>
           </li>
         ))}
+        {s.teams.map((t) => (
+          <li key={`t-${t.team.id}`}>
+            <span className="avatar team-av" aria-hidden="true">{t.team.icon || t.team.name.slice(0, 1).toUpperCase()}</span>
+            <div className="who"><strong>{t.team.name}</strong><span className="muted small">Teamspace</span></div>
+            <select className="field" aria-label={`Access for ${t.team.name}`} disabled={!full || !s.canShareWide} value={t.role} onChange={(e) => void set(`team:${t.team.id}`, e.target.value as Role)}>
+              {ROLES.map((r) => <option key={r} value={r}>{ROLE_TEXT[r]}</option>)}
+            </select>
+            {full && s.canShareWide && <button className="btn-quiet" aria-label={`Remove ${t.team.name}`} onClick={() => void set(`team:${t.team.id}`, null)}>Remove</button>}
+          </li>
+        ))}
+        {s.teamsInherited.map((t) => (
+          <li key={`ti-${t.team.id}-${t.from.id}`}>
+            <span className="avatar team-av" aria-hidden="true">{t.team.icon || t.team.name.slice(0, 1).toUpperCase()}</span>
+            <div className="who"><strong>{t.team.name}</strong><span className="muted small">{ROLE_TEXT[t.role]} from “{t.from.title || 'Untitled'}”</span></div>
+          </li>
+        ))}
       </ul>
+      {full && s.canShareWide && teamAddable.length > 0 && (
+        <form className="row-form" onSubmit={async (e) => { e.preventDefault(); if (addTeam) { await set(`team:${addTeam}`, teamRole); setAddTeam(''); } }}>
+          <select className="field" aria-label="Add a teamspace" value={addTeam} onChange={(e) => setAddTeam(e.target.value)}>
+            <option value="">Share with a teamspace…</option>
+            {teamAddable.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <select className="field" aria-label="Teamspace access" value={teamRole} onChange={(e) => setTeamRole(e.target.value as Role)}>
+            {ROLES.map((r) => <option key={r} value={r}>{ROLE_TEXT[r]}</option>)}
+          </select>
+          <button className="btn-secondary" disabled={!addTeam}>Add</button>
+        </form>
+      )}
       {full && addable.length > 0 && (
         <form className="row-form" onSubmit={async (e) => { e.preventDefault(); if (addId) { await set(`user:${addId}`, addRole); setAddId(''); } }}>
           <select className="field" aria-label="Add a person" value={addId} onChange={(e) => setAddId(e.target.value)}>
@@ -671,6 +850,36 @@ function SharePanel({ page }: { page: Page }) {
           </select>
           <button className="btn-secondary" disabled={!email.trim()}>Invite</button>
         </form>
+      )}
+      {s.accounts && (
+        <section className="share-link" aria-label="Link access">
+          <h3 className="share-sub">Link access</h3>
+          {s.linkInherited && !s.link && <p className="muted small">Anyone {s.linkInherited.subject === 'wslink' ? `in ${s.workspace.name}` : 'with an account here'} with the link: {ROLE_TEXT[s.linkInherited.role].toLowerCase()}, from “{s.linkInherited.from.title || 'Untitled'}”.</p>}
+          <div className="row-form">
+            <select
+              className="field"
+              aria-label="Who can open it with the link"
+              disabled={!full || !s.canShareWide}
+              value={linkKind}
+              onChange={async (e) => {
+                const v = e.target.value as LinkSubject | '';
+                if (v) await set(v, linkRole);
+                else if (s.link) await set(s.link.subject, null);
+              }}
+            >
+              <option value="">Only people with access</option>
+              <option value="wslink">Anyone in {s.workspace.name} with the link</option>
+              <option value="anylink">Anyone with an account on this server, with the link</option>
+            </select>
+            {s.link && (
+              <select className="field" aria-label="Link gives" disabled={!full || !s.canShareWide} value={linkRole} onChange={(e) => void set(s.link!.subject, e.target.value as Role)}>
+                {(['view', 'comment', 'edit'] as Role[]).map((r) => <option key={r} value={r}>{ROLE_TEXT[r]}</option>)}
+              </select>
+            )}
+          </div>
+          <CopyLink url={`${location.origin}/p/${page.id}`} label="Page link" />
+          {!s.link && !s.linkInherited && <p className="muted small">People who open this link without access can ask for it.</p>}
+        </section>
       )}
       {note && <p className="small" role="status">{note}</p>}
       {link && <div className="new-link" role="status"><p className="small">They don’t have an account yet. Send them this link (works once, for 7 days); they’ll join as a guest who sees only this page and the pages inside it.</p><CopyLink url={link} label="Guest invite link" /></div>}

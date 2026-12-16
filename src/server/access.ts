@@ -3,8 +3,11 @@
 //
 // The rules, in plain words:
 // - Everyone belongs to workspaces as owner, admin, member or guest.
-// - A page can be shared with a person ("user:<id>") or with every member of its workspace
-//   ("workspace"). Sharing a page also shares every page inside it. The strongest grant wins.
+// - A page can be shared with a person ("user:<id>"), every member of its workspace ("workspace"),
+//   or a teamspace ("team:<id>"). Sharing a page also shares every page inside it. The strongest grant wins.
+// - Link sharing: "wslink" lets any member of the workspace who has the link open the page, and
+//   "anylink" lets anyone signed in to this server open it. Link grants don't put the page in
+//   anyone's sidebar or search; you need the link.
 // - Owners and admins get full access to anything shared with the workspace.
 // - Guests only see pages shared with them by name.
 // - A top-level page nobody has shared (every page from before accounts existed, and new
@@ -21,6 +24,8 @@ export const atLeast = (have: Role | null | undefined, need: Role) => !!have && 
 const max = (a: Role | null, b: Role | null): Role | null => (!a ? b : !b ? a : RANK[a] >= RANK[b] ? a : b);
 
 export class Forbidden extends Error {}
+/** A link never gives full access. */
+const linkRole = (r: Role): Role => (r === 'full' ? 'edit' : r);
 
 export type User = {
   id: string;
@@ -32,7 +37,9 @@ export type User = {
   disabled_at: number | null;
 };
 export type PublicUser = { id: string; name: string; email: string | null; color: string };
-export type Section = 'workspace' | 'shared' | 'private';
+export type Section = 'workspace' | 'shared' | 'private' | `team:${string}`;
+/** Who a page can be shared with, besides a person. */
+export const LINK_SUBJECTS = ['wslink', 'anylink'] as const;
 
 // Flat colors that keep white text readable (same palette as live cursors).
 export const PEOPLE_COLORS = ['#006778', '#c2410c', '#157f3d', '#8a5a00', '#1d5fa8', '#6940a5', '#ad1a72', '#b42318'];
@@ -177,7 +184,12 @@ export class Access {
         this.db
           .prepare(`DELETE FROM page_perms WHERE subject = ? AND page_id IN (SELECT id FROM pages WHERE workspace_id = ?)`)
           .run(`user:${userId}`, wsId);
-      } else {
+      }
+      // Guests and people who left aren't in teamspaces.
+      if (role === null || role === 'guest') {
+        this.db.prepare('DELETE FROM team_members WHERE user_id = ? AND team_id IN (SELECT id FROM teamspaces WHERE workspace_id = ?)').run(userId, wsId);
+      }
+      if (role !== null) {
         this.db.prepare('UPDATE members SET role = ? WHERE workspace_id = ? AND user_id = ?').run(role, wsId, userId);
       }
     })();
@@ -201,7 +213,7 @@ export class Access {
     const row = this.store.row(pageId);
     if (!row) return null;
     const ws = this.memberRole(row.workspace_id, userId);
-    if (!ws) return null;
+    const teams = ws ? this.myTeams(userId, row.workspace_id) : new Set<string>();
     let best: Role | null = null;
     let anyFull = false;
     let cur: string | null = pageId;
@@ -209,7 +221,9 @@ export class Access {
     while (cur && guard++ < 1000) {
       for (const p of this.perms(cur)) {
         if (p.role === 'full') anyFull = true;
-        best = max(best, this.grantFor(p, userId, ws));
+        // People outside the workspace only get in through an "anyone with the link" share.
+        if (!ws) best = p.subject === 'anylink' ? max(best, linkRole(p.role)) : best;
+        else best = max(best, this.grantFor(p, userId, ws, teams, true));
       }
       const r = this.store.row(cur);
       // A restricted page ignores everything shared on the pages above it.
@@ -221,9 +235,14 @@ export class Access {
     if (!anyFull && (ws === 'owner' || ws === 'admin')) return 'full';
     return best;
   }
-  private grantFor(p: { subject: string; role: Role }, userId: string, ws: WsRole): Role | null {
-    if (p.subject === `user:${userId}`) return ws === 'owner' || ws === 'admin' ? max(p.role, null) : p.role;
-    if (p.subject === 'workspace' && ws !== 'guest') return ws === 'owner' || ws === 'admin' ? 'full' : p.role;
+  /** What one grant gives this person. Link grants count only when opening a page (`links`), not for the sidebar. */
+  private grantFor(p: { subject: string; role: Role }, userId: string, ws: WsRole, teams: Set<string>, links = false): Role | null {
+    const admin = ws === 'owner' || ws === 'admin';
+    if (p.subject === `user:${userId}`) return p.role;
+    if (p.subject === 'workspace' && ws !== 'guest') return admin ? 'full' : p.role;
+    if (p.subject.startsWith('team:')) return admin ? 'full' : teams.has(p.subject.slice(5)) ? p.role : null;
+    if (links && p.subject === 'wslink' && ws !== 'guest') return linkRole(p.role);
+    if (links && p.subject === 'anylink') return linkRole(p.role);
     return null;
   }
 
@@ -260,29 +279,43 @@ export class Access {
     }
     const ids = new Set(pages.map((p) => p.id));
     const admin = ws === 'owner' || ws === 'admin';
-    type Path = { role: Role | null; any: boolean; full: boolean; everyone: boolean; others: boolean; mine: boolean; section: Section | null };
+    const teams = this.myTeams(userId, wsId);
+    type Path = { role: Role | null; any: boolean; full: boolean; everyone: boolean; others: boolean; mine: boolean; team: string | null; section: Section | null };
     const walk = (id: string, up: Path) => {
       const gs = grants.get(id) ?? [];
       // A restricted page starts over: nothing from above counts.
-      const here: Path = restricted.has(id) ? { role: null, any: false, full: false, everyone: false, others: false, mine: false, section: null } : { ...up };
+      const here: Path = restricted.has(id) ? { role: null, any: false, full: false, everyone: false, others: false, mine: false, team: null, section: null } : { ...up };
       for (const g of gs) {
-        here.role = max(here.role, this.grantFor(g, userId, ws));
+        if (LINK_SUBJECTS.includes(g.subject as never)) {
+          if (g.role === 'full') here.full = true;
+          continue; // link shares don't list a page; you open it from the link
+        }
+        here.role = max(here.role, this.grantFor(g, userId, ws, teams));
         here.any = true;
         if (g.role === 'full') here.full = true;
         if (g.subject === 'workspace') here.everyone = true;
         else if (g.subject === `user:${userId}`) here.mine = true;
+        else if (g.subject.startsWith('team:')) here.team ??= g.subject.slice(5);
         else here.others = true;
       }
       const eff: Role | null = !here.full && admin ? 'full' : here.role;
       if (eff && here.section === null) {
         // The first page you can see on this path decides its sidebar section.
-        here.section = !here.any ? 'private' : here.everyone && ws !== 'guest' ? 'workspace' : here.others || !here.mine ? 'shared' : 'private';
+        here.section = !here.any
+          ? 'private'
+          : here.team && (teams.has(here.team) || admin)
+            ? `team:${here.team}`
+            : here.everyone && ws !== 'guest'
+              ? 'workspace'
+              : here.others || !here.mine
+                ? 'shared'
+                : 'private';
       }
       if (eff) out.set(id, { role: eff, section: here.section });
       for (const k of kids.get(id) ?? []) walk(k, here);
     };
     // Roots are top-level pages, plus pages whose parent lives in another workspace (shouldn't happen, but never hide data).
-    for (const p of pages) if (!p.parent_id || !ids.has(p.parent_id)) walk(p.id, { role: null, any: false, full: false, everyone: false, others: false, mine: false, section: null });
+    for (const p of pages) if (!p.parent_id || !ids.has(p.parent_id)) walk(p.id, { role: null, any: false, full: false, everyone: false, others: false, mine: false, team: null, section: null });
     return out;
   }
 
@@ -303,6 +336,10 @@ export class Access {
       const u = subject.startsWith('user:') ? this.user(subject.slice(5)) : undefined;
       return u ? this.publicUser(u) : null;
     };
+    const team = (subject: string) => {
+      const t = this.teamspace(subject.slice(5));
+      return t ? { id: t.id, name: t.name, icon: t.icon } : null;
+    };
     return {
       restricted: !!row.restricted,
       hasParent: !!row.parent_id,
@@ -311,6 +348,11 @@ export class Access {
       everyoneInherited: inherited.find((p) => p.subject === 'workspace') ?? null,
       people: direct.filter((p) => p.subject.startsWith('user:')).map((p) => ({ user: person(p.subject), role: p.role })).filter((p) => p.user),
       inherited: inherited.filter((p) => p.subject.startsWith('user:')).map((p) => ({ user: person(p.subject), role: p.role, from: p.from })).filter((p) => p.user),
+      teams: direct.filter((p) => p.subject.startsWith('team:')).map((p) => ({ team: team(p.subject), role: p.role })).filter((p) => p.team),
+      teamsInherited: inherited.filter((p) => p.subject.startsWith('team:')).map((p) => ({ team: team(p.subject), role: p.role, from: p.from })).filter((p) => p.team),
+      // Link sharing set on this page, or the nearest one above it.
+      link: direct.find((p) => LINK_SUBJECTS.includes(p.subject as never)) ?? null,
+      linkInherited: inherited.find((p) => LINK_SUBJECTS.includes(p.subject as never)) ?? null,
     };
   }
 
@@ -319,7 +361,14 @@ export class Access {
     const row = this.store.row(pageId);
     if (!row) throw new NotFound('Page not found');
     if (role !== null && !ROLES.includes(role)) throw new BadRequest('Access must be view, comment, edit or full');
-    if (subject !== 'workspace') {
+    if (LINK_SUBJECTS.includes(subject as never)) {
+      if (role === 'full') throw new BadRequest('A link can give view, comment or edit access');
+      // One link setting per page: anyone-in-workspace or anyone-on-this-server.
+      this.db.prepare(`DELETE FROM page_perms WHERE page_id = ? AND subject IN ('wslink', 'anylink') AND subject <> ?`).run(pageId, subject);
+    } else if (subject.startsWith('team:')) {
+      const t = this.teamspace(subject.slice(5));
+      if (!t || t.workspace_id !== row.workspace_id) throw new BadRequest('Unknown teamspace');
+    } else if (subject !== 'workspace') {
       const m = /^user:(.+)$/.exec(subject);
       if (!m || !this.user(m[1])) throw new BadRequest('Unknown person');
       // Sharing with someone outside the workspace makes them a guest of it.
@@ -345,10 +394,145 @@ export class Access {
     })();
   }
 
-  /** A new top-level page: shared with the workspace, or kept private to its creator. */
-  placeNewPage(pageId: string, userId: string, section: 'workspace' | 'private') {
+  /** A new top-level page: shared with the workspace or a teamspace, or kept private to its creator. */
+  placeNewPage(pageId: string, userId: string, section: 'workspace' | 'private' | `team:${string}`) {
     this.share(pageId, `user:${userId}`, 'full');
     if (section === 'workspace') this.share(pageId, 'workspace', 'edit');
+    if (section.startsWith('team:')) this.share(pageId, section, 'edit');
+  }
+
+  // ---------- teamspaces ----------
+
+  teamspace(id: string) {
+    return this.db.prepare('SELECT * FROM teamspaces WHERE id = ?').get(id) as
+      | { id: string; workspace_id: string; name: string; icon: string | null; closed: number; created_by: string | null; created_at: number }
+      | undefined;
+  }
+  /** Ids of the teamspaces this person is in, in one workspace. */
+  myTeams(userId: string, wsId: string): Set<string> {
+    const rows = this.db
+      .prepare('SELECT t.id FROM team_members m JOIN teamspaces t ON t.id = m.team_id WHERE m.user_id = ? AND t.workspace_id = ?')
+      .all(userId, wsId) as { id: string }[];
+    return new Set(rows.map((r) => r.id));
+  }
+  teamRole(teamId: string, userId: string): 'owner' | 'member' | null {
+    return ((this.db.prepare('SELECT role FROM team_members WHERE team_id = ? AND user_id = ?').get(teamId, userId) as { role: 'owner' | 'member' } | undefined)?.role) ?? null;
+  }
+  /** Teamspaces this person can see in a workspace: open ones, and closed ones they're in (admins see all). */
+  teamspaces(userId: string, wsId: string) {
+    const ws = this.memberRole(wsId, userId);
+    if (!ws || ws === 'guest') return [];
+    const admin = ws === 'owner' || ws === 'admin';
+    const rows = this.db
+      .prepare(
+        `SELECT t.*, (SELECT COUNT(*) FROM team_members m WHERE m.team_id = t.id) AS member_count,
+                (SELECT role FROM team_members m WHERE m.team_id = t.id AND m.user_id = ?) AS my_role
+         FROM teamspaces t WHERE t.workspace_id = ? ORDER BY t.created_at, t.name`,
+      )
+      .all(userId, wsId) as any[];
+    return rows
+      .filter((t) => !t.closed || t.my_role || admin)
+      .map((t) => ({ id: t.id as string, name: t.name as string, icon: t.icon as string | null, closed: !!t.closed, members: t.member_count as number, myRole: (t.my_role ?? null) as 'owner' | 'member' | null, canManage: t.my_role === 'owner' || admin }));
+  }
+  createTeamspace(wsId: string, userId: string, input: { name: unknown; closed?: unknown }) {
+    const ws = this.memberRole(wsId, userId);
+    if (!ws || ws === 'guest') throw new Forbidden('Guests can’t make teamspaces.');
+    const id = newId();
+    const t = this.now();
+    this.db.transaction(() => {
+      this.db.prepare('INSERT INTO teamspaces (id, workspace_id, name, closed, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, wsId, checkName(input.name, 'Teamspace name'), input.closed ? 1 : 0, userId, t);
+      this.db.prepare("INSERT INTO team_members (team_id, user_id, role, created_at) VALUES (?, ?, 'owner', ?)").run(id, userId, t);
+    })();
+    return this.teamspace(id)!;
+  }
+  private canManageTeam(teamId: string, userId: string) {
+    const t = this.teamspace(teamId);
+    if (!t) throw new NotFound('No such teamspace');
+    const ws = this.memberRole(t.workspace_id, userId);
+    if (!(ws === 'owner' || ws === 'admin' || this.teamRole(teamId, userId) === 'owner')) throw new Forbidden('Only the teamspace’s owners (or workspace admins) can change it.');
+    return t;
+  }
+  updateTeamspace(teamId: string, userId: string, input: { name?: unknown; closed?: unknown; icon?: unknown }) {
+    this.canManageTeam(teamId, userId);
+    if (input.name !== undefined) this.db.prepare('UPDATE teamspaces SET name = ? WHERE id = ?').run(checkName(input.name, 'Teamspace name'), teamId);
+    if (input.closed !== undefined) this.db.prepare('UPDATE teamspaces SET closed = ? WHERE id = ?').run(input.closed ? 1 : 0, teamId);
+    if (input.icon !== undefined) this.db.prepare('UPDATE teamspaces SET icon = ? WHERE id = ?').run(typeof input.icon === 'string' && input.icon ? input.icon.slice(0, 16) : null, teamId);
+    return this.teamspace(teamId)!;
+  }
+  teamMembers(teamId: string) {
+    return (
+      this.db
+        .prepare(
+          `SELECT u.id, u.name, u.email, u.color, m.role FROM team_members m JOIN users u ON u.id = m.user_id
+           WHERE m.team_id = ? ORDER BY CASE m.role WHEN 'owner' THEN 0 ELSE 1 END, u.name COLLATE NOCASE`,
+        )
+        .all(teamId) as any[]
+    ).map((m) => ({ ...m, color: m.color || colorFor(m.id) }));
+  }
+  /** Join an open teamspace yourself. */
+  joinTeam(teamId: string, userId: string) {
+    const t = this.teamspace(teamId);
+    if (!t) throw new NotFound('No such teamspace');
+    const ws = this.memberRole(t.workspace_id, userId);
+    if (!ws || ws === 'guest') throw new Forbidden('Only workspace members can join teamspaces.');
+    if (t.closed && ws !== 'owner' && ws !== 'admin') throw new Forbidden('This teamspace is closed. Ask one of its owners to add you.');
+    this.db.prepare("INSERT OR IGNORE INTO team_members (team_id, user_id, role, created_at) VALUES (?, ?, 'member', ?)").run(teamId, userId, this.now());
+  }
+  /** Add, change or remove someone (`role` null). A teamspace with people in it keeps at least one owner. */
+  setTeamMember(teamId: string, byUser: string, userId: string, role: 'owner' | 'member' | null) {
+    const t = byUser === userId && role === null ? this.teamspace(teamId) : this.canManageTeam(teamId, byUser);
+    if (!t) throw new NotFound('No such teamspace');
+    if (role !== null && role !== 'owner' && role !== 'member') throw new BadRequest('Role must be owner or member');
+    const ws = this.memberRole(t.workspace_id, userId);
+    if (role && (!ws || ws === 'guest')) throw new BadRequest('Only members of the workspace (not guests) can be in a teamspace.');
+    const cur = this.teamRole(teamId, userId);
+    if (cur === 'owner' && role !== 'owner') {
+      const owners = (this.db.prepare("SELECT COUNT(*) n FROM team_members WHERE team_id = ? AND role = 'owner'").get(teamId) as { n: number }).n;
+      const others = (this.db.prepare('SELECT COUNT(*) n FROM team_members WHERE team_id = ? AND user_id <> ?').get(teamId, userId) as { n: number }).n;
+      if (owners <= 1 && others > 0) throw new BadRequest('A teamspace needs an owner. Make someone else an owner first.');
+    }
+    if (role === null) this.db.prepare('DELETE FROM team_members WHERE team_id = ? AND user_id = ?').run(teamId, userId);
+    else this.db.prepare('INSERT INTO team_members (team_id, user_id, role, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(team_id, user_id) DO UPDATE SET role = excluded.role').run(teamId, userId, role, this.now());
+  }
+
+  // ---------- asking for access ----------
+
+  /** Ask for access to a page you can't open. Only people in the page's workspace can ask. */
+  requestAccess(pageId: string, userId: string, role: unknown, message: unknown) {
+    const row = this.store.row(pageId);
+    if (!row || row.deleted_at || !this.memberRole(row.workspace_id, userId)) throw new NotFound('Page not found');
+    const want: Role = role === 'comment' || role === 'edit' ? role : 'view';
+    if (atLeast(this.role(userId, pageId), want)) throw new BadRequest('You already have that access.');
+    const msg = typeof message === 'string' ? message.trim().slice(0, 500) : '';
+    const id = newId();
+    this.db.transaction(() => {
+      this.db.prepare('DELETE FROM access_requests WHERE page_id = ? AND user_id = ? AND decided_at IS NULL').run(pageId, userId);
+      this.db.prepare('INSERT INTO access_requests (id, page_id, user_id, role, message, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(id, pageId, userId, want, msg, this.now());
+    })();
+    // Tell the people who can grant it.
+    const managers = this.members(row.workspace_id).filter((m) => m.id !== userId && this.role(m.id, pageId) === 'full').map((m) => m.id as string);
+    return { id, managers };
+  }
+  pendingRequest(pageId: string, userId: string) {
+    return this.db.prepare('SELECT id, role, created_at FROM access_requests WHERE page_id = ? AND user_id = ? AND decided_at IS NULL').get(pageId, userId) as
+      | { id: string; role: Role; created_at: number }
+      | undefined;
+  }
+  accessRequests(pageId: string) {
+    return (this.db.prepare('SELECT * FROM access_requests WHERE page_id = ? AND decided_at IS NULL ORDER BY created_at').all(pageId) as any[])
+      .map((r) => ({ id: r.id as string, role: r.role as Role, message: r.message as string, createdAt: r.created_at as number, user: this.user(r.user_id) ? this.publicUser(this.user(r.user_id)!) : null }))
+      .filter((r) => r.user);
+  }
+  /** Approve (with the access asked for, or another) or decline. */
+  decideRequest(pageId: string, requestId: string, byUser: string, role: Role | null) {
+    const r = this.db.prepare('SELECT * FROM access_requests WHERE id = ? AND page_id = ? AND decided_at IS NULL').get(requestId, pageId) as any;
+    if (!r) throw new NotFound('That request was already handled');
+    if (role !== null && !ROLES.includes(role)) throw new BadRequest('Access must be view, comment, edit or full');
+    this.db.transaction(() => {
+      if (role) this.share(pageId, `user:${r.user_id}`, role);
+      this.db.prepare('UPDATE access_requests SET decided_at = ?, decided_by = ?, outcome = ? WHERE id = ?').run(this.now(), byUser, role ? 'approved' : 'declined', requestId);
+    })();
+    return { userId: r.user_id as string };
   }
 
   // ---------- invites (links; this app never sends email) ----------
