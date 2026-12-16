@@ -1,0 +1,96 @@
+# Own Your Notes vs Notion: feature by feature
+
+Status key: **Have** = built and covered by an automated test. **Partial** = works but with a named gap. **Missing** = not built.
+Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fetched 2026-12-16 unless noted.
+
+## 1. Never losing notes
+
+| Feature | Notion | Own Your Notes | Status |
+|---|---|---|---|
+| Page history | 7 days Free, 30 Plus, 90 Business ([pricing](https://www.notion.com/pricing)) | Unlimited, every version kept, restore adds a new version | Have |
+| Edits from two devices at once | Real-time merge | Second save kept as a "conflict" version in History, never overwrites; no live merge yet | Partial |
+| Offline edits | Offline mode since Aug 2025; databases sync 50 rows, first view only ([source](https://saasprobe.pages.dev/insights/notion-2026-controversies/)) | Edits kept in the browser and sent when the server is back (tested by cutting the network). No offline reading of pages you haven't opened | Partial |
+| Trash | Has a trash (retention period not checked this session) | Kept until you empty it; empty requires typing DELETE and takes a backup first | Have |
+| Plain-file copy of your notes | Manual export only, can take up to 30 hours, link expires in 7 days ([help](https://www.notion.com/help/export-your-content)) | Live Markdown + CSV copy on disk, updated seconds after each change | Have |
+| Automatic backups | None you control | Daily full database snapshot, 14 kept, plus "take one now" | Have |
+| Full export | Zip, async, owner only | One-click zip: Markdown, CSV, files, full database | Have |
+| Self-host your data | No | Yes, one folder | Have (Docker file untested) |
+
+## 2. Switching from Notion
+
+| Feature | Notion | Own Your Notes | Status |
+|---|---|---|---|
+| Import Notion Markdown & CSV export | n/a | Page tree, databases with typed columns, row pages, links between pages | Have (tested on a real export: 8 pages, 1 database, 269 rows) |
+| Import Notion HTML export | n/a | Pages, to-dos, toggles, callouts (as quotes), code, images and files | Have for pages (tested on a real export). HTML databases: Partial, code written, not yet tested on a real file |
+| Nested zip exports ("Part-1.zip") | n/a | Unpacked automatically | Have |
+| Keep sidebar order | n/a | Uses the export's index.html | Partial (untested on a large workspace) |
+| One-click import via Notion API | n/a | Not built | Missing |
+| Keep page icons and covers | n/a | Not imported | Missing |
+| Relations, rollups, formulas | n/a | Imported as text | Missing |
+| Comments | n/a | Not imported | Missing |
+| Math equations | n/a | Come across garbled (HTML export) | Missing |
+
+## 3. Writing and organizing
+
+| Feature | Notion | Own Your Notes | Status |
+|---|---|---|---|
+| Block editor, `/` menu, drag blocks | Yes | Yes (BlockNote) | Have |
+| Headings, lists, to-dos, toggles, quotes, code, tables, images, video, audio, files | Yes | Yes (editor built-ins) | Partial: text blocks tested; table and file blocks not yet covered by a test |
+| Callout block | Yes | No (imported as quote) | Missing |
+| Pages inside pages | Yes | Yes | Have |
+| Move pages by drag in sidebar | Yes | Drag onto a page or to top level; no reordering between siblings yet | Partial |
+| Link to a page (`/` + name) | @-mention with live title | Link with fixed text; text doesn't follow renames | Partial |
+| Backlinks | Yes | No | Missing |
+| Search | Yes | Full text, prefix match, Ctrl/Cmd+K | Have |
+| Templates | Gallery | None | Missing |
+| Favorites, recent | Yes | Recently edited on home only | Partial |
+| Page icons, covers | Yes | No | Missing |
+| Dark mode | Yes | No | Missing |
+| Synced blocks, columns layout | Yes | No | Missing |
+
+## 4. Databases
+
+| Feature | Notion | Own Your Notes | Status |
+|---|---|---|---|
+| Table view | Yes | Yes | Have |
+| Board, calendar, timeline, gallery, list, chart views | Yes | No | Missing |
+| Property types | ~20 | Text, number, checkbox, date, select, link | Partial |
+| Multi-select, person, relation, rollup, formula, files, status | Yes | No | Missing |
+| Sort, filter | Saved per view | Click-to-sort, text filter, not saved | Partial |
+| Rows are pages | Yes | Yes | Have |
+| Inline databases | Yes | Full-page only | Missing |
+| Large databases | Users report slowdowns at ~5,000-10,000 rows ([review](https://dev.to/onsen/notion-review-2026-honest-opinion-after-3-years-of-daily-use-3322)) | Loads all rows at once; not measured past 270 | Unknown |
+
+## 5. Collaboration and sharing
+
+| Feature | Notion | Own Your Notes | Status |
+|---|---|---|---|
+| Multiple users, workspaces | Yes | One password, one user | Missing |
+| Real-time co-editing | Yes | No (Yjs is the planned path) | Missing |
+| Comments, mentions | Yes | No | Missing |
+| Permissions, guests | Yes | No | Missing |
+| Publish page to web | Notion Sites | No | Missing |
+
+## 6. Platforms
+
+| Feature | Notion | Own Your Notes | Status |
+|---|---|---|---|
+| Web | Yes | Yes | Have |
+| Phone layout | Native apps | Responsive web, tested at 390px | Partial |
+| Desktop / mobile apps | Yes | No (installable web app is the cheap next step) | Missing |
+| API, integrations | Yes | Internal API only, undocumented | Missing |
+| AI | Business plan, $20/seat ([pricing](https://www.notion.com/pricing)) | None | Missing |
+
+## 7. Price
+
+| | Notion | Own Your Notes |
+|---|---|---|
+| Self-host | Not possible | Free |
+| Hosted | Free / $10 Plus / $20 Business per seat per month ([pricing](https://www.notion.com/pricing)) | Not built. Price not set |
+
+## Biggest gaps, in the order I'd close them
+1. Real-time sync between devices (Yjs) so two open tabs merge instead of conflicting.
+2. Page mentions with live titles, backlinks, sibling reordering in the sidebar.
+3. Board and calendar views, multi-select, relations.
+4. Notion API importer (one click, keeps icons, relations, comments).
+5. Multi-user + the hosted version.
