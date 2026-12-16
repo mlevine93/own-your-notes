@@ -40,7 +40,9 @@ async function sampleWithin(ms: number) {
 }
 async function need(): Promise<Sample> {
   const s = await sampleWithin(15_000);
-  if (!s) throw new BadRequest('AI in this preview needs claude.ai: open the preview there to use it.');
+  if (!s) throw new BadRequest((window as any).claude
+    ? 'AI in this preview needs claude.ai: open the preview there to use it.'
+    : "AI isn't part of the online demo. It works in the self-hosted app with your own Claude key, and the hosted plan includes it.");
   return s;
 }
 

@@ -1,26 +1,35 @@
 // Checks the marketing site in site/: every page loads with no errors, images load, internal links and
 // #anchors exist, nothing scrolls sideways on a phone, Copy buttons copy, and the CSS stays flat.
+// Also runs the real waitlist rules (api/_waitlist.js) and opens the /try/ demo (build it first: node scripts/build-site.mjs).
 // Usage: node scripts/site-check.mjs [shots-dir]
 import { chromium } from '@playwright/test';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { onRequestPost as waitlistPost } from '../deploy/cloudflare/functions/api/waitlist.js';
+import { handleWaitlist } from '../api/_waitlist.js';
 
 const root = path.resolve('site');
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (shots) fs.mkdirSync(shots, { recursive: true });
 const types = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain' };
-// The real waitlist function (Cloudflare Pages Function) runs here against an in-memory stand-in for KV.
+// The real waitlist rules run here against an in-memory stand-in for Vercel Blob.
 const kv = new Map();
-const env = { WAITLIST: { get: async (k) => kv.get(k) ?? null, put: async (k, v) => { kv.set(k, v); } } };
+const store = { has: async (k) => kv.has(k), add: async (k, v) => { kv.set(k, JSON.stringify(v)); } };
+const demo = path.resolve('dist/demo');
+if (!fs.existsSync(path.join(demo, 'index.html'))) { console.log('FAIL no demo build: run node scripts/build-site.mjs first'); process.exit(1); }
+const types2 = { '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
 const srv = http.createServer(async (req, res) => {
   if (req.url === '/api/waitlist' && req.method === 'POST') {
     const chunks = []; for await (const c of req) chunks.push(c);
-    const r = await waitlistPost({ request: new Request('http://x/api/waitlist', { method: 'POST', headers: req.headers, body: Buffer.concat(chunks) }), env });
+    const r = await handleWaitlist(new Request('http://x/api/waitlist', { method: 'POST', headers: req.headers, body: Buffer.concat(chunks) }), store);
     res.writeHead(r.status, Object.fromEntries(r.headers)); res.end(await r.text()); return;
   }
   const url = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (url.startsWith('/try/')) {
+    const f = path.join(demo, url.slice(5) || 'index.html');
+    if (!f.startsWith(demo) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': types2[path.extname(f)] || types[path.extname(f)] || 'application/octet-stream' }); res.end(fs.readFileSync(f)); return;
+  }
   let file = path.join(root, url === '/' ? 'index.html' : url);
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404, { 'Content-Type': 'text/html' }); res.end(fs.readFileSync(path.join(root, '404.html'))); return; }
   res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
@@ -79,6 +88,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
     for (const href of links) {
       if (/^(https?:|mailto:)/.test(href)) continue;
       const [file, hash] = href.split('#');
+      if (file === 'try/') continue; // the demo, checked on its own below
       const target = file || f;
       if (!fs.existsSync(path.join(root, target))) { fail(`${f}: link to missing ${href}`); continue; }
       if (hash) {
@@ -133,6 +143,17 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
   if (kv.get('twice@example.com') !== first) fail('waitlist overwrote an earlier signup');
   if ((await post({ email: 'x'.repeat(3000) + '@example.com' })).status === 200) fail('waitlist accepted an oversized email');
   if (kv.size !== n + 1) fail(`waitlist stored ${kv.size - n} rows, expected 1`);
+}
+// The /try/ demo opens with its sample pages and no errors, on desktop and phone.
+for (const vp of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+  const p = await b.newPage({ viewport: vp });
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(String(e)));
+  p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await p.goto(`${base}/try/`);
+  await p.getByText('Recently edited').waitFor({ timeout: 20000 }).catch(() => fail(`demo ${vp.width}px: app didn't open`));
+  if (errors.length) fail(`demo ${vp.width}px: ${errors.join('; ')}`);
+  await p.close();
 }
 // Unknown paths get the 404 page.
 {
