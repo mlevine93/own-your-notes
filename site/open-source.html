@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open source | Own Your Notes</title>
+<meta name="description" content="Own Your Notes is open source under the AGPL-3.0. What the license means in plain English, the formats your notes are kept in, and how the app is tested.">
+<meta property="og:title" content="Open source | Own Your Notes">
+<meta property="og:description" content="Own Your Notes is open source under the AGPL-3.0. What the license means in plain English, the formats your notes are kept in, and how the app is tested.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#f7f5ef">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap">
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Own Your Notes</a>
+  <nav aria-label="Main"><a href="notion.html">Switch from Notion</a><a href="self-host.html">Self-host</a><a href="pricing.html">Pricing</a><a href="open-source.html" aria-current="page">Open source</a></nav>
+</div></header>
+<main id="main">
+<section class="page-head"><div class="wrap">
+  <span class="pill">Open source</span>
+  <h1>Read the code. Run it yourself. Keep it forever.</h1>
+  <p class="lede">Own Your Notes is open source under the AGPL-3.0. Every line that touches your notes is public, so you don't have to take our word for any promise on this site.</p>
+  <div class="btns left"><a class="btn main" href="https://github.com/mlevine93/own-your-notes">View the source code</a></div>
+</div></section>
+
+<section id="license"><div class="wrap intro">
+  <h2>The license, in plain English</h2>
+  <ul class="dots">
+    <li>You can use it for anything, personal or business, for free.</li>
+    <li>You can read, change and run the code on your own machines.</li>
+    <li>If you run a changed version as a service for other people, you have to share your changes under the same license.</li>
+    <li>Companies that don't want that last rule can buy a <a href="pricing.html">commercial license</a>.</li>
+  </ul>
+  <p class="muted" style="margin-top:14px">The full text is in the <code>LICENSE</code> file in the repository.</p>
+</div></section>
+
+<section id="formats"><div class="wrap intro">
+  <h2>Your data, in formats that outlive us</h2>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>Format</th><th>What's in it</th><th>Opens with</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Format">Markdown (.md)</td><td data-l="What's in it">Every page, updated seconds after you type</td><td data-l="Opens with">Any text editor, Obsidian, GitHub</td></tr>
+      <tr><td data-l="Format">CSV (.csv)</td><td data-l="What's in it">Every database</td><td data-l="Opens with">Excel, Google Sheets, Numbers</td></tr>
+      <tr><td data-l="Format">SQLite (notes.db)</td><td data-l="What's in it">Every page and every version</td><td data-l="Opens with">Any SQLite tool</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section id="tested"><div class="wrap intro">
+  <h2>How it's tested</h2>
+  <ul class="dots">
+    <li>Every feature ships with an automated test: unit tests for saving, history, trash, search and import, and browser tests in Chrome for what you click.</li>
+    <li>Saving is tested against random sequences of edits from different devices, to check a save can never overwrite newer work.</li>
+    <li>The Notion importer is tested on real Notion exports, not hand-made samples.</li>
+    <li>The self-hosting guide was run end to end in Docker, including a restart with data kept.</li>
+  </ul>
+</div></section>
+
+<section id="built-on"><div class="wrap intro">
+  <h2>Built on open source</h2>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>Part</th><th>What it does</th><th>License</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Part"><a href="https://www.blocknotejs.org">BlockNote</a></td><td data-l="What it does">The block editor</td><td data-l="License">MPL-2.0</td></tr>
+      <tr><td data-l="Part"><a href="https://yjs.dev">Yjs</a> and <a href="https://github.com/ueberdosis/hocuspocus">Hocuspocus</a></td><td data-l="What it does">Live editing across devices</td><td data-l="License">MIT</td></tr>
+      <tr><td data-l="Part"><a href="https://sqlite.org">SQLite</a></td><td data-l="What it does">The database, one file on your disk</td><td data-l="License">Public domain</td></tr>
+      <tr><td data-l="Part"><a href="https://hono.dev">Hono</a></td><td data-l="What it does">The web server</td><td data-l="License">MIT</td></tr>
+      <tr><td data-l="Part"><a href="https://react.dev">React</a></td><td data-l="What it does">The interface</td><td data-l="License">MIT</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section id="contribute"><div class="wrap intro">
+  <h2>Contributing</h2>
+  <p class="muted">Bug reports and ideas are welcome on GitHub. Code contributions open once our contributor agreement is ready; it lets us keep offering the commercial license that pays for the work.</p>
+</div></section>
+</main>
+<footer><div class="wrap cols">
+  <div><p style="margin:0 0 6px"><b style="color:var(--ink)">Own Your Notes</b>. Open source, AGPL-3.0.</p><p style="margin:0">Built by Mack Levine with AI. Want a tool like this for your business? <a href="https://macklevine.co">Get in touch</a></p></div>
+  <nav aria-label="Footer"><a href="index.html">Home</a><a href="notion.html">Switch from Notion</a><a href="self-host.html">Self-host</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">Source code</a></nav>
+</div></footer>
+</body>
+</html>

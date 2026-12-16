@@ -62,6 +62,11 @@ await p.goto(`${base}/p/${db.id}`);
 await p.locator('.board-card').first().waitFor();
 await snap('board.jpg');
 
+// Same database as a calendar.
+await p.getByRole('tab', { name: 'Calendar' }).click();
+await p.locator('.cal').waitFor();
+await snap('calendar.jpg');
+
 await p.goto(`${base}/p/${plan.id}`);
 await p.locator('.doc .bn-editor').waitFor();
 await p.getByRole('button', { name: 'History' }).click();
