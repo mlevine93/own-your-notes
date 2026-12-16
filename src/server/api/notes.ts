@@ -6,7 +6,7 @@
 import { Store, NotFound, BadRequest, type Column, type ColumnType, type PageRow, type PropValue } from '../store.js';
 import { markdownToBlocks, blocksToMarkdown, mentionsToLinks, type Block } from '../convert.js';
 import type { Caller } from './tokens.js';
-import { Computer, isComputed } from '../../shared/dbcore.js';
+import { Computer, isComputed, asList, isUserRef, USER_PREFIX } from '../../shared/dbcore.js';
 
 export { NotFound, BadRequest };
 export class Forbidden extends Error {}
@@ -147,7 +147,7 @@ export class Notes {
     if (parent?.kind === 'database') {
       const cols: Column[] = parent.schema ? JSON.parse(parent.schema) : [];
       out.database_id = parent.id;
-      out.values = this.values(cols, page.props ?? {}, page.title, page.id, cols.some(isComputed) ? new Computer(this.store.dbBundle(parent.id)) : undefined);
+      out.values = this.values(cols, page.props ?? {}, page.title, page.id, cols.some(isComputed) ? new Computer(this.store.dbBundle(parent.id), undefined, this.store.peopleNames()) : undefined);
     }
     if (page.kind === 'database') Object.assign(out, this.databaseInfo(r), { rows: this.query(r.id, { limit: opts.rowLimit ?? 25 }).rows });
     else out.children = this.store.children(r.id).filter((c) => !(c as PageRow & { template?: number }).template && this.can(c.id)).slice(0, 200).map((c) => ({ id: c.id, title: c.title || 'Untitled', kind: c.kind }));
@@ -313,6 +313,11 @@ export class Notes {
       else if (c.type === 'relation') {
         const ids = Array.isArray(props[c.id]) ? (props[c.id] as string[]) : [];
         out[c.name] = ids.filter((rid) => this.can(rid)).map((rid) => ({ id: rid, title: this.store.row(rid)?.title ?? '' }));
+      } else if (c.type === 'person') {
+        // People with an account show by their current name; writing that name back links them again.
+        const names = this.store.peopleNames();
+        const list = asList(props[c.id]).map((x) => (isUserRef(x) ? names.get(x.slice(USER_PREFIX.length)) ?? 'Removed person' : x));
+        out[c.name] = list.length ? list : null;
       } else out[c.name] = props[c.id] ?? null;
     }
     return out;
@@ -348,7 +353,7 @@ export class Notes {
       total: rows.length,
       next_offset: from + n < rows.length ? from + n : null,
       rows: (() => {
-        const comp = cols.some(isComputed) ? new Computer(this.store.dbBundle(r.id)) : undefined;
+        const comp = cols.some(isComputed) ? new Computer(this.store.dbBundle(r.id), undefined, this.store.peopleNames()) : undefined;
         return rows.slice(from, from + n).map(({ row, props }) => ({ id: row.id, url: this.url(row.id), values: this.values(cols, props, row.title, row.id, comp) }));
       })(),
     };
@@ -415,7 +420,7 @@ export class Notes {
       case 'person': {
         const arr = Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : null;
         if (!arr || !arr.every((x) => typeof x === 'string' && x.length <= 200)) throw bad('give a list of names');
-        return [...new Set((arr as string[]).map((x) => x.trim()).filter(Boolean))];
+        return [...new Set((arr as string[]).map((x) => this.store.personRef(x.trim())).filter(Boolean))];
       }
       case 'files': {
         const arr = Array.isArray(v) ? v : [v];

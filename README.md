@@ -21,7 +21,7 @@ Own Your Notes is built the other way around. Keeping your notes safe is the fir
 |---|---|---|
 | Page history | 7 / 30 / 90 days by plan | Every version, forever, with one-click restore |
 | A copy you can read without the app | Manual export | Live `.md` and `.csv` files in a folder you own |
-| Backups | Export by hand | Daily full backup in your folder, last 14 kept, plus one-click export |
+| Backups | Export by hand | Daily full backup in your folder (14 days kept), plus one-click export |
 | Deleted a page | Trash keeps it 30 days by default ([help](https://notion.com/help/duplicate-delete-and-restore-content)) | Trash keeps it until you type DELETE, and takes a backup first |
 | Edits while offline | Only recently opened pages, per one long-time user ([review](https://dev.to/onsen/notion-review-2026-honest-opinion-after-3-years-of-daily-use-3322)) | Kept in your browser and synced when you're back |
 | Where it runs | Notion's servers | Your computer or server, one container |
@@ -60,7 +60,7 @@ Everything is in one folder (`./data`, or `/data` in Docker). Back up that folde
 
 - `notes.db`: every page and every saved version
 - `markdown/`: every page as a `.md` file and every database as a `.csv`, updated within seconds of each change
-- `backups/`: a full copy of the database once a day, last 14 kept
+- `backups/`: a full copy of the database once a day: one per day for the last 14 days, plus the 10 newest
 - `files/`: images and attachments
 - `imports/`: the original Notion .zip files you imported
 

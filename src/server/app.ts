@@ -130,7 +130,12 @@ export function createApp(opts: AppOptions) {
   // Sharing, membership or a move changed: open live editors get the new access right away.
   app.use('/api/*', async (c, next) => {
     await next();
-    if (c.req.method !== 'GET' && c.res.status < 400 && /\/sharing|\/members\/|\/move$|\/workspaces\/[^/]+\/members/.test(c.req.path)) collab.recheck();
+    if (c.req.method !== 'GET' && c.res.status < 400 && /\/sharing|\/members\/|\/move$|\/workspaces\/[^/]+\/members|\/teamspaces\//.test(c.req.path)) collab.recheck();
+    if (c.req.method !== 'GET' && c.res.status < 400) collab.trashState();
+  });
+  app.use('/mcp', async (c, next) => {
+    await next();
+    if (c.req.method === 'POST') collab.trashState(); // AI apps can move pages to the trash too
   });
 
   // ----- sign-in -----
@@ -640,6 +645,7 @@ export function createApp(opts: AppOptions) {
     await collab.flushAll();
     await collab.hocuspocus.destroy().catch(() => undefined);
     snapshots.stop();
+    await mirror.stop();
     db.close();
   };
   return { app, store, files, mirror, snapshots, db, collab, tokens, access, close };

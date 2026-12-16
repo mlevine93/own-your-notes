@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNotionKeys } from './shortcuts';
+import { notionKeys, titleDown } from './notionKeys';
 import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems, FormattingToolbarController, FormattingToolbar, getFormattingToolbarItems, useComponentsContext } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
@@ -6,7 +8,7 @@ import { CollaborationExtension } from '@blocknote/core/yjs';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { IndexeddbPersistence } from 'y-indexeddb';
-import { api, pending, clientId, MetaSaver, flushMeta, type Page, type PublishStatus, type SaveState, type TreeItem } from './api';
+import { api, ApiError, pending, clientId, MetaSaver, flushMeta, type Page, type Role, type PublishStatus, type SaveState, type TreeItem } from './api';
 
 const FRAGMENT = 'document-store';
 import { DatabaseView } from './db/DatabaseView';
@@ -23,7 +25,7 @@ import { useTheme } from './theme';
 import { keepPage, keptPage, unreachable } from './offline';
 import { currentPresenceUser, getSessionMe, type PresenceUser } from './presence';
 import { WhosHere } from './WhosHere';
-import { ShareButton } from './Team';
+import { ROLE_TEXT, ShareButton } from './Team';
 import { setSyncedView } from './synced';
 import { useEditorAi, AiButton } from './EditorAi';
 
@@ -32,6 +34,8 @@ type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveSta
 export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   const [page, setPage] = useState<Page | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // A page that exists in your workspace but isn't shared with you: you can ask for access.
+  const [ask, setAsk] = useState<{ pending: { role: Role } | null } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -42,6 +46,26 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const docRef = useRef<HTMLDivElement>(null);
   const threads = useThreads(id);
+  // Saving that doesn't finish: if the page went to the trash elsewhere, say so instead of "Saving…" forever.
+  const stuck = useRef(0);
+  const [trashed, setTrashed] = useState(false);
+  useEffect(() => {
+    if (DEMO) return;
+    setTrashed(false);
+    const t = window.setInterval(() => {
+      if (!stuck.current || Date.now() - stuck.current < 4000 || !navigator.onLine) return;
+      api.pageCopy(id).then((p) => setTrashed(!!p.deleted_at), () => undefined);
+    }, 2000);
+    const pushed = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; trashed: boolean }>).detail;
+      if (d.id === id) setTrashed(d.trashed);
+    };
+    window.addEventListener('oyn-trash', pushed);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('oyn-trash', pushed);
+    };
+  }, [id]);
   useEffect(() => setTitles(tree), [tree]);
   useEffect(() => void loadPeople(), []);
   // Opened from the inbox: show that thread.
@@ -77,6 +101,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
     let alive = true;
     setPage(null);
     setError(null);
+    setAsk(null);
     setNotice(null);
     api
       .page(id)
@@ -109,13 +134,21 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         if (k) {
           setPage(k.value);
           setNotice(`Can’t reach the server. This is the copy saved on this device on ${when(k.at)}.`);
-        } else setError(unreachable(e) ? 'Can’t reach the server, and this page hasn’t been saved on this device yet.' : e.message);
+          return;
+        }
+        if (!DEMO && e instanceof ApiError && e.status === 404) {
+          const info = await api.accessInfo(id).catch(() => null);
+          if (!alive) return;
+          if (info && !info.role) return setAsk({ pending: info.pending });
+        }
+        setError(unreachable(e) ? 'Can’t reach the server, and this page hasn’t been saved on this device yet.' : e.message);
       });
     return () => {
       alive = false;
     };
   }, [id, reloadKey]);
 
+  if (ask) return <RequestAccess id={id} pending={ask.pending} onGranted={() => { setReloadKey((k) => k + 1); onTreeChange(); }} />;
   if (error) return <div className="empty"><h2>Can’t open this page</h2><p>{error}</p></div>;
   if (!page) return <div className="loading">Loading…</div>;
   const crumbs = breadcrumbs(tree, page.id);
@@ -150,6 +183,22 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         </div>
       </div>
       {notice && <div className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Dismiss</button></div>}
+      {trashed && (
+        <div className="notice" role="status">
+          This page was moved to the trash, maybe on another device. What you type here is kept on this device and saved when the page is restored.{' '}
+          <button
+            className="link"
+            onClick={async () => {
+              await api.restore(page.id);
+              setTrashed(false);
+              onTreeChange();
+              setReloadKey((k) => k + 1);
+            }}
+          >
+            Restore page
+          </button>
+        </div>
+      )}
       {!!page.template && (
         <div className="notice tpl-note" role="note">
           This is a template. New pages made from it start as a copy of what you write here.{' '}
@@ -185,6 +234,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         onSaveState={(s, info) => {
           onSaveState(s, info);
           if (s === 'conflict') setNotice(info ?? null);
+          stuck.current = s === 'saving' || s === 'offline' || s === 'local' ? stuck.current || Date.now() : 0;
         }}
         onReload={() => setReloadKey((k) => k + 1)}
         onLive={setProvider}
@@ -534,6 +584,8 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
     // Someone changed who can open or edit this page: load it again with the new access.
     provider.on('stateless', ({ payload }: { payload: string }) => {
       if (payload === 'access-changed') window.location.reload();
+      // Moved to the trash (or back) elsewhere: the page header says so.
+      if (payload === 'trashed' || payload === 'restored') window.dispatchEvent(new CustomEvent('oyn-trash', { detail: { id: page.id, trashed: payload === 'trashed' } }));
     });
     let done = false;
     const go = () => {
@@ -756,6 +808,7 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment }: {
             };
             move();
           }
+          titleDown(e);
         }}
       />
       {page.kind === 'database' && <DatabaseView id={page.id} tree={tree} onTreeChange={onTreeChange} />}
@@ -865,14 +918,17 @@ function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page;
     ],
   });
 
+  useNotionKeys(editor);
   const ai = useEditorAi(editor, page.id);
   const slashItems = makeSlashItems(editor, page, tree, onTreeChange, ai.slashItem);
 
   return (
     <>
-      <BlockNoteView editor={editor} theme={theme} slashMenu={false} formattingToolbar={false} editable={canEdit(page)}>
+      <BlockNoteView onKeyDownCapture={canEdit(page) ? notionKeys(editor) : undefined} editor={editor} theme={theme} slashMenu={false} formattingToolbar={false} editable={canEdit(page)}>
         <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
         <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
+        {/* Notion's [[ links a page too. */}
+        <SuggestionMenuController triggerCharacter="[[" getItems={mentionItems(editor, page, tree) as never} />
         <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
       </BlockNoteView>
       {ai.dialog}
@@ -1179,6 +1235,7 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
     }
   };
   useEffect(() => () => { if (timer.current) void save(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useNotionKeys(editor);
   const ai = useEditorAi(editor, page.id);
   const slashItems = makeSlashItems(editor, page, tree, onTreeChange, ai.slashItem);
   return (
@@ -1197,6 +1254,8 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
     >
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
+      {/* Notion's [[ links a page too. */}
+      <SuggestionMenuController triggerCharacter="[[" getItems={mentionItems(editor, page, tree) as never} />
       <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
     </BlockNoteView>
     {ai.dialog}
@@ -1211,17 +1270,25 @@ const canComment = (page: Page) => !page.role || RANK[page.role] >= RANK.comment
 
 /** BlockNote's formatting toolbar, plus Comment on the selected text (also for people who can only comment). */
 function Toolbar({ page, onComment, onAskAi }: { page: Page; onComment: () => void; onAskAi?: () => void }) {
-  return (
-    <FormattingToolbarController
-      formattingToolbar={() => (
-        <FormattingToolbar>
-          {onAskAi && canEdit(page) && <AiButton onClick={onAskAi} />}
-          {getFormattingToolbarItems()}
-          {canComment(page) && !page.template && <CommentButton onComment={onComment} />}
-        </FormattingToolbar>
-      )}
-    />
+  // The toolbar component must keep the same identity across renders: a new one each render
+  // remounts it, which closed the link box (Cmd/Ctrl+K) about a second after it opened.
+  const latest = useRef({ page, onComment, onAskAi });
+  latest.current = { page, onComment, onAskAi };
+  const Bar = useMemo(
+    () =>
+      function OynFormattingToolbar() {
+        const { page: p, onAskAi: askAi } = latest.current;
+        return (
+          <FormattingToolbar>
+            {askAi && canEdit(p) && <AiButton onClick={() => latest.current.onAskAi?.()} />}
+            {getFormattingToolbarItems()}
+            {canComment(p) && !p.template && <CommentButton onComment={() => latest.current.onComment()} />}
+          </FormattingToolbar>
+        );
+      },
+    [],
   );
+  return <FormattingToolbarController formattingToolbar={Bar} />;
 }
 
 function CommentButton({ onComment }: { onComment: () => void }) {
@@ -1273,5 +1340,60 @@ function Inside({ tree, id }: { tree: TreeItem[]; id: string }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Opening a page in your workspace that isn't shared with you. The people with full access get the request in their inbox. */
+function RequestAccess({ id, pending, onGranted }: { id: string; pending: { role: Role } | null; onGranted: () => void }) {
+  const [role, setRole] = useState<Role>('view');
+  const [message, setMessage] = useState('');
+  const [sent, setSent] = useState<Role | null>(pending?.role ?? null);
+  const [err, setErr] = useState('');
+  // Once asked, look every few seconds: when someone approves, the page opens by itself.
+  const granted = useRef(onGranted);
+  granted.current = onGranted;
+  useEffect(() => {
+    if (!sent) return;
+    const t = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      api.accessInfo(id).then((i) => i.role && granted.current()).catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(t);
+  }, [id, sent]);
+  return (
+    <div className="empty request-access">
+      <h2>You don’t have access to this page</h2>
+      {sent ? (
+        <p role="status">Request sent ({ROLE_TEXT[sent].toLowerCase()}). You’ll see it in your inbox when someone gives you access.</p>
+      ) : (
+        <form
+          className="stack"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setErr('');
+            try {
+              await api.requestAccess(id, role, message);
+              setSent(role);
+            } catch (x) {
+              setErr((x as Error).message);
+            }
+          }}
+        >
+          <p>Ask the people who manage it. They’ll see your request in their inbox and in the page’s Share menu.</p>
+          <label>
+            Access you need
+            <select className="field" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+              {(['view', 'comment', 'edit'] as Role[]).map((r) => <option key={r} value={r}>{ROLE_TEXT[r]}</option>)}
+            </select>
+          </label>
+          <label>
+            Note (optional)
+            <input className="field" value={message} maxLength={500} onChange={(e) => setMessage(e.target.value)} placeholder="Why you need it" />
+          </label>
+          <button className="btn-primary">Request access</button>
+          {err && <p className="bad" role="alert">{err}</p>}
+        </form>
+      )}
+    </div>
   );
 }

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pricing | Own Your Notes</title>
+<meta name="description" content="Own Your Notes is free to self-host. Hosted version coming: $8 a month per person, AI included. Join the waitlist. Commercial licenses available.">
+<meta property="og:title" content="Pricing | Own Your Notes">
+<meta property="og:description" content="Own Your Notes is free to self-host. Hosted version coming: $8 a month per person, AI included. Join the waitlist. Commercial licenses available.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#f7f5ef">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap">
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Own Your Notes</a>
+  <nav aria-label="Main"><a href="notion.html">vs Notion</a><a href="self-host.html">Self-host</a><a href="pricing.html" aria-current="page">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a></nav>
+</div></header>
+<main id="main">
+<section class="page-head"><div class="wrap">
+  <span class="pill">Pricing</span>
+  <h1><span class="hl">Free</span> to run yourself. Always.</h1>
+  <p class="lede">The whole app is open source. You only pay if you want someone else to run it, or a license to build on it without the AGPL.</p>
+</div></section>
+
+<section><div class="wrap">
+  <div class="price">
+    <div class="card pick"><h3>Run it yourself</h3><div class="big">Free</div><p class="muted">Every feature, on your computer or server. Docker or Node. No account, no limits we add.</p><a class="btn main" href="self-host.html" style="width:100%">How to self-host</a></div>
+    <div class="card"><h3>Hosted <span class="tag">Coming soon</span></h3><div class="big">$8<small>/month</small></div><p class="muted">Per person, or $80 a year. We run it for you with off-site backups, AI included, and you can still download your Markdown folder any time.</p><a class="btn" href="#waitlist" style="width:100%">Join the waitlist</a></div>
+    <div class="card"><h3>Commercial license</h3><div class="big">Ask</div><p class="muted">For companies that want to change the code and run or sell it without sharing their changes under the AGPL.</p><a class="btn" href="https://macklevine.co" style="width:100%">Get in touch</a></div>
+  </div>
+</div></section>
+
+<section id="waitlist"><div class="wrap intro center-box">
+  <h2>Want us to run it for you?</h2>
+  <p class="muted">Hosted Own Your Notes is $8 a month per person, or $80 a year. AI included, with a monthly allowance. It opens once enough people sign up to cover the server. Leave your email and you'll hear from us once, when it's ready.</p>
+  <form class="wl" action="/api/waitlist" method="post" data-waitlist>
+    <input type="hidden" name="source" value="pricing">
+    <div class="hp" aria-hidden="true"><label>Company <input name="company" tabindex="-1" autocomplete="off"></label></div>
+    <label class="vh" for="wl-email">Email</label>
+    <input id="wl-email" type="email" name="email" required autocomplete="email" placeholder="you@example.com" maxlength="254">
+    <button class="btn main" type="submit">Join the waitlist</button>
+  </form>
+  <p class="wl-msg" role="status" aria-live="polite"></p>
+  <p class="small muted">One email when hosted opens. We don't share your address.</p>
+</div></section>
+
+<section><div class="wrap intro">
+  <h2>For comparison</h2>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>Plan</th><th>Notion</th><th>Own Your Notes</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Plan">Free</td><td data-l="Notion">Free plan, 7 days of page history <a href="https://www.notion.com/pricing">source</a></td><td data-l="Own Your Notes">Self-host: every feature, every version kept</td></tr>
+      <tr><td data-l="Plan">Paid</td><td data-l="Notion">Plus $10, Business $20 per seat per month <a href="https://www.notion.com/pricing">source</a></td><td data-l="Own Your Notes">Hosted: $8 per person per month, AI included (coming soon)</td></tr>
+      <tr><td data-l="Plan">Run it yourself</td><td data-l="Notion">Not possible</td><td data-l="Own Your Notes">Free</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section><div class="wrap intro">
+  <h2>Questions</h2>
+  <details><summary>Why is self-hosting free?</summary><p>Your notes should never depend on a company staying in business. Free self-hosting is the guarantee: if we ever stop, you keep running it.</p></details>
+  <details><summary>What does self-hosting actually cost me?</summary><p>Nothing if you run it on a computer you already have. On a rented server, whatever that server costs you.</p></details>
+  <details><summary>When will the hosted version launch?</summary><p>As soon as enough people join the <a href="#waitlist">waitlist</a> to cover the server. There's no date yet, and we won't make one up.</p></details>
+  <details><summary>Is AI really included in hosted?</summary><p>Yes, with a monthly allowance per person. On the free self-hosted version you can use AI with your own Claude key.</p></details>
+  <details><summary>Do I need a commercial license?</summary><p>Not to use it, for yourself or your company. Only if you change the code and offer it to others without sharing your changes. <a href="open-source.html#license">What the AGPL means</a>.</p></details>
+</div></section>
+
+<section class="cta"><div class="wrap">
+  <h2>Keep your notes. Keep your price.</h2>
+  <p class="muted">Free today, free forever, on your own machine.</p>
+  <div class="btns"><a class="btn main" href="self-host.html">How to self-host</a></div>
+</div></section>
+</main>
+<script>
+document.querySelectorAll('form[data-waitlist]').forEach((f) => f.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = f.nextElementSibling, btn = f.querySelector('button');
+  btn.disabled = true; msg.className = 'wl-msg'; msg.textContent = 'Sending...';
+  try {
+    const r = await fetch(f.action, { method: 'POST', body: new FormData(f) });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j.ok) { msg.textContent = "You're on the list. Thanks!"; msg.classList.add('ok'); f.reset(); }
+    else { msg.textContent = j.error || 'That didn\'t go through. Try again in a minute.'; msg.classList.add('bad'); }
+  } catch { msg.textContent = 'That didn\'t go through. Check your connection and try again.'; msg.classList.add('bad'); }
+  btn.disabled = false;
+}));
+</script>
+<footer><div class="wrap">
+  <p>Made by Mack Levine. <a href="https://macklevine.co">Get in touch</a></p>
+  <p><a href="notion.html">Notion alternative</a><a href="self-host.html">Self-hosting guide</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a><a href="https://ownyouremail.io">Own Your Email</a></p>
+</div></footer>
+</body>
+</html>

@@ -1,6 +1,6 @@
 // Workspaces, members, invite links and page sharing. No Node-only imports.
 import type { Context, Hono } from 'hono';
-import { Access, Forbidden, ROLES, type Role, type WsRole } from './access.js';
+import { Access, Forbidden, LINK_SUBJECTS, ROLES, type Role, type WsRole } from './access.js';
 import { BadRequest, NotFound, type Store } from './store.js';
 import { askedWorkspace } from './routes.js';
 
@@ -93,21 +93,31 @@ export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string) 
   });
 
   // ----- sharing one page (the access check is in pageRoutes: reading needs view, changing needs full) -----
-  app.get('/api/pages/:id/sharing', (c) => {
-    const id = c.req.param('id');
-    return c.json({ ...access.sharing(id), myRole: access.role(me(c), id), accounts: access.accountsOn() });
-  });
+  const sharingOf = (c: Context, id: string) => {
+    const myRole = access.role(me(c), id);
+    const ws = store.row(id)?.workspace_id;
+    // Guests share with named people only: not with teamspaces or by link.
+    const wide = !!ws && !!access.memberRole(ws, me(c)) && access.memberRole(ws, me(c)) !== 'guest';
+    return { ...access.sharing(id), myRole, accounts: access.accountsOn(), canShareWide: wide, requests: myRole === 'full' ? access.accessRequests(id) : [] };
+  };
+  app.get('/api/pages/:id/sharing', (c) => c.json(sharingOf(c, c.req.param('id'))));
   app.put('/api/pages/:id/sharing', async (c) => {
     const id = c.req.param('id');
     const b: any = await c.req.json().catch(() => ({}));
     if (typeof b.restricted === 'boolean') {
       access.setRestricted(id, b.restricted, me(c));
-      return c.json({ ...access.sharing(id), myRole: access.role(me(c), id), accounts: access.accountsOn() });
+      return c.json(sharingOf(c, id));
     }
     const role: Role | null = b.role === null ? null : (b.role as Role);
     if (role !== null && !ROLES.includes(role)) throw new BadRequest('Access must be view, comment, edit or full');
     const subject = String(b.subject ?? '');
     const row = store.row(id)!;
+    const guest = access.memberRole(row.workspace_id, me(c)) === 'guest';
+    if (LINK_SUBJECTS.includes(subject as never) || subject.startsWith('team:')) {
+      if (guest) throw new Forbidden('Guests can’t share with the whole workspace.');
+      access.share(id, subject, role);
+      return c.json(sharingOf(c, id));
+    }
     if (subject !== 'workspace') {
       const uid = subject.replace(/^user:/, '');
       // Share by name only with people already in this workspace; anyone else gets an invite link.
@@ -117,11 +127,79 @@ export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string) 
         const others = access.sharing(id).people.filter((p) => p.user!.id !== uid && p.role === 'full');
         if (!others.length) throw new BadRequest('You’re the only person with full access here. Give someone else full access first.');
       }
-    } else if (access.memberRole(row.workspace_id, me(c)) === 'guest') {
+    } else if (guest) {
       throw new Forbidden('Guests can’t share with the whole workspace.');
     }
     access.share(id, subject === 'workspace' ? 'workspace' : `user:${subject.replace(/^user:/, '')}`, role);
-    return c.json({ ...access.sharing(id), myRole: access.role(me(c), id), accounts: access.accountsOn() });
+    return c.json(sharingOf(c, id));
+  });
+
+  // ----- asking for access -----
+  const inbox = (userId: string, kind: string, pageId: string, actorId: string, snippet: string) =>
+    store.db
+      .prepare('INSERT INTO inbox (id, user_id, kind, page_id, actor_id, snippet, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(crypto.randomUUID(), userId, kind, pageId, actorId, snippet.slice(0, 200), Date.now());
+  /** Opening a page you can't see: can you ask for access (and did you already)? Only people in its workspace learn it exists. */
+  app.get('/api/access/:pageId', (c) => {
+    const id = c.req.param('pageId');
+    const row = store.row(id);
+    const u = me(c);
+    if (!access.accountsOn() || !row || row.deleted_at || !access.memberRole(row.workspace_id, u)) throw new NotFound('Page not found');
+    const pending = access.pendingRequest(id, u);
+    return c.json({ role: access.role(u, id), workspaceId: row.workspace_id, pending: pending ? { role: pending.role, at: pending.created_at } : null });
+  });
+  app.post('/api/access/:pageId', async (c) => {
+    const id = c.req.param('pageId');
+    needAccounts();
+    const b: any = await c.req.json().catch(() => ({}));
+    const r = access.requestAccess(id, me(c), b.role, b.message);
+    const msg = typeof b.message === 'string' ? b.message.trim() : '';
+    for (const m of r.managers) inbox(m, 'access_request', id, me(c), msg);
+    return c.json({ ok: true }, 201);
+  });
+  app.post('/api/pages/:id/sharing/requests/:rid', async (c) => {
+    const id = c.req.param('id');
+    const b: any = await c.req.json().catch(() => ({}));
+    const role: Role | null = b.role === null || b.role === undefined ? null : (b.role as Role);
+    const r = access.decideRequest(id, c.req.param('rid'), me(c), role);
+    if (role) inbox(r.userId, 'access_granted', id, me(c), '');
+    return c.json(sharingOf(c, id));
+  });
+
+  // ----- teamspaces -----
+  const curWs = (c: Context) => access.pickWorkspace(me(c), askedWorkspace(c));
+  app.get('/api/teamspaces', (c) => c.json(access.teamspaces(me(c), curWs(c))));
+  app.post('/api/teamspaces', async (c) => {
+    const b: any = await c.req.json().catch(() => ({}));
+    const t = access.createTeamspace(curWs(c), me(c), b);
+    return c.json(access.teamspaces(me(c), t.workspace_id).find((x) => x.id === t.id), 201);
+  });
+  const visibleTeam = (c: Context, id: string) => {
+    const t = access.teamspace(id);
+    if (!t || !access.teamspaces(me(c), t.workspace_id).some((x) => x.id === id)) throw new NotFound('No such teamspace');
+    return t;
+  };
+  app.patch('/api/teamspaces/:id', async (c) => {
+    const id = c.req.param('id');
+    visibleTeam(c, id);
+    const b: any = await c.req.json().catch(() => ({}));
+    const t = access.updateTeamspace(id, me(c), b);
+    return c.json(access.teamspaces(me(c), t.workspace_id).find((x) => x.id === id));
+  });
+  app.get('/api/teamspaces/:id/members', (c) => {
+    visibleTeam(c, c.req.param('id'));
+    return c.json(access.teamMembers(c.req.param('id')));
+  });
+  app.post('/api/teamspaces/:id/join', (c) => {
+    visibleTeam(c, c.req.param('id'));
+    access.joinTeam(c.req.param('id'), me(c));
+    return c.json({ ok: true });
+  });
+  app.put('/api/teamspaces/:id/members/:user', async (c) => {
+    visibleTeam(c, c.req.param('id'));
+    const b: any = await c.req.json().catch(() => ({}));
+    access.setTeamMember(c.req.param('id'), me(c), c.req.param('user'), b.role ?? null);
+    return c.json(access.teamMembers(c.req.param('id')));
   });
   /** Share with an email: people who already have an account get access now; others get a guest invite link. */
   app.post('/api/pages/:id/sharing/invite', async (c) => {

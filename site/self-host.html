@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-host Own Your Notes in 5 minutes</title>
+<meta name="description" content="Run Own Your Notes on your own computer or server with Docker: one container, one data folder, every step tested.">
+<meta property="og:title" content="Self-host Own Your Notes in 5 minutes">
+<meta property="og:description" content="Run Own Your Notes on your own computer or server with Docker: one container, one data folder, every step tested.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#f7f5ef">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header><div class="wrap">
+  <a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Own Your Notes</a>
+  <nav aria-label="Main"><a href="notion.html">vs Notion</a><a href="self-host.html" aria-current="page">Self-host</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a></nav>
+</div></header>
+<main id="main">
+<section class="page-head"><div class="wrap">
+  <span class="pill">Self-hosting guide</span>
+  <h1>One container. One folder. About <span class="hl">five minutes</span>.</h1>
+  <p class="lede">If Docker is already installed, this is the whole setup. Every step on this page was run end to end on December 16, 2026, except the HTTPS examples, which say so.</p>
+  <div class="toc" aria-label="On this page"><a href="#need">What you need</a><a href="#install">Install</a><a href="#import">Import from Notion</a><a href="#data">Your data</a><a href="#update">Updating</a><a href="#https">HTTPS</a><a href="#settings">Settings</a><a href="#node">Without Docker</a></div>
+</div></section>
+
+<section id="need"><div class="wrap intro">
+  <h2>What you need</h2>
+  <ul class="dots">
+    <li>A computer or server with Docker and Docker Compose. Docker Desktop on Mac and Windows includes both.</li>
+    <li>About 600 MB of disk for the app, plus room for your notes.</li>
+    <li>Linux (x64 or arm64), macOS, or Windows with Docker.</li>
+  </ul>
+</div></section>
+
+<section id="install"><div class="wrap intro">
+  <h2>Install</h2>
+  <div class="steps">
+    <div class="step"><div class="num">1</div><div><h3>Get the code</h3><div class="code"><button class="copy" type="button">Copy</button><pre>git clone https://github.com/mlevine93/own-your-notes.git
+cd own-your-notes</pre></div></div></div>
+    <div class="step"><div class="num">2</div><div><h3>Pick a password</h3><p class="muted">Open <code>docker-compose.yml</code> and replace <code>change-me</code> with a long password of your own. The app refuses to start while the password is still <code>change-me</code>, and refuses to start on a network address with no password at all, so a fresh install can't be left open by accident.</p></div></div>
+    <div class="step"><div class="num">3</div><div><h3>Start it</h3><div class="code"><button class="copy" type="button">Copy</button><pre>docker compose up -d --build</pre></div><p class="muted">Open <code>http://localhost:3000</code> (or your server's address on port 3000) and sign in with your password.</p></div></div>
+    <div class="step"><div class="num">4</div><div><h3>Check it's healthy</h3><div class="code"><button class="copy" type="button">Copy</button><pre>docker compose ps          # STATUS says (healthy) after about 30 seconds
+docker compose logs notes  # shows why, if it isn't</pre></div></div></div>
+  </div>
+</div></section>
+
+<section id="import"><div class="wrap intro">
+  <h2>Bring your Notion workspace over</h2>
+  <p class="muted">In Notion: Settings, then General, then Export all workspace content, and pick Markdown &amp; CSV (or HTML). Then click Import from Notion in the sidebar and upload the .zip. Your original .zip is kept in <code>data/imports/</code>.</p>
+  <p class="muted">Very large exports can be imported from the command line instead:</p>
+  <div class="code"><button class="copy" type="button">Copy</button><pre>docker compose cp ~/Downloads/Export-xxxx.zip notes:/tmp/export.zip
+docker compose exec notes node dist/server.js import /tmp/export.zip</pre></div>
+</div></section>
+
+<section id="data"><div class="wrap intro">
+  <h2>Where your notes are</h2>
+  <p class="muted">Everything lives in <code>./data</code>, next to <code>docker-compose.yml</code>:</p>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>Path</th><th>What it is</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Path"><code>notes.db</code></td><td data-l="What it is">Every page and every saved version</td></tr>
+      <tr><td data-l="Path"><code>markdown/</code></td><td data-l="What it is">Every page as a .md file and every database as a .csv, updated seconds after each change. Readable with no app at all</td></tr>
+      <tr><td data-l="Path"><code>backups/</code></td><td data-l="What it is">A full copy of the database once a day, last 14 kept</td></tr>
+      <tr><td data-l="Path"><code>files/</code></td><td data-l="What it is">Images and attachments</td></tr>
+      <tr><td data-l="Path"><code>imports/</code></td><td data-l="What it is">Your original Notion .zip files</td></tr>
+    </tbody>
+  </table></div>
+  <p class="muted">To back up, copy the <code>data</code> folder anywhere: another disk, Dropbox, a USB stick. For a copy that's guaranteed consistent while the app is running, use the newest file in <code>data/backups/</code>, or make one on demand under Backups and export in the app.</p>
+</div></section>
+
+<section id="update"><div class="wrap intro">
+  <h2>Updating</h2>
+  <div class="code"><button class="copy" type="button">Copy</button><pre>cp -r data data-before-update   # cheap insurance
+git pull
+docker compose up -d --build</pre></div>
+  <p class="muted">Database changes between versions run automatically on start.</p>
+</div></section>
+
+<section id="https"><div class="wrap intro">
+  <h2>Reaching it from the internet</h2>
+  <p class="muted">Don't open port 3000 to the internet directly. Put a reverse proxy with HTTPS in front. With <a href="https://caddyserver.com">Caddy</a>, which gets certificates automatically, the whole config is:</p>
+  <div class="code"><button class="copy" type="button">Copy</button><pre>notes.example.com {
+    reverse_proxy localhost:3000
+}</pre></div>
+  <p class="muted">Live editing uses a WebSocket on <code>/collab</code>. Caddy passes it through with no extra settings. With nginx, add the usual <code>proxy_set_header Upgrade $http_upgrade;</code> and <code>proxy_set_header Connection "upgrade";</code> lines.</p>
+  <p class="callout small">Not yet tested by us: the Caddy and nginx setups in this section. Everything else on this page was run end to end.</p>
+</div></section>
+
+<section id="settings"><div class="wrap intro">
+  <h2>Settings</h2>
+  <div class="tbl"><table class="stack">
+    <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td data-l="Variable"><code>OYN_PASSWORD</code></td><td data-l="Default">none</td><td data-l="Meaning">Sign-in password. Required unless the app only listens on this computer</td></tr>
+      <tr><td data-l="Variable"><code>PORT</code></td><td data-l="Default">3000</td><td data-l="Meaning">Port inside the container</td></tr>
+      <tr><td data-l="Variable"><code>OYN_DATA_DIR</code></td><td data-l="Default"><code>/data</code> in Docker</td><td data-l="Meaning">Where everything is stored</td></tr>
+      <tr><td data-l="Variable"><code>OYN_HOST</code></td><td data-l="Default"><code>0.0.0.0</code> in Docker</td><td data-l="Meaning">Address to listen on</td></tr>
+      <tr><td data-l="Variable"><code>OYN_ALLOW_NO_PASSWORD</code></td><td data-l="Default">off</td><td data-l="Meaning">Set to 1 only if something in front of the app already handles sign-in</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section id="node"><div class="wrap intro">
+  <h2>Without Docker</h2>
+  <p class="muted">Needs Node.js 22 or newer.</p>
+  <div class="code"><button class="copy" type="button">Copy</button><pre>npm ci
+npm run build
+OYN_PASSWORD='something long' npm start</pre></div>
+  <p class="muted">With no password it listens only on 127.0.0.1, which is fine for a laptop.</p>
+</div></section>
+
+<section id="tested"><div class="wrap intro">
+  <h2>How this guide was tested</h2>
+  <ul class="dots">
+    <li>The Docker image built from the repo's Dockerfile and run with a data folder mounted.</li>
+    <li><code>docker compose up -d</code> with the repo's compose file (password changed): the container reached healthy.</li>
+    <li>A browser script signed in, wrote a page, restarted the container and found the page still there; the Markdown copy and a backup appeared in the data folder; the full export downloaded.</li>
+    <li>Two real Notion test exports imported inside the container.</li>
+    <li>Starting with no password on a network address, or with <code>change-me</code>, stops with a clear message.</li>
+  </ul>
+  <p class="muted" style="margin-top:14px">Known: the image is about 550 MB, and the app runs as root inside the container.</p>
+</div></section>
+
+<section class="cta"><div class="wrap">
+  <h2>Stuck on a step?</h2>
+  <p class="muted">Open an issue on GitHub with what you ran and what it printed.</p>
+  <div class="btns"><a class="btn main" href="https://github.com/mlevine93/own-your-notes/issues">Open an issue</a></div>
+</div></section>
+</main>
+<footer><div class="wrap">
+  <p>Made by Mack Levine. <a href="https://macklevine.co">Get in touch</a></p>
+  <p><a href="notion.html">Notion alternative</a><a href="self-host.html">Self-hosting guide</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a><a href="https://ownyouremail.io">Own Your Email</a></p>
+</div></footer>
+<script>
+{
+  for (const b of document.querySelectorAll('.copy')) {
+    b.addEventListener('click', async () => {
+      const text = b.parentElement.querySelector('pre').innerText;
+      try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; }
+      catch { b.textContent = 'Select and copy'; }
+      setTimeout(() => { b.textContent = 'Copy'; }, 2000);
+    });
+  }
+}
+</script>
+</body>
+</html>

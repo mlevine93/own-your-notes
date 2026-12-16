@@ -1,8 +1,9 @@
 import { useTheme } from './theme';
-import { useEffect, useState } from 'react';
+import { Component, useEffect, useState, type ReactNode } from 'react';
 import { useCreateBlockNote } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import { api } from './api';
+import { schema } from './dbblock';
 
 const LABEL: Record<string, string> = {
   create: 'Created',
@@ -49,7 +50,7 @@ export function HistoryPanel({ pageId, onClose, onRestored }: { pageId: string; 
         {sel && (
           <div className="history-preview">
             <div className="preview-title">{sel.title || 'Untitled'}</div>
-            <Preview key={sel.id} content={sel.content} />
+            <PreviewGuard key={sel.id}><Preview content={sel.content} /></PreviewGuard>
             <button
               className="btn-primary"
               disabled={busy}
@@ -69,8 +70,20 @@ export function HistoryPanel({ pageId, onClose, onRestored }: { pageId: string; 
   );
 }
 
+/** A version the editor can't draw must not take the whole app down; it can still be restored. */
+class PreviewGuard extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? <p className="muted small">This version can’t be shown here, but it is kept and can be restored.</p> : this.props.children;
+  }
+}
+
 function Preview({ content }: { content: any[] }) {
   const theme = useTheme();
-  const editor = useCreateBlockNote({ initialContent: content.length ? content : undefined });
+  // Same blocks as the page editor (mentions, columns, math, databases), so every version can be drawn.
+  const editor = useCreateBlockNote({ schema, initialContent: content.length ? (content as never) : undefined });
   return <BlockNoteView editor={editor} editable={false} theme={theme} />;
 }

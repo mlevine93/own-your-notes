@@ -7,7 +7,20 @@ import { randomUUID } from 'node:crypto';
 import { JSDOM } from 'jsdom';
 import type { Store, Column, ColumnType, PropValue } from '../store.js';
 import { Files } from '../files.js';
-import { markdownToBlocks, rewriteUrls, type Block } from '../convert.js';
+import { markdownToBlocks, rewriteUrls, blocksToText, type Block } from '../convert.js';
+
+/** Rewrite every text run in one block (not its children), table cells included. */
+function eachText(b: Block, fn: (t: string) => string) {
+  const walk = (c: unknown): void => {
+    if (Array.isArray(c)) return c.forEach(walk);
+    if (!c || typeof c !== 'object') return;
+    const o = c as { type?: string; text?: string; content?: unknown; rows?: { cells: unknown[] }[] };
+    if (o.type === 'text' && typeof o.text === 'string') o.text = fn(o.text);
+    if (o.content) walk(o.content);
+    if (o.rows) for (const r of o.rows) walk(r.cells);
+  };
+  walk(b.content);
+}
 import { parseCsv } from './csv.js';
 import type { DatabaseColumnsReport } from './notion-api.js';
 import { notionHtmlToBlocks } from './notion-html.js';
@@ -332,16 +345,54 @@ export class NotionImporter {
           }
         }
         md = lines.join('\n');
-        // Notion exports callouts as raw <aside> HTML; keep their text as a quote.
-        md = md.replace(/<aside>([\s\S]*?)<\/aside>/g, (_, inner: string) =>
-          inner
-            .replace(/<[^>]+>/g, '')
-            .trim()
-            .split('\n')
-            .map((l) => '> ' + l.trim())
-            .join('\n'),
+        // Notion's Markdown export writes callouts as raw <aside> HTML and block equations as $$ fences.
+        // Both are swapped for a marker line, parsed, then turned back into callout and equation blocks.
+        const special: Block[] = [];
+        const mark = (b: Block) => `\n\nOYNBLOCK${special.push(b) - 1}X\n\n`;
+        const asides: { i: number; inner: string }[] = [];
+        md = md.replace(/<aside>([\s\S]*?)<\/aside>/g, (_, inner: string) => {
+          const text = inner.replace(/<[^>]+>/g, '').trim();
+          const b = { type: 'callout', props: { icon: '💡', tone: 'gray' }, content: [], children: [] } as unknown as Block;
+          const icon = text.match(/^(\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*)\s*/u);
+          if (icon) b.props!.icon = icon[1];
+          asides.push({ i: special.length, inner: icon ? text.slice(icon[0].length) : text });
+          return mark(b);
+        });
+        md = md.replace(/^\$\$[ \t]*\n([\s\S]*?)\n\$\$[ \t]*$/gm, (_, latex: string) =>
+          mark({ type: 'equation', props: { latex: latex.trim() }, content: undefined, children: [] } as unknown as Block),
         );
+        for (const a of asides) {
+          const inner = await markdownToBlocks(a.inner);
+          const first = inner[0];
+          const b = special[a.i];
+          if (first && Array.isArray(first.content) && (first.type === 'paragraph' || first.type === 'heading')) {
+            b.content = first.content;
+            b.children = inner.slice(1);
+          } else b.children = inner;
+        }
         blocks = await markdownToBlocks(md);
+        const swap = (bs: Block[]) => {
+          for (let i = 0; i < bs.length; i++) {
+            const c = bs[i].content as { type: string; text?: string }[] | undefined;
+            const m = bs[i].type === 'paragraph' && Array.isArray(c) && c.length === 1 && c[0].type === 'text' ? c[0].text?.trim().match(/^OYNBLOCK(\d+)X$/) : null;
+            if (m && special[Number(m[1])]) {
+              bs[i] = special[Number(m[1])];
+              special[Number(m[1])] = undefined as never;
+            } else if (bs[i].children?.length) swap(bs[i].children!);
+          }
+        };
+        swap(blocks);
+        // A marker that didn't land on its own line (inside a list or table): keep its words as text.
+        if (special.some(Boolean)) {
+          const back = (b: Block) => (b.type === 'equation' ? `$$${String(b.props?.latex)}$$` : blocksToText([b]));
+          const fix = (bs: Block[]) => {
+            for (const b of bs) {
+              eachText(b, (t) => t.replace(/OYNBLOCK(\d+)X/g, (all, n) => (special[Number(n)] ? back(special[Number(n)]) : all)));
+              if (b.children?.length) fix(b.children);
+            }
+          };
+          fix(blocks);
+        }
       }
     } catch (e) {
       this.report.warnings.push(`Could not format "${n.title}", imported as plain text: ${(e as Error).message}`);

@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import type { DB } from './db.js';
 import { blocksToText, type Block } from './text.js';
 
-import { validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
+import { isUserRef, USER_PREFIX, validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
 export type { Column, ColumnType, PropValue, View, DbInfo, DbRow };
 const DEFAULT_VIEWS: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
 
@@ -688,14 +688,35 @@ export class Store extends EventEmitter {
     const targets = ids?.length
       ? ids.flatMap((i) => this.subtree(i)).filter((i) => this.row(i)?.deleted_at)
       : (this.db.prepare('SELECT id FROM pages WHERE deleted_at IS NOT NULL').all() as { id: string }[]).map((x) => x.id);
+    // Everything that belongs to the page goes with it, children before parents. (A foreign_keys pragma
+    // is ignored inside a transaction, so rows that point at the page must be deleted first: a page that
+    // had been opened in the editor, shared, published or commented on used to make Empty trash fail.)
+    const has = (t: string) => !!this.db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?`).get(t);
+    const deps = ['ydocs', 'published', 'page_perms', 'favorites', 'inbox'].filter(has);
+    const comments = has('comment_threads');
     this.db.transaction(() => {
-      this.db.pragma('foreign_keys = OFF');
-      for (const id of targets) {
+      for (const id of [...targets].reverse()) {
+        for (const t of deps) this.db.prepare(`DELETE FROM ${t} WHERE page_id = ?`).run(id);
+        if (comments) {
+          this.db.prepare('DELETE FROM comments WHERE thread_id IN (SELECT id FROM comment_threads WHERE page_id = ?)').run(id);
+          this.db.prepare('DELETE FROM comment_threads WHERE page_id = ?').run(id);
+        }
         this.db.prepare('DELETE FROM revisions WHERE page_id = ?').run(id);
         this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(id);
-        this.db.prepare('DELETE FROM pages WHERE id = ?').run(id);
       }
-      this.db.pragma('foreign_keys = ON');
+      // A live page inside a trashed one (shouldn't happen, but never delete it): move it to the top level.
+      for (const id of targets) this.db.prepare('UPDATE pages SET parent_id = NULL WHERE parent_id = ? AND deleted_at IS NULL').run(id);
+      // Children before parents, so no row ever points at a deleted page.
+      const left = new Set(targets);
+      const hasChild = this.db.prepare('SELECT 1 FROM pages WHERE parent_id = ? LIMIT 1');
+      while (left.size) {
+        const leaves = [...left].filter((id) => !hasChild.get(id));
+        if (!leaves.length) throw new Error('Could not empty the trash: pages point at each other');
+        for (const id of leaves) {
+          this.db.prepare('DELETE FROM pages WHERE id = ?').run(id);
+          left.delete(id);
+        }
+      }
     })();
     this.changed();
     return targets.length;
@@ -773,6 +794,21 @@ export class Store extends EventEmitter {
          ORDER BY p.updated_at DESC LIMIT 200`,
       )
       .all(id, `"pageId":"${id}"`, `/p/${id}`) as { id: string; title: string; kind: string }[];
+  }
+
+  /** Every account's current name by user id (person properties show these). */
+  peopleNames(): Map<string, string> {
+    return new Map((this.db.prepare('SELECT id, name FROM users').all() as { id: string; name: string }[]).map((u) => [u.id, u.name]));
+  }
+
+  /**
+   * A typed person: the account it names ("user:<id>") when exactly one account has that email
+   * or that name, otherwise the name as typed.
+   */
+  personRef(text: string): string {
+    if (!text || isUserRef(text)) return text;
+    const users = this.db.prepare('SELECT id FROM users WHERE disabled_at IS NULL AND (email = ? COLLATE NOCASE OR name = ? COLLATE NOCASE)').all(text, text) as { id: string }[];
+    return users.length === 1 ? USER_PREFIX + users[0].id : text;
   }
 
   stats() {
