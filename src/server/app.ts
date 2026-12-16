@@ -22,6 +22,7 @@ import { Ai, aiRoutes, type AiTopup } from './ai.js';
 import { teamRoutes } from './team-routes.js';
 import { Access, Forbidden, atLeast } from './access.js';
 import { Comments } from './comments.js';
+import { Throttle } from './throttle.js';
 import { createMailer } from './mail.js';
 import { Oidc, type OidcConfig } from './oidc.js';
 import { PasswordResets, RESET_HOURS, Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
@@ -56,6 +57,8 @@ export type AppOptions = {
   notionApi?: { fetch?: typeof fetch; baseUrl?: string; retryDelayMs?: number };
   /** Hosted plan: extra AI use people can buy once their monthly allowance runs out. */
   aiTopup?: AiTopup;
+  /** Hosted: returns why changes are paused (plan ended), else null. Connectors can still read. */
+  readOnly?: () => string | null;
 };
 
 export function createApp(opts: AppOptions) {
@@ -155,18 +158,32 @@ export function createApp(opts: AppOptions) {
       workspaces: userId ? access.workspacesOf(userId) : [],
     });
   });
+  // Password guessing: 10 wrong tries for one email from one address, then wait 15 minutes.
+  const throttle = new Throttle();
+  const ipOf = (c: Context) => String((c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? '');
   app.post('/api/login', async (c) => {
     const b: any = await c.req.json().catch(() => ({}));
+    const email = access.accountsOn() && typeof b.email === 'string' ? b.email : '(server password)';
+    const wait = throttle.wait(email, ipOf(c));
+    if (wait) return c.json({ error: `Too many wrong passwords. Try again in ${wait} minute${wait === 1 ? '' : 's'}, or ask the server admin for a reset link.` }, 429);
     if (access.accountsOn()) {
       const u = typeof b.email === 'string' ? access.userByEmail(b.email) : undefined;
-      if (!u || u.disabled_at || !verifyPassword(String(b.password ?? ''), u.password)) return c.json({ error: 'Wrong email or password' }, 401);
+      if (!u || u.disabled_at || !verifyPassword(String(b.password ?? ''), u.password)) {
+        throttle.failed(email, ipOf(c));
+        return c.json({ error: 'Wrong email or password' }, 401);
+      }
+      throttle.succeeded(email, ipOf(c));
       startSession(c, u.id);
       return c.json({ ok: true });
     }
     if (!opts.password) return c.json({ ok: true });
     const a = Buffer.from(String(b.password ?? ''));
     const pw = Buffer.from(opts.password);
-    if (a.length !== pw.length || !timingSafeEqual(a, pw)) return c.json({ error: 'Wrong password' }, 401);
+    if (a.length !== pw.length || !timingSafeEqual(a, pw)) {
+      throttle.failed(email, ipOf(c));
+      return c.json({ error: 'Wrong password' }, 401);
+    }
+    throttle.succeeded(email, ipOf(c));
     setCookie(c, 'oyn', sign(`u:${Date.now()}`), { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 60 * 60 * 24 * 90 });
     return c.json({ ok: true });
   });
@@ -397,21 +414,35 @@ export function createApp(opts: AppOptions) {
       if (access.accountsOn() && (!u || u.disabled_at)) return null;
       return access.role(userId, pageId);
     },
+    listed: (userId: string, pageId: string) => {
+      const u = access.user(userId);
+      if (access.accountsOn() && (!u || u.disabled_at)) return null;
+      return access.role(userId, pageId, false);
+    },
     pickWorkspace: (userId: string) => access.pickWorkspace(userId),
     placeNewPage: (pageId: string, userId: string, section: 'workspace' | 'private') => access.placeNewPage(pageId, userId, section),
     accountsOn: () => access.accountsOn(),
   };
-  const apiDeps = { store, tokens, baseUrl, access: apiAccess, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
+  const apiDeps = { store, tokens, baseUrl, access: apiAccess, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take(), readOnly: opts.readOnly };
   apiV1(app, apiDeps);
   aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl, topup: opts.aiTopup }), {
     can: (c, id, need) => atLeast(access.role(who(c), id), need),
+    listed: (c, id) => !!access.role(who(c), id, false),
     admin: (c) => !access.accountsOn() || !!access.user(who(c))?.is_admin,
     user: (c) => who(c),
     accounts: () => access.accountsOn(),
+    guest: (c) => {
+      const u = who(c);
+      if (!u || access.user(u)?.is_admin) return false;
+      const ws = access.workspacesOf(u);
+      return ws.length > 0 && ws.every((w) => w.role === 'guest');
+    },
   });
   mcpRoutes(app, apiDeps);
   oauthRoutes(app, { ...apiDeps, password: opts.password, signedInUser: (c: Context) => whoFromCookies(c.req.header('cookie')),
     passwordSignIn: () => !!opts.password && !access.accountsOn(),
+    passwordWait: (c: Context) => throttle.wait('(server password)', ipOf(c)),
+    passwordFailed: (c: Context) => throttle.failed('(server password)', ipOf(c)),
   });
 
   app.get('/api/pages/:id/markdown', async (c) => {

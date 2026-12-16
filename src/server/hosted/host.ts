@@ -64,6 +64,16 @@ interface Open {
 
 const SIGNUP_LABEL = 'oyn_hosted_signup_qkzvtwhd';
 const TOPUP_LABEL = 'oyn_hosted_ai_topup_rmxbtcpa';
+const READ_ONLY = 'Your plan has ended, so your notes are read-only. Nothing was deleted: you can still read and export everything, or restart your plan to keep writing.';
+
+/**
+ * Requests that still work after a plan ends: signing in and out, resetting a forgotten password,
+ * and the connector's sign-in and MCP calls (the app refuses MCP changes while read-only).
+ */
+export function readOnlyAllowed(path: string): boolean {
+  if (['/api/login', '/api/logout', '/api/password/forgot', '/mcp', '/oauth/token', '/oauth/register', '/oauth/authorize', '/oauth/revoke'].includes(path)) return true;
+  return /^\/api\/password\/reset\/[^/]+$/.test(path);
+}
 
 export function createHost(opts: HostOptions) {
   const control = new Control(opts.dir);
@@ -103,6 +113,7 @@ export function createHost(opts: HostOptions) {
       webDir: opts.webDir,
       publicUrl: urlOf(slug),
       password: undefined,
+      readOnly: () => (accessFor(control.get(slug)?.status ?? 'pending') === 'read' ? READ_ONLY : null),
       aiTopup: topupOn ? { price: opts.stripe!.aiTopupLabel ?? '$5', addsUsd: opts.stripe!.aiTopupAddsUsd ?? 4, start: (userId) => topupCheckout(slug, userId) } : undefined,
     });
 
@@ -335,7 +346,6 @@ export function createHost(opts: HostOptions) {
   // ---------- serving customers ----------
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const html = (status: number, body: string) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
-  const READ_ONLY = 'Your plan has ended, so your notes are read-only. Nothing was deleted: you can still read and export everything, or restart your plan to keep writing.';
 
   async function signedInAdmin(o: Open, req: Request): Promise<boolean> {
     const r = await o.t.app.fetch(new Request(`${urlOf(o.slug)}/api/session`, { headers: { cookie: req.headers.get('cookie') ?? '' } }));
@@ -348,13 +358,19 @@ export function createHost(opts: HostOptions) {
     const url = new URL(req.url);
     if (!row) return html(404, tenantMessagePage('No notes here', `Nobody has signed up for ${slug}.${domain} yet.`, rootUrl, 'Get your own'));
     const level = accessFor(row.status);
-    if (url.pathname === '/_hosted/status') return json(200, { status: row.status, access: level, billing: !!stripe && !!row.stripe_customer });
+    if (url.pathname === '/_hosted/status') {
+      // Billing state (trial, past due, canceled) is the account owner's business, not the public's.
+      // Before checkout there are no notes and no billing yet, so anyone may see that sign-up isn't finished.
+      if (level === 'none') return json(200, { status: row.status, access: level });
+      if (!(await signedInAdmin(await tenant(slug), req))) return json(200, { signedIn: false });
+      return json(200, { status: row.status, access: level, billing: !!stripe && !!row.stripe_customer });
+    }
     if (level === 'none') {
       if (url.pathname.startsWith('/api/')) return json(402, { error: 'Finish signing up to open your notes.' });
       return html(402, tenantMessagePage('Almost there', 'Finish checkout to open your notes. Your 14-day free trial starts then.', `${rootUrl}/?resume=${slug}`, 'Finish signing up'));
     }
     const writes = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
-    if (level === 'read' && writes && !['/api/login', '/api/logout'].includes(url.pathname)) return json(402, { error: READ_ONLY });
+    if (level === 'read' && writes && !readOnlyAllowed(url.pathname)) return json(402, { error: READ_ONLY });
     const o = await tenant(slug);
     if (url.pathname === '/_hosted/billing') {
       if (!stripe || !row.stripe_customer) return json(404, { error: 'This account has no billing to manage.' });

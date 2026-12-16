@@ -97,7 +97,8 @@ export function addAiCredit(db: Store['db'], paymentId: string, userId: string, 
 }
 
 /** Who is asking: their user id (null before accounts), whether accounts are on, and whether they run the server. */
-export type AiCaller = { userId: string | null; accounts: boolean; admin: boolean };
+/** guest: invited to single pages only. On the hosted plan guests are free seats, so the included AI isn't theirs. */
+export type AiCaller = { userId: string | null; accounts: boolean; admin: boolean; guest?: boolean };
 const NOBODY: AiCaller = { userId: null, accounts: false, admin: true };
 
 export class Ai {
@@ -200,6 +201,7 @@ export class Ai {
     const mine = who.accounts && who.userId ? this.keys.get(who.userId) : null;
     if (mine) return { apiKey: mine.apiKey, model: MODELS.some((x) => x.id === mine.model) ? (mine.model as string) : this.model(), source: 'yours' };
     const server = this.key();
+    if (managed() && who.guest) return null;
     if (server && (!who.accounts || who.admin || this.shared())) return { apiKey: server, model: this.model(), source: 'server' };
     return null;
   }
@@ -271,6 +273,7 @@ export class Ai {
   session(who: AiCaller = NOBODY) {
     const use = this.pick(who);
     if (!use) {
+      if (managed() && who.guest) throw new BadRequest('AI on this plan is included for members. As a guest, you can add your own Claude API key in AI settings.');
       throw new BadRequest(
         who.accounts && !who.admin && this.key()
           ? 'Add your own Claude API key in AI settings. This server doesn’t share its key.'
@@ -304,8 +307,19 @@ export class Ai {
   get store() {
     return this.deps.store;
   }
-  notes() {
-    return new Notes({ store: this.deps.store, refresh: this.deps.refresh, flush: this.deps.flush }, '', {
+  /**
+   * Notes as the asking person sees them: `can` says which pages they may open, so the child pages,
+   * database rows and links listed inside a note leave out the ones they can't (not only the note itself).
+   */
+  notes(can?: (pageId: string, need: 'view' | 'edit') => boolean, listed?: (pageId: string) => boolean) {
+    const access = can && {
+      role: (_user: string, id: string) => (can(id, 'edit') ? ('edit' as const) : can(id, 'view') ? ('view' as const) : null),
+      listed: (_user: string, id: string) => ((listed ?? ((x: string) => can(x, 'view')))(id) ? ('view' as const) : null),
+      pickWorkspace: () => { throw new Error('AI notes never create top-level pages'); },
+      placeNewPage: () => { throw new Error('AI notes never create top-level pages'); },
+      accountsOn: () => true,
+    };
+    return new Notes({ store: this.deps.store, refresh: this.deps.refresh, flush: this.deps.flush, access: access || undefined }, '', {
       userId: 'ai', // AI routes check the asking person's access themselves
       tokenId: 'ai',
       name: 'AI',
@@ -392,17 +406,22 @@ const TOTAL = 160_000; // characters of notes per question
  */
 export type AiAccess = {
   can: (c: Context, pageId: string, need: 'view' | 'edit') => boolean;
+  /** Pages that may turn up when AI looks for notes: no "anyone with the link" shares. */
+  listed?: (c: Context, pageId: string) => boolean;
   admin: (c: Context) => boolean;
   /** The signed-in person (their own key is used first), and whether accounts are on. */
   user?: (c: Context) => string | null;
   accounts?: () => boolean;
+  /** True for a person who is only a guest (invited to single pages). */
+  guest?: (c: Context) => boolean;
 };
 
 export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
   const can = (c: Context, id: string, need: 'view' | 'edit' = 'view') => ai.viewable(id) && (!access || access.can(c, id, need));
+  const canList = (c: Context, id: string) => can(c, id) && (!access?.listed || access.listed(c, id));
   const caller = (c: Context): AiCaller => {
     const accounts = !!access?.accounts?.();
-    return { userId: access?.user?.(c) ?? null, accounts, admin: !access || access.admin(c) };
+    return { userId: access?.user?.(c) ?? null, accounts, admin: !access || access.admin(c), guest: accounts && !!access?.guest?.(c) };
   };
   const adminOnly = (c: Context) => {
     if (access && !access.admin(c)) throw new Forbidden('Only the person who runs this server can change the server’s AI key. Add your own key instead.');
@@ -447,7 +466,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     const question = typeof b.question === 'string' ? b.question.trim() : '';
     if (!question || question.length > 4000) throw new BadRequest('Ask a question (up to 4,000 characters).');
     const { client, base, allow, record } = ai.session(caller(c));
-    const notes = ai.notes();
+    const notes = ai.notes((id, need) => can(c, id, need), (id) => canList(c, id));
     const pageId = typeof b.pageId === 'string' ? b.pageId : null;
     const history = Array.isArray(b.history)
       ? (b.history as { q?: unknown; a?: unknown }[]).slice(-6).filter((h) => typeof h.q === 'string' && typeof h.a === 'string')
@@ -477,7 +496,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
         return `<note n="${n}" title="${title.replace(/"/g, '“')}">\n${text}\n</note>`;
       };
 
-      const ids = [...(pageId ? [pageId] : []), ...retrieve(ai.store, question + ' ' + history.map((h) => h.q).join(' '), (id) => can(c, id))];
+      const ids = [...(pageId ? [pageId] : []), ...retrieve(ai.store, question + ' ' + history.map((h) => h.q).join(' '), (id) => canList(c, id))];
       const blocks: string[] = [];
       for (const id of [...new Set(ids)]) {
         if (budget <= 0) break;
@@ -524,7 +543,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
           if (block.type !== 'tool_use') continue;
           const q = String((block.input as { query?: unknown })?.query ?? '').slice(0, 200);
           send({ type: 'status', text: `Searching your notes for “${q}”` });
-          const found = retrieve(ai.store, q, (id) => can(c, id), 5);
+          const found = retrieve(ai.store, q, (id) => canList(c, id), 5);
           const parts: string[] = [];
           for (const id of found) {
             if (budget <= 0) break;
@@ -579,7 +598,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     const instruction = typeof b.instruction === 'string' ? b.instruction.trim().slice(0, 2000) : '';
     if (!instruction) throw new BadRequest('Say what AI should put in this column, for example “One-line summary of the page”.');
     const { client, base, allow, record } = ai.session(caller(c));
-    const notes = ai.notes();
+    const notes = ai.notes((id, need) => can(c, id, need), (id) => canList(c, id));
     const onlyEmpty = b.onlyEmpty !== false;
     const wanted = Array.isArray(b.rowIds) ? new Set(b.rowIds.filter((x): x is string => typeof x === 'string')) : null;
     const all = ai.store.database(dbId).rows as { id: string; title: string; props: Record<string, unknown> }[];

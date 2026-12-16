@@ -13,6 +13,8 @@ export type ApiDeps = {
   /** Write live-edited words of a page to storage first, so reads and changes never miss them. */
   flush?: (pageId: string) => unknown;
   beforeEmptyTrash: () => unknown;
+  /** Set when changes are refused for everyone (hosted: the plan ended). Returns the reason, else null. */
+  readOnly?: () => string | null;
 };
 
 export type OAuthDeps = ApiDeps & {
@@ -21,4 +23,7 @@ export type OAuthDeps = ApiDeps & {
   signedInUser: (c: Context) => string | null;
   /** True while the app password (not accounts) is how the owner signs in, so the consent page may ask for it. */
   passwordSignIn: () => boolean;
+  /** Wrong-password limit shared with the app's sign-in (minutes to wait, 0 = go ahead). */
+  passwordWait?: (c: Context) => number;
+  passwordFailed?: (c: Context) => void;
 };

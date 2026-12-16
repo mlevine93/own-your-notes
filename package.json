@@ -1,6 +1,6 @@
 {
   "name": "own-your-notes",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "",
   "main": "index.js",
   "scripts": {
@@ -13,7 +13,8 @@
     "build:demo": "vite build -c vite.demo.config.ts",
     "check:slop": "node scripts/slop-check.mjs",
     "desktop:dev": "npm run build && npm ci --prefix desktop && npm --prefix desktop run dev",
-    "desktop:build": "npm run build && npm ci --prefix desktop && npm --prefix desktop run build"
+    "desktop:build": "npm run build && npm ci --prefix desktop && npm --prefix desktop run build",
+    "qa": "node qa/run.mjs"
   },
   "keywords": [],
   "author": "",

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from './store.js';
-import type { Column } from '../shared/dbcore.js';
+import { isPersonCol, type Column } from '../shared/dbcore.js';
 import type { Files } from './files.js';
 import { layout, pageMarkdown, databaseCsv, embeddedDatabases, withComputerCache } from './render.js';
 
@@ -144,7 +144,7 @@ export class Mirror {
     const peopleSig = createHash('sha1').update(JSON.stringify([...this.store.peopleNames()].sort())).digest('hex').slice(0, 8);
     const hasPeople = new Map<string, boolean>();
     const usesPeople = (dbId: string) => {
-      if (!hasPeople.has(dbId)) hasPeople.set(dbId, this.store.dbBundle(dbId).some((d) => d.schema.some((c) => c.type === 'person')));
+      if (!hasPeople.has(dbId)) hasPeople.set(dbId, this.store.dbBundle(dbId).some((d) => d.schema.some((c) => isPersonCol(c))));
       return hasPeople.get(dbId)!;
     };
     for (const [id, rel] of paths) {

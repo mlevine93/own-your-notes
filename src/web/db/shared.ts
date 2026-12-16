@@ -4,7 +4,7 @@ import type { Computer } from '../../shared/dbcore';
 import type { TreeItem } from '../api';
 import { navigate } from '../router';
 
-export type Row = { id: string; title: string; icon?: string | null; cover?: string | null; props: Record<string, any>; head_rev: number; position: number; created_at: number; updated_at: number };
+export type Row = { id: string; title: string; icon?: string | null; cover?: string | null; props: Record<string, any>; head_rev: number; position: number; created_at: number; updated_at: number; created_by?: string | null; edited_by?: string | null };
 export type SaveRow = (rowId: string, patch: { title?: string; props?: Record<string, any> }) => void;
 export type AddRow = (props?: Record<string, any>) => Promise<void>;
 

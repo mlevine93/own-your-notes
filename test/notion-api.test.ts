@@ -189,10 +189,12 @@ describe('Notion API: every database property type', async () => {
     expect(projects.views!.find((v) => v.type === 'board')!.groupBy).toBe(cols.Status.id);
   });
 
-  it('people, created by and last edited by become person columns with names', () => {
-    expect(cols.Creator.type).toBe('person');
+  it('people become person columns; created by becomes a Created by column with Notion\'s names', () => {
+    expect(cols.Owner.type).toBe('person');
+    expect(cols.Creator.type).toBe('created_by');
     expect(props('Launch site')[cols.Owner.id]).toEqual(['Dana', 'Sam']);
-    expect(props('Hire designer')[cols.Creator.id]).toEqual(['Sam']); // name asked for with GET /v1/users/{id}
+    // Nobody here has Sam's email, so the row keeps Notion's name (asked for with GET /v1/users/{id}).
+    expect(props('Hire designer')[cols.Creator.id]).toEqual(['Sam']);
     // A user Notion won't name keeps a recognisable label, and the report says why.
     expect(props('Hire designer')[cols.Owner.id]).toEqual(['Notion user cccccccc']);
     expect(warnings).toMatch(/didn't share some people's names/);
@@ -203,8 +205,10 @@ describe('Notion API: every database property type', async () => {
     expect(cols.Phone.type).toBe('phone');
     expect(props('Launch site')[cols.Contact.id]).toBe('dana@example.com');
     expect(props('Launch site')[cols.Phone.id]).toBe('+1 555 0100');
-    expect(cols.Ref.type).toBe('text');
-    expect(props('Launch site')[cols.Ref.id]).toBe('PRJ-1');
+    // Unique IDs keep Notion's prefix and numbers; new rows continue after the highest.
+    expect(cols.Ref.type).toBe('unique_id');
+    expect(cols.Ref.prefix).toBe('PRJ');
+    expect(props('Launch site')[cols.Ref.id]).toBe(1);
     expect(cols.Budget.format).toBe('dollar');
     expect(cols.Fee.format).toBeUndefined();
     expect(props('Launch site')[cols.Fee.id]).toBe(15);

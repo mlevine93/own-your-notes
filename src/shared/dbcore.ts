@@ -5,7 +5,14 @@ import { parseFormula, evalFormula, type FNode, FDate, FPage, FormulaError } fro
 
 export type ColumnType =
   | 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'status' | 'person'
-  | 'files' | 'url' | 'email' | 'phone' | 'relation' | 'rollup' | 'formula' | 'created_time' | 'edited_time';
+  | 'files' | 'url' | 'email' | 'phone' | 'relation' | 'rollup' | 'formula' | 'created_time' | 'edited_time'
+  | 'created_by' | 'edited_by' | 'unique_id' | 'button';
+
+/** Every column type, in the order the "Property type" menu lists them. */
+export const COLUMN_TYPES: ColumnType[] = ['title', 'text', 'number', 'checkbox', 'date', 'select', 'multi_select', 'status', 'person', 'files', 'url', 'email', 'phone', 'relation', 'rollup', 'formula', 'created_time', 'edited_time', 'created_by', 'edited_by', 'unique_id', 'button'];
+
+/** A button's action: set a property of the row. value '@me' = whoever clicks, '@now' = the time of the click. */
+export type ButtonAction = { col: string; value: PropValue };
 
 export type StatusGroup = 'todo' | 'doing' | 'done';
 export type NumberFormat = 'number' | 'comma' | 'percent' | 'dollar' | 'euro' | 'pound' | 'yen';
@@ -37,6 +44,10 @@ export type Column = {
   rollup?: { rel: string; target: string; fn: RollupFn };
   /** number (and number results of formula/rollup) */
   format?: NumberFormat;
+  /** unique_id: text shown before the number, e.g. "TASK" for TASK-12 */
+  prefix?: string;
+  /** button: what a click does */
+  button?: { label: string; actions: ButtonAction[] };
 };
 
 export type FileRef = { name: string; url: string };
@@ -91,11 +102,20 @@ export type DbRow = {
   props: Record<string, any>;
   created_at: number;
   updated_at: number;
+  /** user ids of who made the row and who changed it last (null: unknown, e.g. made before this was kept) */
+  created_by?: string | null;
+  edited_by?: string | null;
 };
 export type DbInfo = { id: string; title: string; schema: Column[]; rows: DbRow[] };
 
-export const COMPUTED: ColumnType[] = ['formula', 'rollup', 'created_time', 'edited_time'];
+export const COMPUTED: ColumnType[] = ['formula', 'rollup', 'created_time', 'edited_time', 'created_by', 'edited_by'];
 export const isComputed = (c: Column) => COMPUTED.includes(c.type);
+/** Values nobody types in: computed, numbered by the server (unique ID), or a button. */
+export const isReadOnly = (c: Column) => isComputed(c) || c.type === 'unique_id' || c.type === 'button';
+/** Columns whose values are people (accounts or typed names). */
+export const isPersonCol = (c: Column) => c.type === 'person' || c.type === 'created_by' || c.type === 'edited_by';
+/** A unique ID as shown: "TASK-12", or "12" with no prefix. */
+export const uniqueIdText = (col: Column, v: unknown) => (typeof v === 'number' ? (col.prefix ? `${col.prefix}-${v}` : String(v)) : '');
 
 export const STATUS_DEFAULT: { options: string[]; groups: Record<string, StatusGroup> } = {
   options: ['Not started', 'In progress', 'Done'],
@@ -179,6 +199,10 @@ export class Computer {
   db(id: string) {
     return this.dbs.get(id);
   }
+  /** The database a row belongs to. */
+  dbOf(rowId: string) {
+    return this.rowDb.get(rowId);
+  }
 
   /** What a person value shows as: an account's current name, or the name as typed. */
   personName(x: string): string {
@@ -188,7 +212,7 @@ export class Computer {
 
   /** A cell's value ready to show or compare as text: person accounts become their names. */
   display(col: Column, v: unknown): unknown {
-    if (col.type === 'person') return asList(v).map((x) => this.personName(x));
+    if (isPersonCol(col)) return asList(v).map((x) => this.personName(x));
     return v;
   }
   row(id: string) {
@@ -222,6 +246,12 @@ export class Computer {
     if (col.type === 'title') return r.title;
     if (col.type === 'created_time') return ymdhm(new Date(r.created_at));
     if (col.type === 'edited_time') return ymdhm(new Date(r.updated_at));
+    if (col.type === 'created_by' || col.type === 'edited_by') {
+      const who = col.type === 'created_by' ? r.created_by : r.edited_by;
+      // Imported rows whose person has no account here keep the name Notion had.
+      return who ? [USER_PREFIX + who] : asList(r.props[col.id]).length ? asList(r.props[col.id]) : null;
+    }
+    if (col.type === 'button') return null;
     if (col.type !== 'formula' && col.type !== 'rollup') return r.props[col.id] ?? null;
     const key = rowId + '\u0000' + col.id;
     if (this.memo.has(key)) return this.memo.get(key);
@@ -281,7 +311,13 @@ export class Computer {
       case 'multi_select':
         return asList(r.props[col.id]);
       case 'person':
-        return asList(r.props[col.id]).map((x) => this.personName(x));
+      case 'created_by':
+      case 'edited_by':
+        return asList(this.value(rowId, col)).map((x) => this.personName(x));
+      case 'unique_id':
+        return typeof r.props[col.id] === 'number' ? r.props[col.id] : null;
+      case 'button':
+        return null;
       case 'files':
         return (Array.isArray(r.props[col.id]) ? r.props[col.id] : []).map((f: any) => (typeof f === 'string' ? f : f?.name ?? ''));
       case 'relation':
@@ -328,7 +364,7 @@ export class Computer {
     // Linked rows' own relations show as titles, never as ids.
     const vals = ids.map((id) => {
       const v = this.value(id, tcol);
-      if (tcol.type === 'person') return this.display(tcol, v);
+      if (isPersonCol(tcol)) return this.display(tcol, v);
       return tcol.type === 'relation' && Array.isArray(v) ? v.map((x) => this.rowById.get(String(x))?.title ?? '').filter(Boolean) : v;
     });
     return aggregate(cfg.fn, vals, kindOf(tcol, this, target));
@@ -341,6 +377,7 @@ export type Kind = 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'list';
 export function kindOf(col: Column, comp?: Computer, db?: DbInfo): Kind {
   switch (col.type) {
     case 'number':
+    case 'unique_id':
       return 'number';
     case 'checkbox':
       return 'checkbox';
@@ -353,6 +390,8 @@ export function kindOf(col: Column, comp?: Computer, db?: DbInfo): Kind {
       return 'select';
     case 'multi_select':
     case 'person':
+    case 'created_by':
+    case 'edited_by':
     case 'relation':
     case 'files':
       return 'list';
@@ -518,6 +557,7 @@ export function formatNumber(n: number, format?: NumberFormat): string {
 /** Plain text for a cell value, as used by CSV, Markdown front matter, cards and search. */
 export function cellText(col: Column, v: unknown): string {
   if (v === null || v === undefined) return '';
+  if (col.type === 'unique_id') return uniqueIdText(col, v);
   if (col.type === 'rollup' && isPercentFn(col.rollup?.fn) && typeof v === 'number') return formatNumber(v, 'percent');
   if (typeof v === 'number') return formatNumber(v, col.format);
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
@@ -683,7 +723,7 @@ export function applyView(db: DbInfo, comp: Computer, view: Partial<View>, now =
         if (isGroup(x)) return x.rules.length ? test(x, r) : true;
         const col = db.schema.find((c) => c.id === x.col);
         if (!col) return true;
-        if (col.type === 'person' && x.value === ME && (x.op === 'contains' || x.op === 'not_contains')) {
+        if (isPersonCol(col) && x.value === ME && (x.op === 'contains' || x.op === 'not_contains')) {
           // "Me" means whoever is looking, so one saved view shows each person their own rows.
           const has = !!comp.me && asList(comp.value(r.id, col)).includes(USER_PREFIX + comp.me);
           return x.op === 'contains' ? has : !has;
@@ -768,7 +808,7 @@ export function groupRows<R extends DbRow>(col: Column, rows: R[], comp: Compute
     if (kind === 'list' || Array.isArray(v)) {
       const items = asList(v);
       if (!items.length) add(NO_VALUE, '', null, r);
-      for (const it of items) add(it, col.type === 'person' ? comp.personName(it) : it, col.type === 'multi_select' || col.type === 'person' ? [it] : it, r);
+      for (const it of items) add(it, isPersonCol(col) ? comp.personName(it) : it, col.type === 'multi_select' || col.type === 'person' ? [it] : it, r);
       continue;
     }
     if (isEmpty(v)) {
@@ -797,15 +837,19 @@ export function groupRows<R extends DbRow>(col: Column, rows: R[], comp: Compute
 /** Columns a view can group by. Board lanes need a value a card can be dragged into. */
 export function groupable(col: Column, forBoard: boolean): boolean {
   if (forBoard) return ['select', 'status', 'checkbox', 'person', 'multi_select'].includes(col.type);
-  return col.type !== 'title' && col.type !== 'files';
+  return col.type !== 'title' && col.type !== 'files' && col.type !== 'button' && col.type !== 'unique_id';
 }
 
 // ---------------------------------------------------------------- validation
 
 export function validateColumn(c: Column): string | null {
   if (!c || typeof c.id !== 'string' || !c.id || typeof c.name !== 'string') return 'Each column needs an id and a name';
-  const types: ColumnType[] = ['title', 'text', 'number', 'checkbox', 'date', 'select', 'multi_select', 'status', 'person', 'files', 'url', 'email', 'phone', 'relation', 'rollup', 'formula', 'created_time', 'edited_time'];
-  if (!types.includes(c.type)) return `Unknown column type: ${c.type}`;
+  if (!COLUMN_TYPES.includes(c.type)) return `Unknown column type: ${c.type}`;
+  if (c.type === 'unique_id' && c.prefix !== undefined && (typeof c.prefix !== 'string' || !/^[A-Za-z0-9_]{0,12}$/.test(c.prefix))) return `Unique ID prefix for "${c.name}": up to 12 letters, digits or _`;
+  if (c.type === 'button') {
+    const b = c.button;
+    if (!b || typeof b.label !== 'string' || !Array.isArray(b.actions) || !b.actions.length || b.actions.some((a) => !a || typeof a.col !== 'string')) return `Button "${c.name}" needs a label and at least one action`;
+  }
   if (c.type === 'formula') {
     try {
       parseFormula(c.formula ?? '');
@@ -815,6 +859,36 @@ export function validateColumn(c: Column): string | null {
   }
   if (c.type === 'rollup' && (!c.rollup || !c.rollup.rel || !c.rollup.target || !ROLLUP_FNS.some((f) => f.v === c.rollup!.fn))) return `Rollup "${c.name}" needs a relation, a property and a function`;
   return null;
+}
+
+export const BUTTON_ME = '@me';
+export const BUTTON_NOW = '@now';
+/** Column types a button can set. */
+export const BUTTON_TARGETS: ColumnType[] = ['text', 'number', 'checkbox', 'date', 'select', 'multi_select', 'status', 'person', 'url', 'email', 'phone'];
+
+/**
+ * What a click on a button sets: each action's property and value, with "@me" turned into the
+ * person clicking and "@now" into the time of the click. Actions on properties that are gone or
+ * can't be set are skipped.
+ */
+export function buttonPatch(col: Column, schema: Column[], me: string | null, now = new Date()): Record<string, PropValue> {
+  const out: Record<string, PropValue> = {};
+  for (const a of col.button?.actions ?? []) {
+    const t = schema.find((c) => c.id === a.col);
+    if (!t || !BUTTON_TARGETS.includes(t.type)) continue;
+    let v = a.value;
+    if (v === BUTTON_ME) {
+      if (t.type !== 'person' || !me) continue;
+      v = [USER_PREFIX + me];
+    } else if (v === BUTTON_NOW) {
+      if (t.type !== 'date') continue;
+      v = ymdhm(now);
+    } else if (t.type === 'checkbox') v = v === true || v === 'true';
+    else if (t.type === 'number') v = v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+    else if (t.type === 'multi_select' || t.type === 'person') v = Array.isArray(v) ? v : typeof v === 'string' && v ? [v] : [];
+    out[t.id] = v;
+  }
+  return out;
 }
 
 export function validateView(v: View): string | null {

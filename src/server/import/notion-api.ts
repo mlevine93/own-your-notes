@@ -10,7 +10,7 @@ import { Client, isFullBlock, isFullPage, isFullDataSource, APIResponseError } f
 import type { Store, Column, PropValue, View } from '../store.js';
 import { Files } from '../files.js';
 import type { Block } from '../convert.js';
-import { Computer, isUserRef, type FileRef, type RollupFn, type DbInfo, type ColumnType, type StatusGroup, type NumberFormat } from '../../shared/dbcore.js';
+import { Computer, isUserRef, USER_PREFIX, type FileRef, type RollupFn, type DbInfo, type ColumnType, type StatusGroup, type NumberFormat } from '../../shared/dbcore.js';
 import { parseFormula, type FNode } from '../../shared/formula.js';
 
 export const NOTION_VERSION = '2025-09-03';
@@ -48,6 +48,9 @@ type Node = {
   notion?: Record<string, Any>;
   createdAt?: number;
   updatedAt?: number;
+  /** rows: the accounts here of Notion's "Created by" / "Last edited by" people, when their email matches one */
+  createdBy?: string | null;
+  editedBy?: string | null;
 };
 
 type Meta = { notionType: string; notionId: string; config: Any; dsId: string; note?: string };
@@ -314,6 +317,21 @@ export class NotionApiImporter {
         const col = colFor.get(name);
         if (!col || col.type === 'title') continue;
         if (v?.type === 'formula' || v?.type === 'rollup') rowNode.notion![col.id] = v[v.type];
+        if ((v?.type === 'created_by' || v?.type === 'last_edited_by') && col.type !== 'person') {
+          // Someone with an account here (same email) becomes the row's own Created by / Edited by;
+          // anyone else keeps the name Notion had.
+          const u = v[v.type];
+          const ref = typeof u?.person?.email === 'string' ? this.store.personRef(u.person.email) : null;
+          if (ref && isUserRef(ref)) {
+            if (v.type === 'created_by') rowNode.createdBy = ref.slice(USER_PREFIX.length);
+            else rowNode.editedBy = ref.slice(USER_PREFIX.length);
+          } else if (u) rowNode.props![col.id] = [await this.personName(u)];
+          continue;
+        }
+        if (v?.type === 'unique_id' && col.type === 'unique_id') {
+          rowNode.props![col.id] = typeof v.unique_id?.number === 'number' ? v.unique_id.number : null;
+          continue;
+        }
         rowNode.props![col.id] = await this.value(row.id, v);
       }
       rowNode.content = await this.readBlocks(row.id, rowNode);
@@ -347,9 +365,14 @@ export class NotionApiImporter {
       case 'phone_number':
         return { id, name, type: 'phone' };
       case 'people':
-      case 'created_by':
-      case 'last_edited_by':
         return { id, name, type: 'person' };
+      case 'created_by':
+        return { id, name, type: 'created_by' };
+      case 'last_edited_by':
+        return { id, name, type: 'edited_by' };
+      case 'unique_id':
+        // Our prefixes are letters, digits and _; another prefix keeps the IDs as text.
+        return !c.prefix || /^[A-Za-z0-9_]{1,12}$/.test(c.prefix) ? { id, name, type: 'unique_id', ...(c.prefix ? { prefix: c.prefix } : {}) } : { id, name, type: 'text' };
       case 'files':
         return { id, name, type: 'files' };
       case 'select':
@@ -911,6 +934,7 @@ export class NotionApiImporter {
         this.store.create({
           id: n.id, parentId, kind: n.kind, title: n.title, icon: n.icon, cover: n.cover ?? null, content: n.content, props: n.props ?? null, schema: n.schema ?? null,
           source: 'import', sourceRef: 'notion-api', createdAt: n.createdAt, updatedAt: n.updatedAt,
+          keepIds: true, createdBy: n.createdBy ?? null, editedBy: n.editedBy ?? n.createdBy ?? null,
         });
         if (n.views && n.views.length > 1) this.store.setViews(n.id, n.views);
       }
