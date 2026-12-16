@@ -1,4 +1,4 @@
-// Settings fields for the List, Gallery, Timeline and Chart views, shown inside the View settings dialog.
+// Settings fields for the List, Gallery, Timeline, Chart and Map views, shown inside the View settings dialog.
 import { groupable, type Column, type Computer, type DbInfo, type View } from '../../../shared/dbcore';
 import { CHART_AGGS, CHART_KINDS, chartXCols, chartYCols, type ChartAgg, type ChartKind } from './Chart';
 import { SCALES, type Scale } from './Timeline';
@@ -31,6 +31,18 @@ export function ExtraViewSettings({ view, schema, onChange, comp, db }: {
             <option value="cover">Page cover</option>
             {files.map((c) => <option key={c.id} value={c.id}>First image in {c.name}</option>)}
             <option value="none">None</option>
+          </select>
+        </label>
+      );
+    }
+    case 'map': {
+      const places = schema.filter((c) => c.type === 'place');
+      if (!places.length) return <p className="muted">Add a Place column first, then pick it here.</p>;
+      return (
+        <label className="lbl">Place
+          <select className="field" aria-label="Place" value={view.placeCol ?? ''} onChange={(e) => onChange({ placeCol: e.target.value || undefined })}>
+            <option value="">Choose a field</option>
+            {places.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </label>
       );

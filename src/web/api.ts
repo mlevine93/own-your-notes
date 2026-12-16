@@ -148,6 +148,8 @@ export type Session = {
   oidc?: { name: string } | null;
   me?: { id: string; name: string; color: string; email?: string | null; isAdmin?: boolean; hasPassword?: boolean } | null;
   workspaces?: Workspace[];
+  /** map view tiles (null = no background map) */
+  map?: { tiles: string | null; attribution: string };
 };
 
 export const api = {

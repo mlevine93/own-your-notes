@@ -38,6 +38,7 @@ export const VIEW_LABEL: Record<ViewType, string> = {
   calendar: 'Calendar',
   list: 'List',
   gallery: 'Gallery',
+  map: 'Map',
   timeline: 'Timeline',
   chart: 'Chart',
 };
