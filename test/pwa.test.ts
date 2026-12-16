@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { routeFor, storable, precacheList } from '../src/web/swlogic';
+import { routeFor, storable, precacheList, fileUrls } from '../src/web/swlogic';
 import { sharedTitle, sharedBlocks, linkify, findInbox } from '../src/web/share';
-import { fileUrls } from '../src/web/offline';
 import { isIosSafari, isStandalone } from '../src/web/platform';
 
 const O = 'https://notes.example.com';

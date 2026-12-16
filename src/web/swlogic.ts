@@ -46,3 +46,18 @@ export function precacheList(files: string[]): string[] {
   });
   return ['/', ...keep.map((f) => '/' + f)].sort();
 }
+
+/** Uploaded files a page shows (images, files, cover). */
+export function fileUrls(page: { cover?: string | null; content?: any[] }): string[] {
+  const out = new Set<string>();
+  const add = (v: unknown) => typeof v === 'string' && v.startsWith('/files/') && out.add(v.split('#')[0]);
+  add(page.cover);
+  const walk = (blocks: any[] | undefined) => {
+    for (const b of blocks ?? []) {
+      add(b?.props?.url);
+      walk(b?.children);
+    }
+  };
+  walk(page.content);
+  return [...out];
+}

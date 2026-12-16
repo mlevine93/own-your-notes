@@ -3,6 +3,7 @@
 // Editing offline still goes through the live document's own copy (y-indexeddb in PageView);
 // this copy is only for reading pages that were never opened on this device.
 import { api, type Page, type TreeItem } from './api';
+import { fileUrls } from './swlogic';
 
 const DB = 'oyn-offline';
 const PAGES = 'pages';
@@ -106,17 +107,3 @@ export async function keepAll(tree: TreeItem[], onProgress?: (done: number, tota
   }
 }
 
-/** Uploaded files a page shows (images, files, cover). */
-export function fileUrls(page: { cover?: string | null; content?: any[] }): string[] {
-  const out = new Set<string>();
-  const add = (v: unknown) => typeof v === 'string' && v.startsWith('/files/') && out.add(v.split('#')[0]);
-  add(page.cover);
-  const walk = (blocks: any[] | undefined) => {
-    for (const b of blocks ?? []) {
-      add(b?.props?.url);
-      walk(b?.children);
-    }
-  };
-  walk(page.content);
-  return [...out];
-}
