@@ -16,7 +16,7 @@ export type View = { id: string; name: string; type: 'table' | 'board' | 'calend
 export type Page = {
   id: string;
   parent_id: string | null;
-  kind: 'page' | 'database';
+  kind: 'page' | 'database' | 'synced';
   title: string;
   icon: string | null;
   cover?: string | null;
@@ -30,6 +30,11 @@ export type Page = {
   updated_at: number;
   gen?: string;
 };
+
+export type Scope = 'read' | 'write';
+export type PersonalToken = { id: string; name: string; hint: string; scopes: Scope[]; created_at: number; last_used_at: number | null; expires_at: number | null };
+export type ConnectedApp = { id: string; name: string; client_id: string; scopes: Scope[]; created_at: number; last_used_at: number | null };
+export type Connections = { personal: PersonalToken[]; apps: ConnectedApp[]; baseUrl: string; mcpUrl: string; publicUrlSet: boolean };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: any) {
@@ -56,8 +61,12 @@ export const api = {
   login: (password: string) => req('POST', '/api/login', { password }),
   tree: () => req<TreeItem[]>('GET', '/api/tree'),
   page: (id: string) => req<Page>('GET', `/api/pages/${id}`),
+  /** The page without opening its live document (for the offline copy). */
+  /** The page with the very latest live edits included. */
+  pageFresh: (id: string) => req<Page>('GET', `/api/pages/${id}?fresh=1`),
+  pageCopy: (id: string) => req<Page>('GET', `/api/pages/${id}?copy=1`),
   backlinks: (id: string) => req<{ id: string; title: string; kind: string }[]>('GET', `/api/pages/${id}/backlinks`),
-  create: (b: { parentId?: string | null; title?: string; kind?: 'page' | 'database'; props?: any; template?: boolean }) => req<Page>('POST', '/api/pages', b),
+  create: (b: { parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean }) => req<Page>('POST', '/api/pages', b),
   save: (id: string, b: { baseRev: number; title?: string; content?: any[]; props?: any; clientId: string }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PUT', `/api/pages/${id}`, b, { keepalive }),
   patch: (id: string, b: { title?: string; props?: any; icon?: string | null; cover?: string | null }, keepalive = false) =>
@@ -66,6 +75,7 @@ export const api = {
   /** Put a page under parentId, just above `before` (null = at the end). */
   place: (id: string, parentId: string | null, before: string | null) => req('POST', `/api/pages/${id}/move`, { parentId, before }),
   duplicate: (id: string, opts: { asTemplate?: boolean; parentId?: string | null } = {}) => req<Page>('POST', `/api/pages/${id}/duplicate`, opts),
+  synced: () => req<{ id: string; preview: string; updated_at: number; usedIn: { id: string; title: string }[] }[]>('GET', '/api/synced'),
   templates: () => req<{ id: string; title: string; icon: string | null; updated_at: number }[]>('GET', '/api/templates'),
   applyTemplate: (id: string, templateId: string) => req('POST', `/api/pages/${id}/apply-template`, { templateId }),
   favorite: (id: string, on: boolean) => req('POST', `/api/pages/${id}/favorite`, { on }),
@@ -85,6 +95,9 @@ export const api = {
   importNotion: (file: File) => req<any>('POST', '/api/import/notion', file),
   importNotionApi: (token: string) => req<any>('POST', '/api/import/notion-api', { token }),
   importNotionApiStatus: () => req<any>('GET', '/api/import/notion-api'),
+  tokens: () => req<Connections>('GET', '/api/tokens'),
+  createToken: (b: { name: string; scopes: Scope[]; expiresInDays?: number }) => req<{ token: string; id: string; name: string; scopes: Scope[] }>('POST', '/api/tokens', b),
+  revokeToken: (id: string) => req<{ ok: true }>('DELETE', `/api/tokens/${encodeURIComponent(id)}`),
   upload: async (file: File, pageId?: string) => {
     const fd = new FormData();
     fd.append('file', file);

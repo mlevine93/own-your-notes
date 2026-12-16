@@ -10,12 +10,14 @@ import { api, pending, clientId, MetaSaver, flushMeta, type Page, type SaveState
 
 const FRAGMENT = 'document-store';
 import { DatabaseView } from './DatabaseView';
-import { HistoryPanel } from './HistoryPanel';
+import { HistoryPanel, when } from './HistoryPanel';
 import { navigate } from './router';
 import { DEMO } from './demo';
 import { schema, setTitles } from './mention';
 import { EmojiGrid } from './EmojiGrid';
 import { useTheme } from './theme';
+import { keepPage, keptPage, unreachable } from './offline';
+import { setSyncedView } from './synced';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -26,7 +28,13 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   const [showHistory, setShowHistory] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [typed, setTyped] = useState(false); // hides the template chooser once you start writing
-  useEffect(() => setTitles(tree), [tree]);
+  useEffect(() => {
+    setTitles(tree);
+    latestTree = tree;
+  }, [tree]);
+  useEffect(() => {
+    openPageId = id;
+  }, [id]);
 
   useEffect(() => {
     let alive = true;
@@ -37,6 +45,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
       .page(id)
       .then((p) => {
         if (!alive) return;
+        if (!DEMO) void keepPage(p);
         // An edit left over from a crash or lost connection wins if nothing changed since.
         const left = pending.get(id);
         if (left && left.baseRev === p.head_rev) {
@@ -48,7 +57,16 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         }
         setPage(p);
       })
-      .catch((e) => alive && setError(e.message));
+      .catch(async (e) => {
+        if (!alive) return;
+        // No connection: open the copy kept on this device.
+        const k = !DEMO && unreachable(e) ? await keptPage(id) : undefined;
+        if (!alive) return;
+        if (k) {
+          setPage(k.value);
+          setNotice(`Can’t reach the server. This is the copy saved on this device on ${when(k.at)}.`);
+        } else setError(unreachable(e) ? 'Can’t reach the server, and this page hasn’t been saved on this device yet.' : e.message);
+      });
     return () => {
       alive = false;
     };
@@ -514,7 +532,10 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
       ) : live && ready ? (
         <LiveEditor key={page.id + page.gen} page={page} tree={tree} live={live} onTreeChange={onTreeChange} />
       ) : offlineEmpty ? (
-        <div className="notice">Can’t reach the server and this page isn’t saved on this device yet. It will open as soon as the connection is back.</div>
+        <>
+          <div className="notice">Read only for now: this page hasn’t been opened on this device before, so it can be read but not changed until the connection is back.</div>
+          <ReadOnlyEditor key={page.id} page={page} />
+        </>
       ) : (
         <div className="loading">Opening…</div>
       )}
@@ -631,6 +652,74 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         icon: <span aria-hidden="true">💡</span>,
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never),
       },
+      ...[2, 3, 4].map((n) => ({
+        title: `${n} columns`,
+        subtext: `Put blocks side by side in ${n} columns`,
+        aliases: ['columns', `${n} columns`, 'column', 'layout', 'side by side'],
+        group: 'Layout',
+        icon: <span aria-hidden="true">{'▥'}</span>,
+        onItemClick: () => {
+          const at = editor.getTextCursorPosition().block;
+          const empty = at.type === 'paragraph' && !(at.content as unknown[])?.length;
+          const row = {
+            type: 'columns',
+            children: Array.from({ length: n }, () => ({ type: 'column', props: { width: 1 }, children: [{ type: 'paragraph' }] })),
+          };
+          const [inserted] = empty ? editor.replaceBlocks([at], [row]).insertedBlocks : editor.insertBlocks([row], at, 'after');
+          const first = inserted?.children?.[0]?.children?.[0];
+          if (first) editor.setTextCursorPosition(first, 'start');
+        },
+      })),
+      ...(page.kind === 'synced'
+        ? []
+        : [
+            {
+              title: 'Synced block',
+              subtext: 'Content you can show on several pages; edit it anywhere and every copy changes',
+              aliases: ['synced', 'sync', 'synced block', 'reuse', 'transclusion'],
+              group: 'Synced blocks',
+              icon: <span aria-hidden="true">⟳</span>,
+              onItemClick: async () => {
+                const src = await api.create({ kind: 'synced', title: 'Synced block' });
+                insertOrUpdateBlockForSlashMenu(editor, { type: 'synced', props: { sourceId: src.id } } as never);
+              },
+            },
+            ...(query.length === 0 ? (syncedChoices(), []) : /^sync/i.test(query) ? await syncedFresh() : syncedChoices())
+              .filter((x) => x.preview && x.preview.toLowerCase().includes(query.toLowerCase().replace(/^sync(ed)?\s*/, '')))
+              .slice(0, 5)
+              .map((x) => ({
+                title: `Synced: ${x.preview.slice(0, 40)}`,
+                subtext: x.usedIn.length ? `On ${x.usedIn.map((u) => u.title || 'Untitled').slice(0, 3).join(', ')}` : 'Not on any page right now',
+                aliases: ['synced', 'sync', x.preview],
+                group: 'Synced blocks',
+                synced: true, // already matched against the query above
+                onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'synced', props: { sourceId: x.id } } as never),
+              })),
+          ]),
+      {
+        title: 'Table of contents',
+        subtext: 'A list of this page’s headings that jumps to each one',
+        aliases: ['toc', 'table of contents', 'contents', 'outline'],
+        group: 'Advanced',
+        icon: <span aria-hidden="true">☰</span>,
+        onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'toc' } as never),
+      },
+      {
+        title: 'Equation',
+        subtext: 'Math on its own line, written in LaTeX',
+        aliases: ['math', 'equation', 'latex', 'formula', 'tex'],
+        group: 'Math',
+        icon: <span aria-hidden="true">∑</span>,
+        onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'equation' } as never),
+      },
+      {
+        title: 'Inline equation',
+        subtext: 'Math inside a line of text',
+        aliases: ['inline math', 'inline equation', 'latex', 'tex'],
+        group: 'Math',
+        icon: <span aria-hidden="true">x²</span>,
+        onItemClick: () => editor.insertInlineContent([{ type: 'math', props: { latex: '' } }, ' ']),
+      },
       {
         title: 'Page inside',
         subtext: 'Create a new page inside this one and link to it',
@@ -659,7 +748,7 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
     const defaults: any[] = [...getDefaultReactSlashMenuItems(editor)];
     const at = defaults.map((d) => d.group).lastIndexOf('Basic blocks') + 1;
     defaults.splice(at || defaults.length, 0, custom.shift());
-    return [...filterSuggestionItems(defaults, query), ...custom.filter((c) => c.group === 'Link to page' || filterSuggestionItems([c as never], query).length)];
+    return [...filterSuggestionItems(defaults, query), ...custom.filter((c) => c.group === 'Link to page' || (c as { synced?: boolean }).synced || filterSuggestionItems([c as never], query).length)];
   };
 }
 
@@ -687,6 +776,101 @@ function mentionItems(editor: any, page: Page, tree: TreeItem[]) {
 }
 
 /** Preview only: a plain editor that saves each change as a version through the same API. */
+// Synced blocks offered in the / menu. Read from a cache so the menu never waits on the network
+// (a slow menu makes "/callout" + Enter pick a stale item); refreshed in the background.
+let syncedCache: Awaited<ReturnType<typeof api.synced>> = [];
+let syncedAt = 0;
+function syncedChoices() {
+  if (Date.now() - syncedAt > 3000) {
+    syncedAt = Date.now();
+    api.synced().then((l) => (syncedCache = l)).catch(() => undefined);
+  }
+  return syncedCache;
+}
+// Typing "sync…" means the person is looking for a synced block: worth waiting for the current list.
+async function syncedFresh() {
+  syncedAt = Date.now();
+  syncedCache = await api.synced().catch(() => syncedCache);
+  return syncedCache;
+}
+
+// The sidebar tree, for editors nested inside a page (synced blocks).
+let latestTree: TreeItem[] = [];
+// The page open now: a synced block shown here counts it even before the page is saved.
+let openPageId = '';
+const noSave = () => undefined;
+
+/** A synced block's content, edited in place. Every copy of the block shows the same content. */
+function SyncedView({ sourceId, onUnsync }: { sourceId: string; onUnsync: (content: unknown[]) => void }) {
+  const [page, setPage] = useState<Page | null>(null);
+  const [err, setErr] = useState('');
+  const [uses, setUses] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    api
+      .page(sourceId)
+      .then((p) => alive && setPage(p))
+      .catch(async (e) => {
+        const k = unreachable(e) ? await keptPage(sourceId) : undefined;
+        if (!alive) return;
+        if (k) setPage(k.value);
+        else setErr(unreachable(e) ? 'Can’t reach the server to show this synced block.' : 'This synced block’s content is gone.');
+      });
+    api.synced().then((l) => alive && setUses(new Set([...(l.find((x) => x.id === sourceId)?.usedIn ?? []).map((u) => u.id), openPageId].filter(Boolean)).size)).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [sourceId]);
+  return (
+    <div
+      className="synced"
+      data-synced=""
+      contentEditable={false}
+      // Keys and clicks inside belong to the synced content's own editor, not the page around it.
+      onKeyDown={(e) => e.stopPropagation()}
+      onKeyUp={(e) => e.stopPropagation()}
+      onBeforeInput={(e) => e.stopPropagation()}
+      onPaste={(e) => e.stopPropagation()}
+      onDrop={(e) => e.stopPropagation()}
+    >
+      <div className="synced-bar">
+        <span className="synced-label">Synced{uses && uses > 1 ? ` · on ${uses} pages` : ''}</span>
+        {page && (
+          <button
+            type="button"
+            className="btn-quiet btn-small"
+            title="Keep a copy of this content here and stop syncing it"
+            onClick={async () => {
+              const fresh = await api.pageFresh(sourceId).catch(() => page);
+              onUnsync(fresh.content);
+            }}
+          >
+            Unsync
+          </button>
+        )}
+      </div>
+      {err ? <p className="muted small">{err}</p> : !page ? <div className="loading small">Opening…</div> : <SyncedEditor page={page} />}
+    </div>
+  );
+}
+
+function SyncedEditor({ page }: { page: Page }) {
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const { live, ready, offlineEmpty } = DEMO ? { live: null, ready: false, offlineEmpty: false } : useLiveDoc(page, noSave);
+  if (DEMO) return <LocalEditor key={page.id} page={page} tree={latestTree} onTreeChange={noSave} onSaveState={noSave} />;
+  if (live && ready) return <LiveEditor key={page.id + page.gen} page={page} tree={latestTree} live={live} onTreeChange={noSave} />;
+  if (offlineEmpty) return <ReadOnlyEditor key={page.id} page={page} />;
+  return <div className="loading small">Opening…</div>;
+}
+setSyncedView(SyncedView);
+
+/** Shows a page's saved content without editing (offline, never opened on this device). */
+function ReadOnlyEditor({ page }: { page: Page }) {
+  const theme = useTheme();
+  const editor = useCreateBlockNote({ schema, initialContent: page.content.length ? (page.content as never) : undefined });
+  return <BlockNoteView editor={editor} theme={theme} editable={false} slashMenu={false} />;
+}
+
 function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void }) {
   const theme = useTheme();
   const editor = useCreateBlockNote({

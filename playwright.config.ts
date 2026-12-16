@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-const port = Number(process.env.E2E_PORT || 3917);
+const port = Number(process.env.E2E_PORT) || 3917; // set E2E_PORT to run two suites side by side
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,

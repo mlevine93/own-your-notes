@@ -20,7 +20,7 @@ const DEFAULT_VIEWS: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
 export type PageRow = {
   id: string;
   parent_id: string | null;
-  kind: 'page' | 'database';
+  kind: 'page' | 'database' | 'synced';
   title: string;
   icon: string | null;
   cover: string | null;
@@ -101,7 +101,7 @@ export class Store extends EventEmitter {
         `SELECT p.id, p.parent_id, p.kind, p.title, p.icon, p.position, p.favorite, p.updated_at,
                 (parent.kind = 'database') AS is_row
          FROM pages p LEFT JOIN pages parent ON parent.id = p.parent_id
-         WHERE p.deleted_at IS NULL AND p.template = 0 ORDER BY p.position, p.created_at`,
+         WHERE p.deleted_at IS NULL AND p.template = 0 AND p.kind != 'synced' ORDER BY p.position, p.created_at`,
       )
       .all()
       .map((r: any) => ({ ...r, is_row: !!r.is_row }));
@@ -135,7 +135,7 @@ export class Store extends EventEmitter {
   create(input: {
     parentId?: string | null;
     title?: string;
-    kind?: 'page' | 'database';
+    kind?: 'page' | 'database' | 'synced';
     content?: Block[];
     props?: Record<string, PropValue> | null;
     schema?: Column[] | null;
@@ -381,6 +381,32 @@ export class Store extends EventEmitter {
     })();
     this.changed();
     return this.get(copy.id);
+  }
+
+  /** Synced blocks (their content lives in a hidden page), with the first words and where each is used. */
+  syncedList() {
+    const rows = this.db
+      .prepare(
+        `SELECT p.id, p.updated_at, r.content FROM pages p JOIN revisions r ON r.page_id = p.id AND r.rev_no = p.head_rev
+         WHERE p.kind = 'synced' AND p.deleted_at IS NULL ORDER BY p.updated_at DESC LIMIT 200`,
+      )
+      .all() as { id: string; updated_at: number; content: string }[];
+    return rows.map((r) => ({
+      id: r.id,
+      updated_at: r.updated_at,
+      preview: blocksToText(JSON.parse(r.content)).replace(/\s+/g, ' ').trim().slice(0, 80),
+      usedIn: this.syncedUses(r.id),
+    }));
+  }
+
+  /** Live pages that show this synced block. */
+  syncedUses(id: string): { id: string; title: string }[] {
+    return this.db
+      .prepare(
+        `SELECT p.id, p.title FROM pages p JOIN revisions r ON r.page_id = p.id AND r.rev_no = p.head_rev
+         WHERE p.deleted_at IS NULL AND p.id != ? AND instr(r.content, ?) > 0 ORDER BY p.updated_at DESC LIMIT 50`,
+      )
+      .all(id, `"sourceId":"${id}"`) as { id: string; title: string }[];
   }
 
   templates() {

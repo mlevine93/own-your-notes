@@ -21,14 +21,18 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
       parentId: template ? null : b.parentId ?? null,
       template,
       title: typeof b.title === 'string' ? b.title : '',
-      kind: b.kind === 'database' && !template ? 'database' : 'page',
+      kind: template ? 'page' : b.kind === 'database' ? 'database' : b.kind === 'synced' ? 'synced' : 'page',
       props: b.props ?? null,
       content: Array.isArray(b.content) ? b.content : [],
     });
     return c.json(page, 201);
   });
-  app.get('/api/pages/:id', (c) => {
+  app.get('/api/pages/:id', async (c) => {
+    // ?fresh=1 writes any live-edited words to storage first.
+    if (c.req.query('fresh')) await hooks.flush?.(c.req.param('id'));
     const page = store.get(c.req.param('id'));
+    // ?copy=1 is the background copy for offline reading: it doesn't open a live document.
+    if (c.req.query('copy')) return c.json(page);
     return c.json({ ...page, gen: hooks.gen(page.id) });
   });
   // Title, icon and database values. Last write wins; every write is still a version in History.
@@ -77,6 +81,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     return c.json(page);
   });
   app.get('/api/templates', (c) => c.json(store.templates()));
+  app.get('/api/synced', (c) => c.json(store.syncedList()));
   // Fill a page from a template. The page's earlier state stays in its History.
   app.post('/api/pages/:id/apply-template', async (c) => {
     const b: any = await c.req.json();

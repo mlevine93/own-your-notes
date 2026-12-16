@@ -27,6 +27,17 @@ export function seed(store: Store) {
       todo('Hover the title to add an icon or a cover to any page'),
       todo('Pick Dark at the bottom of the sidebar'),
       todo('Type /callout for a highlighted note like the one above'),
+      todo('Type /equation for math. Click the one below to edit it'),
+      { type: 'equation', props: { latex: '\\text{Yield on cost} = \\frac{\\text{NOI}}{\\text{Total cost}}' }, children: [] } as Block,
+      todo('Type /2 columns to put blocks side by side, like these two'),
+      {
+        type: 'columns',
+        props: {},
+        children: [
+          { type: 'column', props: { width: 1 }, children: [para(t('This is the left column. Drag blocks into it or out of it.'))] },
+          { type: 'column', props: { width: 1 }, children: [para(t('And this is the right one. On a phone the columns stack.'))] },
+        ],
+      } as Block,
       todo('Drag a page in the sidebar above or below another to reorder it, or onto it to put it inside'),
       todo('Tap Favorite at the top of a page to pin it to the top of the sidebar'),
       todo('Make a new page and start it from the Meeting notes template'),

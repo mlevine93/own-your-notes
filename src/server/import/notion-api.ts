@@ -495,7 +495,7 @@ export class NotionApiImporter {
       case 'code':
         return [{ type: 'codeBlock', props: { language: codeLanguage(d.language) }, content: [{ type: 'text', text: plain(d.rich_text), styles: {} }] as never, children: [] }];
       case 'equation':
-        return [{ type: 'codeBlock', props: { language: 'latex' }, content: [{ type: 'text', text: d.expression ?? '', styles: {} }] as never, children: [] }];
+        return [{ type: 'equation', props: { latex: d.expression ?? '' }, children: [] } as never];
       case 'divider':
         return [{ type: 'divider', children: [] } as Block];
       case 'image':
@@ -532,8 +532,17 @@ export class NotionApiImporter {
           },
         ];
       }
-      case 'column_list':
-      case 'column':
+      case 'column_list': {
+        // Notion's columns become ours; a row with fewer than two columns just keeps its blocks.
+        const cols = (await this.kids(b, page, depth)) as Any[];
+        if (cols.length >= 2 && cols.every((c) => c.type === 'column')) return [{ type: 'columns', props: {}, children: cols } as never];
+        return cols.flatMap((c) => (c.type === 'column' ? c.children : [c]));
+      }
+      case 'column': {
+        const inside = await this.kids(b, page, depth);
+        const width = typeof d.width_ratio === 'number' && d.width_ratio > 0 ? d.width_ratio : 1;
+        return [{ type: 'column', props: { width }, children: inside.length ? inside : [{ type: 'paragraph', content: [], children: [] }] } as never];
+      }
       case 'synced_block':
       case 'tab':
       case 'template':
@@ -542,6 +551,7 @@ export class NotionApiImporter {
         // Layout wrappers: keep what's inside, in order.
         return this.kids(b, page, depth);
       case 'table_of_contents':
+        return [{ type: 'toc', props: {}, children: [] } as never];
       case 'breadcrumb':
         return [];
       default: {
@@ -570,7 +580,10 @@ export class NotionApiImporter {
         out.push({ type: 'mention', props: { pageId: this.idFor(id), title: t.plain_text ?? '' } });
         continue;
       }
-      if (t.type === 'equation') styles.code = true;
+      if (t.type === 'equation') {
+        out.push({ type: 'math', props: { latex: t.equation?.expression ?? t.plain_text ?? '' } });
+        continue;
+      }
       const piece = { type: 'text', text: t.plain_text ?? '', styles };
       const href: string | undefined = t.href ?? t.text?.link?.url;
       if (href) {
