@@ -254,6 +254,12 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX user_identities_user ON user_identities(user_id);
   `,
+  `
+  -- API tokens and app sign-ins act as one person, with that person's page access.
+  -- Tokens made before accounts belonged to the only person there was: the owner.
+  ALTER TABLE api_tokens ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner';
+  CREATE INDEX api_tokens_user ON api_tokens(user_id);
+  `,
 ];
 
 export function migrate(db: Migratable) {

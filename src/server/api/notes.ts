@@ -11,11 +11,23 @@ import { Computer, isComputed, asList, isUserRef, USER_PREFIX } from '../../shar
 export { NotFound, BadRequest };
 export class Forbidden extends Error {}
 
+/** Page access for the person a token or app sign-in belongs to (from Access; absent = everything). */
+export type NotesAccess = {
+  role: (userId: string, pageId: string) => 'view' | 'comment' | 'edit' | 'full' | null;
+  /** A new top-level page: which workspace, and kept private to its maker. */
+  pickWorkspace: (userId: string) => string;
+  placeNewPage: (pageId: string, userId: string, section: 'workspace' | 'private') => void;
+  /** With accounts on, who can see a top-level page is chosen in the app, so the API won't move pages there. */
+  accountsOn: () => boolean;
+};
+
 export type NotesDeps = {
   store: Store;
   refresh: (pageId: string) => unknown;
   flush?: (pageId: string) => unknown;
+  access?: NotesAccess;
 };
+const CAN_EDIT = new Set(['edit', 'full']);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_LIMIT = 100;
@@ -38,11 +50,20 @@ export class Notes {
     if (!this.caller.scopes.includes('write')) throw new Forbidden('This connection may only read your notes. Connect it again and allow changes.');
   }
 
-  /** A live (not trashed, not a template) page, or NotFound. */
-  private live(id: unknown): PageRow {
+  /** Can the person behind this token open (or change) the page? Pages they can't open don't exist for them. */
+  private can(id: string, need: 'view' | 'edit' = 'view') {
+    const a = this.deps.access;
+    if (!a) return true;
+    const role = a.role(this.caller.userId, id);
+    return need === 'view' ? !!role : !!role && CAN_EDIT.has(role);
+  }
+
+  /** A live (not trashed, not a template) page the caller may open, or NotFound. need 'edit': or Forbidden. */
+  private live(id: unknown, need: 'view' | 'edit' = 'view'): PageRow {
     if (typeof id !== 'string' || !UUID.test(id)) throw new NotFound('Page not found');
     const r = this.store.row(id);
-    if (!r || r.deleted_at || (r as PageRow & { template?: number }).template) throw new NotFound('Page not found');
+    if (!r || r.deleted_at || (r as PageRow & { template?: number }).template || !this.can(r.id)) throw new NotFound('Page not found');
+    if (need === 'edit' && !this.can(r.id, 'edit')) throw new Forbidden('You can read this page but not change it.');
     return r;
   }
 
@@ -56,7 +77,7 @@ export class Notes {
     let cur = r.parent_id;
     for (let i = 0; cur && i < 50; i++) {
       const p = this.store.row(cur);
-      if (!p) break;
+      if (!p || !this.can(p.id)) break;
       out.unshift({ id: p.id, title: p.title || 'Untitled' });
       cur = p.parent_id;
     }
@@ -86,7 +107,7 @@ export class Notes {
   search(q: unknown, limit?: unknown) {
     if (typeof q !== 'string' || !q.trim()) throw new BadRequest('Give some words to search for');
     const n = clampLimit(limit, 20);
-    const hits = this.store.search(q, n * 2) as { id: string; title: string; kind: string; snippet: string }[];
+    const hits = this.store.search(q, this.deps.access ? n * 10 : n * 2) as { id: string; title: string; kind: string; snippet: string }[];
     return hits
       .filter((h) => {
         try {
@@ -102,7 +123,7 @@ export class Notes {
 
   list(parentId: unknown, limit?: unknown, offset?: unknown) {
     const pid = parentId === undefined || parentId === null || parentId === '' ? null : this.live(parentId).id;
-    const all = this.store.children(pid).filter((r) => !(r as PageRow & { template?: number }).template);
+    const all = this.store.children(pid).filter((r) => !(r as PageRow & { template?: number }).template && this.can(r.id));
     const n = clampLimit(limit, 50);
     const from = Math.max(0, Number(offset) || 0);
     const pages = all.slice(from, from + n).map((r) => this.summary(r));
@@ -129,7 +150,7 @@ export class Notes {
       out.values = this.values(cols, page.props ?? {}, page.title, page.id, cols.some(isComputed) ? new Computer(this.store.dbBundle(parent.id), undefined, this.store.peopleNames()) : undefined);
     }
     if (page.kind === 'database') Object.assign(out, this.databaseInfo(r), { rows: this.query(r.id, { limit: opts.rowLimit ?? 25 }).rows });
-    else out.children = this.store.children(r.id).filter((c) => !(c as PageRow & { template?: number }).template).slice(0, 200).map((c) => ({ id: c.id, title: c.title || 'Untitled', kind: c.kind }));
+    else out.children = this.store.children(r.id).filter((c) => !(c as PageRow & { template?: number }).template && this.can(c.id)).slice(0, 200).map((c) => ({ id: c.id, title: c.title || 'Untitled', kind: c.kind }));
     if (opts.blocks) out.blocks = page.content;
     return out;
   }
@@ -165,6 +186,13 @@ export class Notes {
     return undefined;
   }
 
+  /** Who made a new page, and (top level) in which workspace. */
+  private owner(parentId: string | null) {
+    const a = this.deps.access;
+    if (!a) return {};
+    return { createdBy: this.caller.userId, ...(parentId ? { workspaceId: this.store.row(parentId)!.workspace_id } : { workspaceId: a.pickWorkspace(this.caller.userId) }) };
+  }
+
   private clientId() {
     // Changes from one app within 10 minutes fold into one version, like edits from one device.
     // The state before the app's first change always stays in History.
@@ -173,10 +201,11 @@ export class Notes {
 
   async create(b: { title?: unknown; parent_id?: unknown; icon?: unknown } & ContentInput) {
     this.requireWrite();
-    const parentId = b.parent_id === undefined || b.parent_id === null || b.parent_id === '' ? null : this.live(b.parent_id).id;
+    const parentId = b.parent_id === undefined || b.parent_id === null || b.parent_id === '' ? null : this.live(b.parent_id, 'edit').id;
     if (parentId && this.store.row(parentId)!.kind === 'database') throw new BadRequest('To add a row to a database, use create row');
     const content = (await this.toBlocks(b)) ?? [];
-    const page = this.store.create({ parentId, title: text(b.title, 'title', 2000) ?? '', icon: icon(b.icon), content, source: 'create' });
+    const page = this.store.create({ parentId, title: text(b.title, 'title', 2000) ?? '', icon: icon(b.icon), content, source: 'create', ...this.owner(parentId) });
+    if (!parentId) this.deps.access?.placeNewPage(page.id, this.caller.userId, 'private');
     return this.get(page.id);
   }
 
@@ -187,7 +216,7 @@ export class Notes {
    */
   async update(id: unknown, b: { title?: unknown; icon?: unknown; mode?: unknown; version?: unknown; values?: unknown } & ContentInput) {
     this.requireWrite();
-    const r = this.live(id);
+    const r = this.live(id, 'edit');
     const cur = await this.fresh(r.id);
     let content = await this.toBlocks(b);
     if (content && b.mode === 'append') content = [...cur.content, ...content];
@@ -219,22 +248,24 @@ export class Notes {
 
   trash(id: unknown) {
     this.requireWrite();
-    const r = this.live(id);
+    const r = this.live(id, 'edit');
     this.store.trash(r.id);
     return { ok: true, message: 'Moved to Trash. It can be restored from Trash.' };
   }
 
   restore(id: unknown) {
     this.requireWrite();
-    if (typeof id !== 'string' || !UUID.test(id)) throw new NotFound('Page not found');
+    if (typeof id !== 'string' || !UUID.test(id) || !this.store.row(id) || !this.can(id)) throw new NotFound('Page not found');
+    if (!this.can(id, 'edit')) throw new Forbidden('You can read this page but not change it.');
     this.store.restore(id);
     return this.summary(this.store.row(id)!);
   }
 
   move(id: unknown, parentId: unknown, before?: unknown) {
     this.requireWrite();
-    const r = this.live(id);
-    const pid = parentId === undefined || parentId === null || parentId === '' ? null : this.live(parentId).id;
+    const r = this.live(id, 'edit');
+    const pid = parentId === undefined || parentId === null || parentId === '' ? null : this.live(parentId, 'edit').id;
+    if (!pid && r.parent_id && this.deps.access?.accountsOn()) throw new BadRequest('Moving a page to the top level is done in the app, where you choose who can see it.');
     const parent = pid ? this.store.row(pid)! : undefined;
     const fromDb = r.parent_id ? this.store.row(r.parent_id)?.kind === 'database' : false;
     if ((parent?.kind === 'database') !== fromDb) throw new BadRequest('Rows stay in databases and pages stay out of them');
@@ -244,8 +275,8 @@ export class Notes {
 
   // ---------- databases ----------
 
-  private db(id: unknown): PageRow {
-    const r = this.live(id);
+  private db(id: unknown, need: 'view' | 'edit' = 'view'): PageRow {
+    const r = this.live(id, need);
     if (r.kind !== 'database') throw new BadRequest('That page is not a database');
     return r;
   }
@@ -281,7 +312,7 @@ export class Notes {
       else if (isComputed(c)) out[c.name] = rowId && comp ? comp.value(rowId, c) : null;
       else if (c.type === 'relation') {
         const ids = Array.isArray(props[c.id]) ? (props[c.id] as string[]) : [];
-        out[c.name] = ids.map((rid) => ({ id: rid, title: this.store.row(rid)?.title ?? '' }));
+        out[c.name] = ids.filter((rid) => this.can(rid)).map((rid) => ({ id: rid, title: this.store.row(rid)?.title ?? '' }));
       } else if (c.type === 'person') {
         // People with an account show by their current name; writing that name back links them again.
         const names = this.store.peopleNames();
@@ -295,7 +326,7 @@ export class Notes {
   query(id: unknown, o: { filter?: unknown; search?: unknown; sort?: unknown; limit?: unknown; offset?: unknown } = {}) {
     const r = this.db(id);
     const cols = this.cols(r);
-    let rows = this.store.children(r.id).map((x) => ({ row: x, props: (x.props ? JSON.parse(x.props) : {}) as Record<string, PropValue> }));
+    let rows = this.store.children(r.id).filter((x) => this.can(x.id)).map((x) => ({ row: x, props: (x.props ? JSON.parse(x.props) : {}) as Record<string, PropValue> }));
     if (o.filter !== undefined && o.filter !== null) {
       if (typeof o.filter !== 'object' || Array.isArray(o.filter)) throw new BadRequest('filter is an object of column name to value');
       for (const [k, want] of Object.entries(o.filter as Record<string, unknown>)) {
@@ -432,7 +463,7 @@ export class Notes {
 
   async createRow(dbId: unknown, b: { values?: unknown; title?: unknown; icon?: unknown } & ContentInput) {
     this.requireWrite();
-    const d = this.db(dbId);
+    const d = this.db(dbId, 'edit');
     const set = b.values === undefined ? { props: {}, title: undefined } : this.parseValues(d, b.values);
     const content = (await this.toBlocks(b)) ?? [];
     const title = set.title ?? text(b.title, 'title', 2000) ?? '';
@@ -442,7 +473,7 @@ export class Notes {
 
   createDatabase(b: { title?: unknown; parent_id?: unknown; columns?: unknown; icon?: unknown }) {
     this.requireWrite();
-    const parentId = b.parent_id === undefined || b.parent_id === null || b.parent_id === '' ? null : this.live(b.parent_id).id;
+    const parentId = b.parent_id === undefined || b.parent_id === null || b.parent_id === '' ? null : this.live(b.parent_id, 'edit').id;
     if (parentId && this.store.row(parentId)!.kind === 'database') throw new BadRequest('A database can’t go inside another database');
     const schema: Column[] = [{ id: 'title', name: 'Name', type: 'title' }];
     if (b.columns !== undefined) {
@@ -469,7 +500,8 @@ export class Notes {
         schema.push(col);
       }
     }
-    const page = this.store.create({ parentId, kind: 'database', title: text(b.title, 'title', 2000) ?? '', schema, icon: icon(b.icon), source: 'create' });
+    const page = this.store.create({ parentId, kind: 'database', title: text(b.title, 'title', 2000) ?? '', schema, icon: icon(b.icon), source: 'create', ...this.owner(parentId) });
+    if (!parentId) this.deps.access?.placeNewPage(page.id, this.caller.userId, 'private');
     return this.database(page.id);
   }
 }
