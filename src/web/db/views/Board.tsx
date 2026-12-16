@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { groupRows, groupable, NO_VALUE, asList, type Group } from '../../../shared/dbcore';
+import { useRowLimit, firstRows, MoreRows } from '../MoreRows';
 import { open, type ViewProps } from '../shared';
 import { CardProps, cardCols } from '../CardProps';
 
 /* ---------- board ---------- */
 
-export function BoardView({ view, schema, rows, saveRow, addRow, onSettings, comp }: ViewProps) {
+export function BoardView({ view, schema, rows, saveRow, addRow, onSettings, comp, fresh }: ViewProps) {
   const col = schema.find((c) => c.id === view.groupBy && groupable(c, true));
   const [over, setOver] = useState<string | null>(null);
+  const [limit, more] = useRowLimit(view.id);
   if (!col) {
     return (
       <div className="empty-view">
@@ -30,7 +32,7 @@ export function BoardView({ view, schema, rows, saveRow, addRow, onSettings, com
   return (
     <div className="board" aria-label={`Board grouped by ${col.name}`}>
       {lanes.map((l) => {
-        const items = l.rows;
+        const items = firstRows(l.rows, limit, fresh);
         return (
           <section
             key={l.key}
@@ -48,7 +50,7 @@ export function BoardView({ view, schema, rows, saveRow, addRow, onSettings, com
           >
             <header className="lane-head">
               <span className={l.key === NO_VALUE ? 'pill none' : 'pill'}>{l.label}</span>
-              <span className="muted small">{items.length}</span>
+              <span className="muted small">{l.rows.length}</span>
             </header>
             {items.map((r) => (
               <article
@@ -67,6 +69,7 @@ export function BoardView({ view, schema, rows, saveRow, addRow, onSettings, com
                 </label>
               </article>
             ))}
+            <MoreRows shown={items.length} total={l.rows.length} onMore={more} label={l.label} />
             <button className="add-card" onClick={() => void addRow(l.key === NO_VALUE ? {} : { [col.id]: l.value })}>+ New</button>
           </section>
         );

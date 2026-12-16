@@ -26,6 +26,8 @@ export type ViewProps = {
   onEditCol: (c: Column) => void;
   onAddOption: (colId: string, opt: string) => void;
   tree: TreeItem[];
+  /** rows added in this screen: always drawn, even past the "Load more" limit */
+  fresh?: Set<string>;
 };
 
 export const VIEW_LABEL: Record<ViewType, string> = {

@@ -128,9 +128,11 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
     queues.current.set(rowId, job);
   };
 
+  const fresh = useRef(new Set<string>());
   const addRow: AddRow = async (props = {}) => {
     try {
       const p = await api.create({ parentId: id, title: '', props });
+      fresh.current.add(p.id);
       setRows((rs) => [...rs, { id: p.id, title: '', props, head_rev: p.head_rev, position: 0, created_at: p.created_at, updated_at: p.updated_at }]);
       // Two-way relations may have changed rows in other databases.
       if (Object.keys(props).length) void load();
@@ -185,6 +187,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
     onEditCol: setEditCol,
     onAddOption: addOption,
     tree,
+    fresh: fresh.current,
   });
 
   return (

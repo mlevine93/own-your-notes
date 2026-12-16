@@ -91,8 +91,30 @@ function csvCell(s: string) {
 }
 
 /** The engine with every database a database's relations reach. */
+// While the mirror writes many files in one go, each database's values are worked out once
+// instead of once per row page (per page made a 10,000-row database take minutes to mirror).
+// Any change to the notes empties the cache, so nothing is ever written from stale values.
+const scopes = new WeakMap<Store, Map<string, Computer>>();
+
 export function computerFor(store: Store, dbId: string): Computer {
-  return new Computer(store.dbBundle(dbId));
+  const cache = scopes.get(store);
+  if (!cache) return new Computer(store.dbBundle(dbId));
+  let comp = cache.get(dbId);
+  if (!comp) cache.set(dbId, (comp = new Computer(store.dbBundle(dbId))));
+  return comp;
+}
+
+export async function withComputerCache<T>(store: Store, fn: () => Promise<T>): Promise<T> {
+  const cache = new Map<string, Computer>();
+  const clear = () => cache.clear();
+  scopes.set(store, cache);
+  store.on('changed', clear);
+  try {
+    return await fn();
+  } finally {
+    store.off('changed', clear);
+    if (scopes.get(store) === cache) scopes.delete(store);
+  }
 }
 
 export function databaseCsv(store: Store, dbId: string): string {

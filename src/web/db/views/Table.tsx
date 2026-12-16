@@ -3,12 +3,28 @@ import { ROLLUP_FNS, aggregate, groupRows, groupable, isComputed, kindOf, NO_VAL
 import { open, shownCols, type Row, type ViewProps } from '../shared';
 import { Cell, CellInput } from '../cells';
 import { calcFns, calcText } from '../FilterBar';
+import { useRowLimit, firstRows, MoreRows } from '../MoreRows';
 import '../toolbar.css';
 
 /* ---------- table ---------- */
 
-export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp }: ViewProps) {
-  const allValues = (colId: string) => db.rows.map((x) => x.props[colId]);
+export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp, fresh }: ViewProps) {
+  const [limit, more] = useRowLimit(view.id);
+  // Names already used in each person column, worked out once per change rather than once per
+  // cell (per cell made a 10,000-row table take 40 seconds to show).
+  const people = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const c of schema) {
+      if (c.type !== 'person') continue;
+      const names = new Set<string>();
+      for (const r of db.rows) {
+        const v = r.props[c.id];
+        for (const x of Array.isArray(v) ? v : v ? [v] : []) if (typeof x === 'string' && x.trim()) names.add(x);
+      }
+      m.set(c.id, [...names]);
+    }
+    return m;
+  }, [schema, db]);
   const sorts = view.sorts?.length ? view.sorts : view.sort ? [view.sort] : [];
   const onSort = (col: string) => {
     const s = sorts.length === 1 ? sorts[0] : sorts.find((x) => x.col === col) ?? null;
@@ -45,7 +61,7 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
               <a className="open" href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>Open</a>
             </div>
           ) : (
-            <Cell col={c} value={comp.value(r.id, c)} onCommit={(v) => saveRow(r.id, { props: { [c.id]: v } })} tree={tree} onAddOption={onAddOption} rowId={r.id} comp={comp} allValues={allValues(c.id)} />
+            <Cell col={c} value={comp.value(r.id, c)} onCommit={(v) => saveRow(r.id, { props: { [c.id]: v } })} tree={tree} onAddOption={onAddOption} rowId={r.id} comp={comp} allValues={people.get(c.id)} />
           )}
         </td>
       ))}
@@ -91,7 +107,12 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
                       </button>
                     </th>
                   </tr>
-                  {!shut && g.rows.map(rowEl)}
+                  {!shut && firstRows(g.rows, limit, fresh).map(rowEl)}
+                  {!shut && g.rows.length > limit && (
+                    <tr className="tg-more">
+                      <td colSpan={cols.length}><MoreRows shown={firstRows(g.rows, limit, fresh).length} total={g.rows.length} onMore={more} label={g.label || `No ${groupCol.name}`} /></td>
+                    </tr>
+                  )}
                   {!shut && hasCalcs && (
                     <tr className="tg-calc">
                       {cols.map((c) => (
@@ -118,7 +139,14 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
               );
             })
           ) : (
-            <tbody>{rows.map(rowEl)}</tbody>
+            <tbody>
+              {firstRows(rows, limit, fresh).map(rowEl)}
+              {rows.length > limit && (
+                <tr className="tg-more">
+                  <td colSpan={cols.length}><MoreRows shown={firstRows(rows, limit, fresh).length} total={rows.length} onMore={more} /></td>
+                </tr>
+              )}
+            </tbody>
           )}
           <tfoot>
             <tr className="tf-row">
