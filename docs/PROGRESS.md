@@ -8,6 +8,29 @@ Read this first in every new session. Newest session on top.
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
+## Session 4 — 2026-12-16 (late)
+Mack: "Implement all missing features", "Keep going - do not stop", match the "Own Your" branding, use the anti-slop rules. At 17:15 UTC: "Do everything concurrently". Since then four other threads build in parallel on their own branches (API + Claude/ChatGPT connector, database features, teams/sharing/comments, apps + AI). This thread owns the editor, organizing, data safety, import quality, the preview and these two docs, and reviews/merges the other threads' PRs.
+
+Built:
+- Import straight from Notion's API: paste a connection token; pages, blocks, databases (typed columns, relations, board view for status), files (downloaded before Notion's 1-hour links expire), emoji icons, covers, page links. Retries on Notion's rate limit. Token is never stored.
+- Brand pass to the ownyouremail.io look (flat, 1px borders, 2px ink buttons, teal mark, coral accent). scripts/slop-check.mjs fails the tests on banned words, em dashes in UI text, shadows, gradients, blur, the old mint. No skill named "anti slop" exists; used own-your-style's banned list plus the slop list from Mack's site deploy skill.
+- Page icons (emoji) and covers (color, upload or link). Callout block with icon and color.
+- Dark mode: Light / Dark / Auto.
+- Sidebar: drag above, below or onto a page; Move up / Move down in the page menu (phones); Favorites at the top.
+- Templates: Save as template, Templates screen, "Start from a template" on new empty pages. Duplicate (databases copy columns, views and rows).
+- Server writes the live document to storage before a copy, template or Markdown download, so the copy has the latest words.
+
+Tested:
+- `npx vitest run`: 44/44 (new: Notion API import against a stand-in incl. a 429 and a bad token, ordering incl. random move sequences, favorites, duplicate, templates).
+- `npx playwright test`: 21/21 in Chrome (new: API import, icon/cover/callout, dark mode, reorder + favorites, templates + duplicate).
+- `npm run check:slop`: clean. scripts/demo-check.mjs: no errors.
+
+Not tested / gaps:
+- Notion API import has not run against a real workspace: api.notion.com is blocked in this sandbox. Needs a token from Mack and that host allowed.
+- Icons/covers from the API import are not asserted by a test yet. Zip import still turns callouts into quotes and skips icons.
+
+Next (this thread): math display, columns and synced blocks, offline reading, zip import of callouts/icons, merging the other threads' PRs.
+
 ## Session 3 — 2026-12-16 (evening)
 Mack: "Where is our website? I want to review it now." and "Build the product now - make it the world's best Notion replacement ever created." No spending, nothing public.
 
