@@ -1273,7 +1273,9 @@ test("Notion's keyboard shortcuts: block types, check a to-do, duplicate, toggle
   await page.keyboard.type('" Buy low');
   await expect.poll(async () => (await types()).slice(2)).toEqual(['toggleListItem:Assumptions', 'quote:Buy low']);
   // With text selected, Ctrl+K edits a link instead of opening search.
+  await waitSaved(page);
   await editor(page).locator('.bn-inline-content', { hasText: 'Buy low' }).dblclick();
+  await expect(page.locator('.bn-formatting-toolbar')).toBeVisible();
   await page.keyboard.press('Control+k');
   const url = page.getByPlaceholder('Edit URL');
   await expect(url).toBeVisible();
