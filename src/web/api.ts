@@ -7,6 +7,7 @@ export type TreeItem = {
   title: string;
   icon: string | null;
   position: number;
+  favorite: number | null;
   updated_at: number;
   is_row: boolean;
 };
@@ -61,6 +62,9 @@ export const api = {
   patch: (id: string, b: { title?: string; props?: any; icon?: string | null; cover?: string | null }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PATCH', `/api/pages/${id}`, { ...b, clientId }, { keepalive }),
   move: (id: string, parentId: string | null, position?: number) => req('POST', `/api/pages/${id}/move`, { parentId, position }),
+  /** Put a page under parentId, just above `before` (null = at the end). */
+  place: (id: string, parentId: string | null, before: string | null) => req('POST', `/api/pages/${id}/move`, { parentId, before }),
+  favorite: (id: string, on: boolean) => req('POST', `/api/pages/${id}/favorite`, { on }),
   trash: (id: string) => req('DELETE', `/api/pages/${id}`),
   restore: (id: string) => req('POST', `/api/pages/${id}/restore`),
   history: (id: string) => req<any[]>('GET', `/api/pages/${id}/history`),

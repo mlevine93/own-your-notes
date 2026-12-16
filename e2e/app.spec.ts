@@ -367,6 +367,40 @@ test('drag a page onto another to move it inside', async ({ page }) => {
   await expect(page.locator('.crumbs')).toContainText('Deal pipeline', { timeout: 5000 });
 });
 
+test('reorder pages by dragging above another, Move up/down, and favorites', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Reorder me');
+  await waitSaved(page);
+  await page.getByLabel('Page title').blur();
+  const top = page.locator('ul.tree[role=tree] > li > .node');
+  await expect(top.last()).toContainText('Reorder me');
+  // drop on the top edge of the first page: it goes above it, not inside it
+  const src = top.filter({ hasText: 'Reorder me' });
+  await src.dragTo(top.first(), { targetPosition: { x: 60, y: 3 } });
+  await expect(top.first()).toContainText('Reorder me');
+  await expect(page.locator('.crumbs')).not.toContainText('/');
+  // Move down from the page menu (the phone-friendly way)
+  await page.getByRole('button', { name: 'More' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Move up' })).toBeDisabled();
+  await page.getByRole('menuitem', { name: 'Move down' }).click();
+  await expect(top.nth(1)).toContainText('Reorder me');
+  // order is kept after a reload
+  await page.reload();
+  await expect(top.nth(1)).toContainText('Reorder me');
+  // favorites
+  const favs = page.getByRole('region', { name: 'Favorites' });
+  await expect(favs).toHaveCount(0);
+  await page.getByRole('button', { name: 'Favorite' }).click();
+  await expect(page.getByRole('button', { name: 'Favorite' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(favs).toContainText('Reorder me');
+  await page.reload();
+  await expect(favs).toContainText('Reorder me');
+  await page.getByRole('button', { name: 'Favorite' }).click();
+  await expect(favs).toHaveCount(0);
+});
+
 // Playwright's dragTo scrolls the target into view after the mouse is down, which cancels an HTML5 drag
 // inside a sideways-scrolling board. Bring both into view first, then move the mouse in steps like a person.
 const dragHtml5 = async (page: Page, src: Locator, dst: Locator) => {

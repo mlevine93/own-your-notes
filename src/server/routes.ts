@@ -55,7 +55,18 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
   });
   app.post('/api/pages/:id/move', async (c) => {
     const b: any = await c.req.json();
-    store.move(c.req.param('id'), b.parentId ?? null, typeof b.position === 'number' ? b.position : undefined);
+    const parentId = typeof b.parentId === 'string' ? b.parentId : null;
+    const place =
+      b.before !== undefined
+        ? { before: typeof b.before === 'string' ? b.before : null }
+        : typeof b.position === 'number' ? b.position : undefined;
+    store.move(c.req.param('id'), parentId, place);
+    return c.json({ ok: true });
+  });
+  app.post('/api/pages/:id/favorite', async (c) => {
+    const b: any = await c.req.json();
+    if (typeof b.on !== 'boolean') throw new BadRequest('on must be true or false');
+    store.setFavorite(c.req.param('id'), b.on);
     return c.json({ ok: true });
   });
   app.delete('/api/pages/:id', (c) => {

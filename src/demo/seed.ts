@@ -11,6 +11,7 @@ const bullet = (text: string): Block => ({ type: 'bulletListItem', content: [t(t
 export function seed(store: Store) {
   const welcome = store.create({ title: 'Start here', icon: '👋', cover: 'color:teal' });
   const plan = store.create({ title: 'Q1 plan', icon: '🎯' });
+  store.setFavorite(plan.id, true);
   const mention = (pageId: string, title: string) => ({ type: 'mention', props: { pageId, title } });
   store.save(welcome.id, {
     baseRev: 1,
@@ -26,6 +27,8 @@ export function seed(store: Store) {
       todo('Hover the title to add an icon or a cover to any page'),
       todo('Pick Dark at the bottom of the sidebar'),
       todo('Type /callout for a highlighted note like the one above'),
+      todo('Drag a page in the sidebar above or below another to reorder it, or onto it to put it inside'),
+      todo('Tap Favorite at the top of a page to pin it to the top of the sidebar'),
       todo('Tap Search in the sidebar (or press Ctrl+K) and look for "habits"'),
       todo('Move a page to Trash, then bring it back'),
       head('Not in this preview'),

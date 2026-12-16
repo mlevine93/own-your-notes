@@ -181,33 +181,66 @@ function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; curren
   }, [current, tree]);
   useEffect(() => localStorage.setItem('oyn:open', JSON.stringify([...open])), [open]);
 
-  const drop = async (target: string | null) => {
-    if (!drag || drag === target) return;
+  // Where a drag would land: above a page, below it, or inside it (top, bottom or middle of the row).
+  const [hover, setHover] = useState<{ id: string; zone: Zone } | null>(null);
+  const byId = useMemo(() => new Map(tree.map((t) => [t.id, t])), [tree]);
+
+  const finish = () => {
+    setDrag(null);
+    setHover(null);
+  };
+  const drop = async (target: string | null, zone: Zone = 'inside') => {
+    const from = drag;
+    finish();
+    if (!from || from === target) return;
     try {
-      await api.move(drag, target);
+      if (!target) await api.place(from, null, null);
+      else if (zone === 'inside') await api.move(from, target);
+      else {
+        const t = byId.get(target)!;
+        const parent = t.parent_id ?? null;
+        const sibs = (kids.get(parent) ?? []).filter((x) => x.id !== from);
+        const i = sibs.findIndex((x) => x.id === target);
+        const before = zone === 'before' ? target : sibs[i + 1]?.id ?? null;
+        await api.place(from, parent, before);
+      }
     } catch (e) {
       alert((e as Error).message);
     }
-    setDrag(null);
     onMoved();
   };
 
+  const favs = tree.filter((t) => t.favorite != null).sort((a, b) => a.favorite! - b.favorite!);
+
   const render = (parent: string | null, depth: number): React.ReactNode => (
-    <ul className="tree" role={depth === 0 ? 'tree' : 'group'}>
+    <ul className="tree" role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? 'All pages' : undefined}>
       {(kids.get(parent) ?? []).map((t) => {
         const has = (kids.get(t.id) ?? []).length > 0;
         const isOpen = open.has(t.id);
+        const zone = drag && drag !== t.id && hover?.id === t.id ? hover.zone : null;
         return (
           <li key={t.id} role="treeitem" aria-expanded={has ? isOpen : undefined}>
             <div
-              className={`node ${current === t.id ? 'current' : ''}`}
+              className={`node ${current === t.id ? 'current' : ''} ${zone ? `drop-${zone}` : ''}`}
               style={{ paddingLeft: 6 + depth * 14 }}
               draggable
-              onDragStart={() => setDrag(t.id)}
-              onDragOver={(e) => e.preventDefault()}
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', t.title || 'Untitled');
+                setDrag(t.id);
+              }}
+              onDragEnd={finish}
+              onDragOver={(e) => {
+                e.preventDefault();
+                const r = e.currentTarget.getBoundingClientRect();
+                const y = (e.clientY - r.top) / r.height;
+                const z: Zone = y < 0.28 ? 'before' : y > 0.72 ? 'after' : 'inside';
+                if (hover?.id !== t.id || hover.zone !== z) setHover({ id: t.id, zone: z });
+              }}
               onDrop={(e) => {
                 e.preventDefault();
-                void drop(t.id);
+                e.stopPropagation();
+                void drop(t.id, hover?.id === t.id ? hover.zone : 'inside');
               }}
             >
               <button
@@ -237,11 +270,32 @@ function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; curren
   );
   return (
     <div className="tree-wrap" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.target === e.currentTarget) void drop(null); }}>
+      {favs.length > 0 && (
+        <section className="favs" aria-label="Favorites">
+          <h2 className="side-label">Favorites</h2>
+          <ul className="tree">
+            {favs.map((t) => (
+              <li key={t.id}>
+                <div className={`node ${current === t.id ? 'current' : ''}`} style={{ paddingLeft: 6 }}>
+                  <span className="twisty" aria-hidden="true" />
+                  <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
+                    {t.icon ? <span className="node-icon" aria-hidden="true">{t.icon}</span> : <span className="node-icon" aria-hidden="true">·</span>}
+                    <span className="node-title">{t.title || 'Untitled'}</span>
+                  </a>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {favs.length > 0 && <h2 className="side-label">Pages</h2>}
       {render(null, 0)}
-      {drag && <div className="drop-top" onDragOver={(e) => e.preventDefault()} onDrop={() => void drop(null)}>Drop here to move to the top level</div>}
+      {drag && <div className="drop-top" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void drop(null); }}>Drop here to move to the end of the top level</div>}
     </div>
   );
 }
+
+type Zone = 'before' | 'after' | 'inside';
 
 function Search({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('');

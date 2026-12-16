@@ -77,6 +77,9 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE pages ADD COLUMN cover TEXT; -- 'color:<name>', '/files/<id>/<name>' or an https image link
   `,
+  `
+  ALTER TABLE pages ADD COLUMN favorite REAL; -- place in the Favorites list, or NULL when not a favorite
+  `,
 ];
 
 export function migrate(db: Migratable) {

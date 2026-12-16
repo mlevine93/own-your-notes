@@ -93,7 +93,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 kbd { font: 12px var(--font); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; color: var(--ink-2); }
 .side-new { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .side-new .btn-primary, .side-new .btn-secondary { padding: 8px 8px; font-size: 14px; min-height: 40px; }
-.tree-wrap { flex: 1; min-height: 60px; }
+.tree-wrap { flex: 1 0 auto; min-height: 60px; }
 .tree { list-style: none; margin: 0; padding: 0; }
 .node { display: flex; align-items: center; gap: 2px; border-radius: 8px; min-height: 34px; }
 .node:hover { background: var(--surface); }
@@ -419,3 +419,16 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .tone { height: 26px; border-radius: 999px; border: 1px solid var(--line); }
 .tone[aria-pressed="true"] { border: 2px solid var(--ink); }
 .callout-gray.tone { background: var(--callout); }
+
+/* Sidebar: where a dragged page will land, and Favorites */
+.node { position: relative; }
+.node.drop-inside { background: var(--accent-tint); outline: 1px solid var(--brand); }
+.node.drop-before::before, .node.drop-after::after { content: ''; position: absolute; left: 6px; right: 6px; height: 2px; background: var(--brand); border-radius: 2px; pointer-events: none; }
+.node.drop-before::before { top: -1px; }
+.node.drop-after::after { bottom: -1px; }
+.side-label { font-size: 13px; font-weight: 700; color: var(--ink-2); margin: 10px 8px 4px; letter-spacing: 0; }
+.favs .side-label { margin-top: 0; }
+.fav span { font-size: 16px; line-height: 1; }
+.fav span { color: var(--ink-2); }
+.fav.on span { color: var(--ink); }
+.menu button:disabled { color: var(--ink-2); opacity: .5; cursor: default; }

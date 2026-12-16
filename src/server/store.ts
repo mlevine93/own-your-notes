@@ -24,6 +24,7 @@ export type PageRow = {
   title: string;
   icon: string | null;
   cover: string | null;
+  favorite: number | null;
   position: number;
   head_rev: number;
   props: string | null;
@@ -96,7 +97,7 @@ export class Store extends EventEmitter {
   tree() {
     return this.db
       .prepare(
-        `SELECT p.id, p.parent_id, p.kind, p.title, p.icon, p.position, p.updated_at,
+        `SELECT p.id, p.parent_id, p.kind, p.title, p.icon, p.position, p.favorite, p.updated_at,
                 (parent.kind = 'database') AS is_row
          FROM pages p LEFT JOIN pages parent ON parent.id = p.parent_id
          WHERE p.deleted_at IS NULL ORDER BY p.position, p.created_at`,
@@ -296,22 +297,54 @@ export class Store extends EventEmitter {
     this.changed();
   }
 
-  move(id: string, parentId: string | null, position?: number) {
+  /**
+   * Move a page under parentId (null = top level). With `before`, it goes just above that sibling;
+   * with before = null it goes last. A bare number is the old way of giving a position.
+   */
+  move(id: string, parentId: string | null, place?: number | { before: string | null }) {
     const r = this.row(id);
     if (!r) throw new NotFound('Page not found');
     if (parentId) {
+      const p = this.row(parentId);
+      if (!p || p.deleted_at) throw new NotFound('That page is gone');
       let cur: string | null = parentId;
       while (cur) {
         if (cur === id) throw new BadRequest('Cannot move a page inside itself');
         cur = (this.row(cur)?.parent_id ?? null) as string | null;
       }
     }
+    const now = this.now();
+    if (typeof place === 'object' && place) {
+      // Renumber the whole sibling list so the order is exact even when old positions tie.
+      const sibs = this.children(parentId).filter((s) => s.id !== id).map((s) => s.id);
+      let at = place.before ? sibs.indexOf(place.before) : sibs.length;
+      if (at < 0) throw new BadRequest('The page to place it before is not in that list');
+      sibs.splice(at, 0, id);
+      this.db.transaction(() => {
+        const set = this.db.prepare('UPDATE pages SET position = ? WHERE id = ?');
+        sibs.forEach((sid, i) => set.run(i + 1, sid));
+        this.db.prepare('UPDATE pages SET parent_id = ?, updated_at = ? WHERE id = ?').run(parentId, now, id);
+      })();
+      this.changed();
+      return;
+    }
     const pos =
-      position ??
+      place ??
       ((this.db
         .prepare(`SELECT MAX(position) m FROM pages WHERE ${parentId ? 'parent_id = ?' : 'parent_id IS NULL'}`)
         .get(...(parentId ? [parentId] : [])) as { m: number | null }).m ?? 0) + 1;
-    this.db.prepare('UPDATE pages SET parent_id = ?, position = ?, updated_at = ? WHERE id = ?').run(parentId, pos, this.now(), id);
+    this.db.prepare('UPDATE pages SET parent_id = ?, position = ?, updated_at = ? WHERE id = ?').run(parentId, pos, now, id);
+    this.changed();
+  }
+
+  /** Add to or take off the Favorites list. New favorites go to the bottom. */
+  setFavorite(id: string, on: boolean) {
+    const r = this.row(id);
+    if (!r || r.deleted_at) throw new NotFound('Page not found');
+    const val = on
+      ? (r.favorite ?? ((this.db.prepare('SELECT MAX(favorite) m FROM pages').get() as { m: number | null }).m ?? 0) + 1)
+      : null;
+    this.db.prepare('UPDATE pages SET favorite = ? WHERE id = ?').run(val, id);
     this.changed();
   }
 

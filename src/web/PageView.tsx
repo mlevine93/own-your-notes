@@ -68,8 +68,9 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           ))}
         </nav>
         <div className="bar-actions">
+          <FavButton id={page.id} tree={tree} onTreeChange={onTreeChange} />
           <button className="btn-quiet" onClick={() => setShowHistory((v) => !v)}>History</button>
-          <PageMenu page={page} onTreeChange={onTreeChange} />
+          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} />
         </div>
       </div>
       {notice && <div className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Dismiss</button></div>}
@@ -110,8 +111,38 @@ function breadcrumbs(tree: TreeItem[], id: string) {
   return out;
 }
 
-function PageMenu({ page, onTreeChange }: { page: Page; onTreeChange: () => void }) {
+function FavButton({ id, tree, onTreeChange }: { id: string; tree: TreeItem[]; onTreeChange: () => void }) {
+  const on = tree.find((t) => t.id === id)?.favorite != null;
+  return (
+    <button
+      className={`btn-quiet fav ${on ? 'on' : ''}`}
+      aria-pressed={on}
+      title={on ? 'Remove from favorites' : 'Add to favorites'}
+      onClick={async () => {
+        await api.favorite(id, !on);
+        onTreeChange();
+      }}
+    >
+      <span aria-hidden="true">{on ? '★' : '☆'}</span> Favorite
+    </button>
+  );
+}
+
+function PageMenu({ page, tree, onTreeChange }: { page: Page; tree: TreeItem[]; onTreeChange: () => void }) {
   const [open, setOpen] = useState(false);
+  // Siblings as the sidebar shows them, for Move up / Move down (handy on phones, where dragging is awkward).
+  const me = tree.find((t) => t.id === page.id);
+  const sibs = me && !me.is_row ? tree.filter((t) => !t.is_row && (t.parent_id ?? null) === (me.parent_id ?? null)) : [];
+  const i = sibs.findIndex((t) => t.id === page.id);
+  const place = async (before: string | null) => {
+    setOpen(false);
+    try {
+      await api.place(page.id, me?.parent_id ?? null, before);
+    } catch (e) {
+      alert((e as Error).message);
+    }
+    onTreeChange();
+  };
   return (
     <div className="menu-wrap">
       <button className="btn-quiet" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>More</button>
@@ -129,6 +160,12 @@ function PageMenu({ page, onTreeChange }: { page: Page; onTreeChange: () => void
           >
             Add a page inside
           </button>
+          {i >= 0 && (
+            <>
+              <button role="menuitem" disabled={i === 0} onClick={() => void place(sibs[i - 1].id)}>Move up</button>
+              <button role="menuitem" disabled={i === sibs.length - 1} onClick={() => void place(sibs[i + 2]?.id ?? null)}>Move down</button>
+            </>
+          )}
           <button
             role="menuitem"
             className="danger"
