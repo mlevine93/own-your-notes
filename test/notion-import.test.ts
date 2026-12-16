@@ -74,7 +74,21 @@ describe('Notion HTML export', () => {
     expect(files.all()).toHaveLength(5);
     const ref = (store.tree() as any[]).find((p) => p.title === 'Block Reference');
     const types = store.get(ref.id).content.map((b) => b.type);
-    for (const t of ['heading', 'checkListItem', 'toggleListItem', 'bulletListItem', 'numberedListItem', 'codeBlock', 'quote']) expect(types).toContain(t);
+    for (const t of ['heading', 'checkListItem', 'toggleListItem', 'bulletListItem', 'numberedListItem', 'codeBlock', 'quote', 'callout', 'equation', 'toc']) expect(types).toContain(t);
+    const refJson = JSON.stringify(store.get(ref.id).content);
+    expect(refJson).not.toContain('\u27e6oyn'); // no marker left behind
+    const callouts = store.get(ref.id).content.filter((b) => b.type === 'callout') as any[];
+    expect(callouts[0].props).toEqual({ icon: '💡', tone: 'gray' });
+    expect(callouts[0].content[0].text).toBe('This is a callout block with an emoji icon…');
+    expect(callouts.find((c) => c.content[0]?.text === 'This is a callout block with no icon…').props.icon).toBe('');
+    const eq = store.get(ref.id).content.find((b) => b.type === 'equation') as any;
+    expect(eq.props.latex).toContain('f(\\theta)=e^{i\\theta}');
+    // inline equations inside text, and callouts nested in callouts
+    const fmt = (store.tree() as any[]).find((p) => p.title === 'Formatting Tests');
+    const fc = JSON.stringify(store.get(fmt.id).content);
+    expect(fc).toContain('{"type":"text","text":"where ","styles":{}},{"type":"math","props":{"latex":"t"}},{"type":"text","text":" is time.","styles":{}}');
+    expect(fc).toContain('Title for Double-Nested Callout');
+    expect(fc).not.toContain('\u27e6oyn');
     const att = (store.tree() as any[]).find((p) => p.title === 'Attachment Tests');
     const urls = JSON.stringify(store.get(att.id).content).match(/\/files\/[0-9a-f-]{36}\//g) ?? [];
     expect(urls.length).toBeGreaterThanOrEqual(5);
