@@ -10,12 +10,13 @@ import { api, pending, clientId, MetaSaver, flushMeta, type Page, type SaveState
 
 const FRAGMENT = 'document-store';
 import { DatabaseView } from './DatabaseView';
-import { HistoryPanel } from './HistoryPanel';
+import { HistoryPanel, when } from './HistoryPanel';
 import { navigate } from './router';
 import { DEMO } from './demo';
 import { schema, setTitles } from './mention';
 import { EmojiGrid } from './EmojiGrid';
 import { useTheme } from './theme';
+import { keepPage, keptPage, unreachable } from './offline';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -37,6 +38,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
       .page(id)
       .then((p) => {
         if (!alive) return;
+        if (!DEMO) void keepPage(p);
         // An edit left over from a crash or lost connection wins if nothing changed since.
         const left = pending.get(id);
         if (left && left.baseRev === p.head_rev) {
@@ -48,7 +50,16 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         }
         setPage(p);
       })
-      .catch((e) => alive && setError(e.message));
+      .catch(async (e) => {
+        if (!alive) return;
+        // No connection: open the copy kept on this device.
+        const k = !DEMO && unreachable(e) ? await keptPage(id) : undefined;
+        if (!alive) return;
+        if (k) {
+          setPage(k.value);
+          setNotice(`Can’t reach the server. This is the copy saved on this device on ${when(k.at)}.`);
+        } else setError(unreachable(e) ? 'Can’t reach the server, and this page hasn’t been saved on this device yet.' : e.message);
+      });
     return () => {
       alive = false;
     };
@@ -514,7 +525,10 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
       ) : live && ready ? (
         <LiveEditor key={page.id + page.gen} page={page} tree={tree} live={live} onTreeChange={onTreeChange} />
       ) : offlineEmpty ? (
-        <div className="notice">Can’t reach the server and this page isn’t saved on this device yet. It will open as soon as the connection is back.</div>
+        <>
+          <div className="notice">Read only for now: this page hasn’t been opened on this device before, so it can be read but not changed until the connection is back.</div>
+          <ReadOnlyEditor key={page.id} page={page} />
+        </>
       ) : (
         <div className="loading">Opening…</div>
       )}
@@ -631,6 +645,24 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         icon: <span aria-hidden="true">💡</span>,
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never),
       },
+      ...[2, 3, 4].map((n) => ({
+        title: `${n} columns`,
+        subtext: `Put blocks side by side in ${n} columns`,
+        aliases: ['columns', `${n} columns`, 'column', 'layout', 'side by side'],
+        group: 'Layout',
+        icon: <span aria-hidden="true">{'▥'}</span>,
+        onItemClick: () => {
+          const at = editor.getTextCursorPosition().block;
+          const empty = at.type === 'paragraph' && !(at.content as unknown[])?.length;
+          const row = {
+            type: 'columns',
+            children: Array.from({ length: n }, () => ({ type: 'column', props: { width: 1 }, children: [{ type: 'paragraph' }] })),
+          };
+          const [inserted] = empty ? editor.replaceBlocks([at], [row]).insertedBlocks : editor.insertBlocks([row], at, 'after');
+          const first = inserted?.children?.[0]?.children?.[0];
+          if (first) editor.setTextCursorPosition(first, 'start');
+        },
+      })),
       {
         title: 'Table of contents',
         subtext: 'A list of this page’s headings that jumps to each one',
@@ -711,6 +743,13 @@ function mentionItems(editor: any, page: Page, tree: TreeItem[]) {
 }
 
 /** Preview only: a plain editor that saves each change as a version through the same API. */
+/** Shows a page's saved content without editing (offline, never opened on this device). */
+function ReadOnlyEditor({ page }: { page: Page }) {
+  const theme = useTheme();
+  const editor = useCreateBlockNote({ schema, initialContent: page.content.length ? (page.content as never) : undefined });
+  return <BlockNoteView editor={editor} theme={theme} editable={false} slashMenu={false} />;
+}
+
 function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void }) {
   const theme = useTheme();
   const editor = useCreateBlockNote({

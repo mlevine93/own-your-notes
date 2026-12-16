@@ -532,8 +532,17 @@ export class NotionApiImporter {
           },
         ];
       }
-      case 'column_list':
-      case 'column':
+      case 'column_list': {
+        // Notion's columns become ours; a row with fewer than two columns just keeps its blocks.
+        const cols = (await this.kids(b, page, depth)) as Any[];
+        if (cols.length >= 2 && cols.every((c) => c.type === 'column')) return [{ type: 'columns', props: {}, children: cols } as never];
+        return cols.flatMap((c) => (c.type === 'column' ? c.children : [c]));
+      }
+      case 'column': {
+        const inside = await this.kids(b, page, depth);
+        const width = typeof d.width_ratio === 'number' && d.width_ratio > 0 ? d.width_ratio : 1;
+        return [{ type: 'column', props: { width }, children: inside.length ? inside : [{ type: 'paragraph', content: [], children: [] }] } as never];
+      }
       case 'synced_block':
       case 'tab':
       case 'template':
