@@ -314,3 +314,5 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .inline-lbl:hover { background: var(--accent-tint); }
 .inline-lbl input { width: 18px; height: 18px; accent-color: var(--teal); }
 .field.slim { min-height: 40px; }
+.demo-note { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; margin-top: 8px; font-size: 14px; }
+.demo-note p { margin: 4px 0 6px; color: var(--ink-2); }

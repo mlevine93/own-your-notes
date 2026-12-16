@@ -1,0 +1,98 @@
+// Page, history, trash, search and database routes. No Node-only imports, so the in-browser
+// preview (src/demo) serves the exact same API from the same code.
+import type { Hono } from 'hono';
+import { Store, NotFound, BadRequest, type Column } from './store.js';
+
+export type RouteHooks = {
+  gen: (id: string) => string | undefined;
+  refresh: (id: string) => unknown;
+  beforeEmptyTrash: () => unknown;
+};
+
+export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
+  // ----- pages -----
+  app.get('/api/tree', (c) => c.json(store.tree()));
+  app.post('/api/pages', async (c) => {
+    const b: any = await c.req.json();
+    const page = store.create({
+      parentId: b.parentId ?? null,
+      title: typeof b.title === 'string' ? b.title : '',
+      kind: b.kind === 'database' ? 'database' : 'page',
+      props: b.props ?? null,
+      content: Array.isArray(b.content) ? b.content : [],
+    });
+    return c.json(page, 201);
+  });
+  app.get('/api/pages/:id', (c) => {
+    const page = store.get(c.req.param('id'));
+    return c.json({ ...page, gen: hooks.gen(page.id) });
+  });
+  // Title, icon and database values. Last write wins; every write is still a version in History.
+  app.patch('/api/pages/:id', async (c) => {
+    const b: any = await c.req.json();
+    const id = c.req.param('id');
+    const row = store.row(id);
+    if (!row) throw new NotFound('Page not found');
+    const r = store.save(id, {
+      baseRev: row.head_rev,
+      ...(typeof b.title === 'string' ? { title: b.title } : {}),
+      ...(b.icon !== undefined ? { icon: b.icon } : {}),
+      ...(b.props && typeof b.props === 'object' ? { props: { ...(row.props ? JSON.parse(row.props) : {}), ...b.props } } : {}),
+      clientId: typeof b.clientId === 'string' ? `meta:${b.clientId}` : undefined,
+    });
+    return c.json(r);
+  });
+  app.put('/api/pages/:id', async (c) => {
+    const b: any = await c.req.json();
+    if (typeof b.baseRev !== 'number') throw new BadRequest('baseRev is required');
+    if (b.content !== undefined && !Array.isArray(b.content)) throw new BadRequest('content must be a list of blocks');
+    const r = store.save(c.req.param('id'), b);
+    if (r.ok) await hooks.refresh(c.req.param('id'));
+    return c.json(r, r.ok ? 200 : 409);
+  });
+  app.post('/api/pages/:id/move', async (c) => {
+    const b: any = await c.req.json();
+    store.move(c.req.param('id'), b.parentId ?? null, typeof b.position === 'number' ? b.position : undefined);
+    return c.json({ ok: true });
+  });
+  app.delete('/api/pages/:id', (c) => {
+    store.trash(c.req.param('id'));
+    return c.json({ ok: true });
+  });
+  app.post('/api/pages/:id/restore', (c) => {
+    store.restore(c.req.param('id'));
+    return c.json({ ok: true });
+  });
+  app.get('/api/pages/:id/history', (c) => c.json(store.history(c.req.param('id'))));
+  app.get('/api/pages/:id/history/:rev', (c) => c.json(store.revision(c.req.param('id'), Number(c.req.param('rev')))));
+  app.post('/api/pages/:id/history/:rev/restore', async (c) => {
+    const r = store.restoreRevision(c.req.param('id'), Number(c.req.param('rev')));
+    await hooks.refresh(c.req.param('id'));
+    return c.json(r);
+  });
+
+  app.get('/api/trash', (c) => c.json(store.trashList()));
+  app.post('/api/trash/empty', async (c) => {
+    const b: any = await c.req.json().catch(() => ({}));
+    if (b.confirm !== 'DELETE') throw new BadRequest('Type DELETE to confirm');
+    hooks.beforeEmptyTrash(); // one last safety copy before the only hard delete in the app
+    return c.json({ deleted: store.emptyTrash(Array.isArray(b.ids) ? b.ids : undefined) });
+  });
+
+  app.get('/api/search', (c) => c.json(store.search(c.req.query('q') ?? '')));
+
+  // ----- databases -----
+  app.get('/api/databases/:id', (c) => c.json(store.database(c.req.param('id'))));
+  app.put('/api/databases/:id/schema', async (c) => {
+    const b: any = await c.req.json();
+    store.setSchema(c.req.param('id'), b.schema as Column[]);
+    return c.json({ ok: true });
+  });
+  app.put('/api/databases/:id/views', async (c) => {
+    const b: any = await c.req.json();
+    store.setViews(c.req.param('id'), b.views);
+    return c.json({ ok: true });
+  });
+}
+
+export { NotFound, BadRequest };

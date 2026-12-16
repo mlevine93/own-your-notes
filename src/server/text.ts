@@ -1,0 +1,37 @@
+// Block type and plain-text extraction. No Node or DOM imports (used by the in-browser preview too).
+export type Block = {
+  id?: string;
+  type: string;
+  props?: Record<string, unknown>;
+  content?: unknown;
+  children?: Block[];
+};
+
+/** Plain text of a block tree, for search. */
+export function blocksToText(blocks: Block[]): string {
+  const out: string[] = [];
+  const inline = (c: unknown): string => {
+    if (!c) return '';
+    if (typeof c === 'string') return c;
+    if (Array.isArray(c)) return c.map(inline).join('');
+    const o = c as Record<string, unknown>;
+    if (typeof o.text === 'string') return o.text;
+    if (o.content) return inline(o.content);
+    if (o.type === 'tableContent' && Array.isArray(o.rows)) {
+      return (o.rows as { cells: unknown[] }[])
+        .map((r) => r.cells.map((cell) => inline((cell as { content?: unknown }).content ?? cell)).join(' '))
+        .join('\n');
+    }
+    return '';
+  };
+  const walk = (bs: Block[]) => {
+    for (const b of bs) {
+      const t = inline(b.content);
+      if (t) out.push(t);
+      if (b.props && typeof b.props.caption === 'string' && b.props.caption) out.push(b.props.caption);
+      if (b.children?.length) walk(b.children);
+    }
+  };
+  walk(blocks);
+  return out.join('\n');
+}

@@ -1,8 +1,7 @@
 // Page operations. All writes go through here so the safety rules live in one place.
-import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { DB } from './db.js';
-import { blocksToText, type Block } from './convert.js';
+import { blocksToText, type Block } from './text.js';
 
 export type ColumnType = 'title' | 'text' | 'number' | 'checkbox' | 'date' | 'select' | 'multi_select' | 'url' | 'relation';
 export type Column = { id: string; name: string; type: ColumnType; options?: string[]; relation?: string };
@@ -142,7 +141,7 @@ export class Store extends EventEmitter {
     source?: string;
     id?: string;
   }): Page {
-    const id = input.id ?? randomUUID();
+    const id = input.id ?? crypto.randomUUID();
     const t = this.now();
     const parentId = input.parentId ?? null;
     if (parentId) {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, pending, type SaveState, type TreeItem } from './api';
 import { navigate, usePath } from './router';
+import { DEMO } from './demo';
 import { PageView } from './PageView';
 import { when } from './HistoryPanel';
 
@@ -96,8 +97,8 @@ function Shell() {
     const id = path.slice(3);
     main = <PageView key={id} id={id} tree={tree} onTreeChange={refresh} onSaveState={(s, info) => setSave({ s, info })} />;
   } else if (path === '/trash') main = <Trash onChange={refresh} />;
-  else if (path === '/import') main = <Import onDone={refresh} />;
-  else if (path === '/safety') main = <Safety />;
+  else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
+  else if (path === '/safety' && !DEMO) main = <Safety />;
   else main = <Home tree={tree} onNew={() => newPage()} />;
 
   return (
@@ -115,9 +116,10 @@ function Shell() {
         </div>
         <Tree tree={tree} current={path.startsWith('/p/') ? path.slice(3) : null} onNewChild={(id) => newPage(id)} onMoved={refresh} />
         <nav className="side-foot">
-          <SideLink to="/import">Import from Notion</SideLink>
+          {!DEMO && <SideLink to="/import">Import from Notion</SideLink>}
           <SideLink to="/trash">Trash</SideLink>
-          <SideLink to="/safety">Backups and export</SideLink>
+          {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
+          {DEMO && <DemoNote />}
         </nav>
       </aside>
       <div className="scrim" onClick={() => setNavOpen(false)} />
@@ -297,7 +299,7 @@ function Home({ tree, onNew }: { tree: TreeItem[]; onNew: () => void }) {
         <p className="lede">Start a page, or bring everything over from Notion in one step.</p>
         <div className="row-btns">
           <button className="btn-primary" onClick={onNew}>New page</button>
-          <button className="btn-secondary" onClick={() => navigate('/import')}>Import from Notion</button>
+          {!DEMO && <button className="btn-secondary" onClick={() => navigate('/import')}>Import from Notion</button>}
         </div>
       </div>
     );
@@ -447,6 +449,21 @@ function Safety() {
         <p className="muted">One .zip with every page as Markdown, databases as CSV, all files, and the full database.</p>
         <a className="btn-primary" href="/api/export">Download everything</a>
       </div>
+    </div>
+  );
+}
+
+function DemoNote() {
+  const [sure, setSure] = useState(false);
+  return (
+    <div className="demo-note">
+      <strong>Preview</strong>
+      <p>Runs in this browser only. Your changes stay on this device. Import, backups and syncing need the self-hosted app.</p>
+      {sure ? (
+        <button className="link" onClick={() => (window as any).__oynDemo?.reset()}>Yes, erase my changes</button>
+      ) : (
+        <button className="link" onClick={() => setSure(true)}>Start over with the sample notes</button>
+      )}
     </div>
   );
 }

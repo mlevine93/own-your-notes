@@ -12,6 +12,7 @@ const FRAGMENT = 'document-store';
 import { DatabaseView } from './DatabaseView';
 import { HistoryPanel } from './HistoryPanel';
 import { navigate } from './router';
+import { DEMO } from './demo';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -112,8 +113,8 @@ function PageMenu({ page, onTreeChange }: { page: Page; onTreeChange: () => void
       <button className="btn-quiet" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>More</button>
       {open && (
         <div className="menu" role="menu" onMouseLeave={() => setOpen(false)}>
-          <a role="menuitem" href={`/api/pages/${page.id}/markdown`} download={`${page.title || 'Untitled'}.md`}>Download as Markdown</a>
-          {page.kind === 'database' && <a role="menuitem" href={`/api/databases/${page.id}/csv`}>Download as CSV</a>}
+          {!DEMO && <a role="menuitem" href={`/api/pages/${page.id}/markdown`} download={`${page.title || 'Untitled'}.md`}>Download as Markdown</a>}
+          {!DEMO && page.kind === 'database' && <a role="menuitem" href={`/api/databases/${page.id}/csv`}>Download as CSV</a>}
           <button
             role="menuitem"
             onClick={async () => {
@@ -253,7 +254,9 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
 function Editor({ page, tree, onTreeChange, onSaveState }: {
   page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void; onReload: () => void;
 }) {
-  const { live, ready, offlineEmpty } = useLiveDoc(page, onSaveState);
+  // The preview has no server to sync through; DEMO is fixed at build time, so the hook order never changes.
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  const { live, ready, offlineEmpty } = DEMO ? { live: null, ready: false, offlineEmpty: false } : useLiveDoc(page, onSaveState);
   const [title, setTitle] = useState(page.title);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const meta = useMemo(
@@ -321,7 +324,9 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
         }}
       />
       {page.kind === 'database' && <DatabaseView id={page.id} tree={tree} onTreeChange={onTreeChange} />}
-      {live && ready ? (
+      {DEMO ? (
+        <LocalEditor key={page.id} page={page} tree={tree} onTreeChange={onTreeChange} onSaveState={onSaveState} />
+      ) : live && ready ? (
         <LiveEditor key={page.id + page.gen} page={page} tree={tree} live={live} onTreeChange={onTreeChange} />
       ) : offlineEmpty ? (
         <div className="notice">Can’t reach the server and this page isn’t saved on this device yet. It will open as soon as the connection is back.</div>
@@ -345,7 +350,18 @@ function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: Tree
     ],
   });
 
-  const slashItems = async (query: string) => {
+  const slashItems = makeSlashItems(editor, page, tree, onTreeChange);
+
+  return (
+    <BlockNoteView editor={editor} theme="light" slashMenu={false}>
+      <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
+    </BlockNoteView>
+  );
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange: () => void) {
+  return async (query: string) => {
     const custom = [
       {
         title: 'Page inside',
@@ -373,9 +389,45 @@ function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: Tree
     ];
     return [...filterSuggestionItems([...getDefaultReactSlashMenuItems(editor)], query), ...custom.filter((c) => c.group === 'Link to page' || filterSuggestionItems([c as never], query).length)];
   };
+}
 
+/** Preview only: a plain editor that saves each change as a version through the same API. */
+function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void }) {
+  const editor = useCreateBlockNote({
+    initialContent: page.content.length ? (page.content as never) : undefined,
+    uploadFile: (file: File) =>
+      new Promise<string>((ok, bad) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result));
+        r.onerror = () => bad(r.error);
+        r.readAsDataURL(file);
+      }),
+  });
+  const rev = useRef(page.head_rev);
+  const timer = useRef<number | undefined>(undefined);
+  const save = async () => {
+    window.clearTimeout(timer.current);
+    try {
+      const r = await api.save(page.id, { baseRev: rev.current, content: editor.document as never, clientId });
+      rev.current = r.rev;
+      onSaveState('local', 'Saved in this browser. The preview keeps notes on this device only.');
+    } catch (e) {
+      onSaveState('error', (e as Error).message);
+    }
+  };
+  useEffect(() => () => { if (timer.current) void save(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const slashItems = makeSlashItems(editor, page, tree, onTreeChange);
   return (
-    <BlockNoteView editor={editor} theme="light" slashMenu={false}>
+    <BlockNoteView
+      editor={editor}
+      theme="light"
+      slashMenu={false}
+      onChange={() => {
+        onSaveState('saving');
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => void save(), 600);
+      }}
+    >
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
     </BlockNoteView>
   );

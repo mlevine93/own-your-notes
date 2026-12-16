@@ -37,3 +37,9 @@ Run `.claude/skills/verify/SKILL.md` before every commit. Progress and next step
 - src/server/collab.ts: live editing (Hocuspocus/Yjs over /collab WebSocket). Saves merged state as normal revisions.
 - src/web: React app. Page body syncs through Yjs with an IndexedDB copy; titles/database values go through PATCH with a localStorage queue (api.ts MetaSaver).
 - test: vitest. e2e: Playwright.
+
+## In-browser preview (src/demo)
+- `npm run build:demo` → dist/demo: the real web app plus the real store.ts + routes.ts running on SQLite WebAssembly (@sqlite.org/sqlite-wasm, has FTS5), notes kept in localStorage (kvvfs). Published privately for Mack as a claude.ai artifact.
+- That's why routes.ts, schema.ts and text.ts must stay free of Node-only imports. Node-only routes (files, import, export, markdown, csv, status) stay in app.ts.
+- Preview differences are behind `DEMO` (src/web/demo.ts, set at build time): in-memory routing, plain editor saving via PUT (no Yjs), import/backups hidden.
+- Check it: serve dist/demo and run `node scripts/demo-check.mjs`.

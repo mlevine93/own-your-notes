@@ -9,7 +9,8 @@
     "start": "node dist/server.js",
     "dev": "tsx watch src/server/index.ts",
     "typecheck": "tsc -p .",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "build:demo": "vite build -c vite.demo.config.ts"
   },
   "keywords": [],
   "author": "",
@@ -40,6 +41,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
+    "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
     "@types/better-sqlite3": "^9.6.0",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",
