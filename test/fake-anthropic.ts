@@ -52,6 +52,8 @@ export function reply(body: any): { text?: string; tool?: { name: string; input:
 
 export function fakeAnthropic(port: number) {
   const seen: Seen[] = [];
+  // Token counts every answer reports. Tests change these to check the AI meter.
+  const usage = { input_tokens: 10, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   const server = http.createServer((req, res) => {
     if (req.url === '/health') return res.end('ok');
     let raw = '';
@@ -85,14 +87,14 @@ export function fakeAnthropic(port: number) {
         ? [{ type: 'tool_use', id: 'toolu_' + seen.length, name: r.tool.name, input: r.tool.input }]
         : [{ type: 'text', text: r.text ?? '' }];
       const stop = r.tool ? 'tool_use' : 'end_turn';
-      const message = { id: 'msg_' + seen.length, type: 'message', role: 'assistant', model: body.model, content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } };
+      const message = { id: 'msg_' + seen.length, type: 'message', role: 'assistant', model: body.model, content, stop_reason: stop, stop_sequence: null, usage: { ...usage } };
       if (!body.stream) {
         res.setHeader('Content-Type', 'application/json');
         return res.end(JSON.stringify(message));
       }
       res.setHeader('Content-Type', 'text/event-stream');
       const ev = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
-      ev('message_start', { message: { ...message, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } });
+      ev('message_start', { message: { ...message, content: [], stop_reason: null, usage: { ...usage, output_tokens: 0 } } });
       if (r.tool) {
         ev('content_block_start', { index: 0, content_block: { type: 'tool_use', id: (content[0] as { id: string }).id, name: r.tool.name, input: {} } });
         ev('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(r.tool.input) } });
@@ -104,12 +106,12 @@ export function fakeAnthropic(port: number) {
         for (let i = 0; i < t.length; i += step) ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: t.slice(i, i + step) } });
       }
       ev('content_block_stop', { index: 0 });
-      ev('message_delta', { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 10 } });
+      ev('message_delta', { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: usage.output_tokens } });
       ev('message_stop', {});
       res.end();
     });
   });
-  return { server, seen, listen: () => new Promise<void>((ok) => server.listen(port, '127.0.0.1', () => ok())) };
+  return { server, seen, usage, listen: () => new Promise<void>((ok) => server.listen(port, '127.0.0.1', () => ok())) };
 }
 
 // `npx tsx test/fake-anthropic.ts 3920` runs it on its own (Playwright starts it this way).

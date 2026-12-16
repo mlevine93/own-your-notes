@@ -777,3 +777,7 @@ button.rel-cell:hover { background: var(--accent-tint); }
 /* Touch screens have no keyboard shortcuts to show in the / menu, and the page tools stay one word per line. */
 @media (hover: none) { .bn-mt-suggestion-menu-item-section[data-position="right"] { display: none; } }
 @media (max-width: 640px) { .head-actions { flex-wrap: wrap; } .head-actions .btn-quiet { white-space: nowrap; } }
+/* AI: this month's use */
+.ai-meter { height: 10px; border-radius: 999px; background: var(--accent-tint, #ffe9e0); overflow: hidden; margin: 4px 0 8px; }
+.ai-meter > span { display: block; height: 100%; background: var(--accent, #ff7849); }
+.api-row > label { flex: 1 1 100%; }

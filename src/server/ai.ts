@@ -22,6 +22,47 @@ export const MODELS = [
 ] as const;
 const DEFAULT_MODEL = 'claude-opus-5-5';
 
+// US dollars per million tokens, from platform.claude.com/docs/en/about-claude/pricing (read 2026-12-16).
+// Cache writes (5-minute) cost 1.25x the input price. Haiku 5.5 costs more once a prompt passes 100,000 tokens.
+type Price = { in: number; out: number; cacheRead: number };
+export const PRICES: Record<string, Price & { long?: Price }> = {
+  'claude-opus-5-5': { in: 4, out: 20, cacheRead: 0.2 },
+  'claude-sonnet-5-5': { in: 2, out: 10, cacheRead: 0.1 },
+  'claude-haiku-5-5': { in: 0.1, out: 0.5, cacheRead: 0.01, long: { in: 0.5, out: 2.5, cacheRead: 0.05 } },
+};
+// A model we don't list (a server-side fallback, say) is counted at Opus 4.8 prices ($5 / $25), the
+// dearest fallback the API picks, so the meter errs toward stopping early rather than late.
+const UNKNOWN_PRICE: Price = { in: 5, out: 25, cacheRead: 0.5 };
+
+export type Usage = { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null };
+
+/** What one answer cost, in millionths of a US dollar. */
+export function costMicro(model: string, u: Usage): number {
+  const inT = u.input_tokens ?? 0, outT = u.output_tokens ?? 0, rd = u.cache_read_input_tokens ?? 0, wr = u.cache_creation_input_tokens ?? 0;
+  const known = PRICES[model];
+  const p: Price = !known ? UNKNOWN_PRICE : known.long && inT + rd + wr > 100_000 ? known.long : known;
+  // tokens x $/million = millionths of a dollar
+  return Math.ceil(inT * p.in + outT * p.out + rd * p.cacheRead + wr * p.in * 1.25);
+}
+
+/** Thrown when the person has used this month's AI allowance. */
+export class LimitReached extends BadRequest {}
+
+const month = (t = Date.now()) => new Date(t).toISOString().slice(0, 7); // "2026-12", UTC
+const nextMonth = (t = Date.now()) => {
+  const d = new Date(t);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+};
+const envLimit = () => {
+  const v = process.env.OYN_AI_MONTHLY_LIMIT_USD;
+  if (v === undefined || v.trim() === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+/** Hosted mode: the host supplies the key and model and sets the limit; people can't change them. */
+const managed = () => process.env.OYN_AI_MANAGED === '1';
+
+
 export type AiDeps = {
   store: Store;
   dataDir: string;
@@ -34,7 +75,7 @@ export type AiDeps = {
 };
 
 /** Server-wide AI settings (data/ai.json). `shared: false` = people without their own key can't use the server's. */
-type Settings = { apiKey?: string; model?: string; shared?: boolean };
+type Settings = { apiKey?: string; model?: string; shared?: boolean; monthlyLimitUsd?: number };
 
 const KEY_RE = /^[\x21-\x7e]{20,300}$/;
 const checkKey = (k: unknown): string => {
@@ -72,19 +113,62 @@ export class Ai {
   }
   /** The server's own key (the admin's), from AI settings or OYN_ANTHROPIC_API_KEY. */
   key() {
+    if (managed()) return process.env.OYN_ANTHROPIC_API_KEY || '';
     return this.read().apiKey || process.env.OYN_ANTHROPIC_API_KEY || '';
   }
   model() {
+    const ok = (m: unknown) => MODELS.some((x) => x.id === m);
+    const env = process.env.OYN_AI_MODEL;
+    if (managed() && ok(env)) return env as string;
     const m = this.read().model;
-    return MODELS.some((x) => x.id === m) ? (m as string) : DEFAULT_MODEL;
+    return ok(m) ? (m as string) : ok(env) ? (env as string) : DEFAULT_MODEL;
   }
   shared() {
-    return this.read().shared !== false;
+    return managed() || this.read().shared !== false;
+  }
+
+  // ----- monthly allowance (for requests on the server's key; a person's own key is theirs to pay) -----
+  /** Dollars per person per month, or null for no limit. A limit set by the host (environment) wins. */
+  limitUsd(): number | null {
+    const e = envLimit();
+    if (e !== null) return e;
+    const s = this.read().monthlyLimitUsd;
+    return typeof s === 'number' && s >= 0 ? s : null;
+  }
+  /** What this person has used this month on the server's key. */
+  usage(who: AiCaller = NOBODY) {
+    const r = this.deps.store.db.prepare('SELECT calls, cost_micro FROM ai_usage WHERE month = ? AND who = ?').get(month(), who.userId ?? '') as { calls: number; cost_micro: number } | undefined;
+    const limit = this.limitUsd();
+    const spent = (r?.cost_micro ?? 0) / 1e6;
+    return { calls: r?.calls ?? 0, spentUsd: Math.round(spent * 10000) / 10000, limitUsd: limit, percent: limit ? Math.min(100, Math.round((spent / limit) * 100)) : null, resetsOn: nextMonth() };
+  }
+  /** Throws once the person's allowance is used up. */
+  allow(who: AiCaller = NOBODY) {
+    const u = this.usage(who);
+    if (u.limitUsd !== null && u.spentUsd >= u.limitUsd) {
+      const when = new Date(u.resetsOn + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+      throw new LimitReached(`You’ve used this month’s AI allowance. It resets on ${when}. Your notes are fine and everything else keeps working.`);
+    }
+  }
+  /** Adds one answer's cost to the person's month. */
+  record(msg: { model?: string; usage?: Usage | null }, who: AiCaller = NOBODY) {
+    if (!msg?.usage) return;
+    const u = msg.usage;
+    const cost = costMicro(msg.model || this.model(), u);
+    this.deps.store.db
+      .prepare(
+        `INSERT INTO ai_usage (month, who, calls, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_micro)
+         VALUES (?, ?, 1, ?, ?, ?, ?, ?)
+         ON CONFLICT(month, who) DO UPDATE SET calls = calls + 1, input_tokens = input_tokens + excluded.input_tokens,
+           output_tokens = output_tokens + excluded.output_tokens, cache_read_tokens = cache_read_tokens + excluded.cache_read_tokens,
+           cache_write_tokens = cache_write_tokens + excluded.cache_write_tokens, cost_micro = cost_micro + excluded.cost_micro`,
+      )
+      .run(month(), who.userId ?? '', u.input_tokens ?? 0, u.output_tokens ?? 0, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0, cost);
   }
 
   /** Which key and model a request from this person uses: their own key first, then the server's if it's shared. */
   pick(who: AiCaller = NOBODY): { apiKey: string; model: string; source: 'yours' | 'server' } | null {
-    const mine = who.accounts && who.userId ? this.keys.get(who.userId) : null;
+    const mine = who.accounts && who.userId && !managed() ? this.keys.get(who.userId) : null;
     if (mine) return { apiKey: mine.apiKey, model: MODELS.some((x) => x.id === mine.model) ? (mine.model as string) : this.model(), source: 'yours' };
     const server = this.key();
     if (server && (!who.accounts || who.admin || this.shared())) return { apiKey: server, model: this.model(), source: 'server' };
@@ -109,12 +193,23 @@ export class Ai {
       mine: mine ? { keyHint: mine.keyHint, model: mine.model, broken: mine.broken } : null,
       // Kept for older screens: the key a request would use, when the person may see it.
       fromEnv: use?.source === 'server' && !this.read().apiKey && !!process.env.OYN_ANTHROPIC_API_KEY,
-      keyHint: use?.source === 'yours' ? mine?.keyHint ?? null : seeServer && k ? `…${k.slice(-4)}` : null,
+      keyHint: use?.source === 'yours' ? mine?.keyHint ?? null : seeServer && k && !managed() ? `…${k.slice(-4)}` : null,
+      // Hosted plan: AI included, nothing to set up. The allowance counts requests on the server's key.
+      managed: managed(),
+      limitFromHost: envLimit() !== null,
+      usage: this.usage(who),
     };
   }
   /** Server settings: the admin's key, the default model, and whether others may use the key. */
-  save(b: { apiKey?: unknown; model?: unknown; shared?: unknown }, who: AiCaller = NOBODY) {
+  save(b: { apiKey?: unknown; model?: unknown; shared?: unknown; monthlyLimitUsd?: unknown }, who: AiCaller = NOBODY) {
+    if (managed() && (b.apiKey !== undefined || b.model !== undefined || b.shared !== undefined)) throw new BadRequest('AI is included with your plan, so the key and model are set for you.');
+    if (b.monthlyLimitUsd !== undefined && envLimit() !== null) throw new BadRequest('The monthly limit is set by whoever runs this server.');
     const cur = this.read();
+    if (b.monthlyLimitUsd !== undefined) {
+      if (b.monthlyLimitUsd === null || b.monthlyLimitUsd === '') delete cur.monthlyLimitUsd;
+      else if (typeof b.monthlyLimitUsd !== 'number' || !Number.isFinite(b.monthlyLimitUsd) || b.monthlyLimitUsd < 0 || b.monthlyLimitUsd > 100000) throw new BadRequest('The monthly limit is a dollar amount, like 5.');
+      else cur.monthlyLimitUsd = Math.round(b.monthlyLimitUsd * 100) / 100;
+    }
     if (b.apiKey !== undefined) {
       if (b.apiKey === null || b.apiKey === '') delete cur.apiKey;
       else cur.apiKey = checkKey(b.apiKey);
@@ -129,6 +224,7 @@ export class Ai {
   }
   /** A person's own key and model. */
   saveMine(b: { apiKey?: unknown; model?: unknown }, who: AiCaller) {
+    if (managed()) throw new BadRequest('AI is included with your plan, so there’s no key to add.');
     if (!who.accounts || !who.userId) throw new BadRequest('Personal keys are for when accounts are on. Use the server key in AI settings.');
     if (b.apiKey !== undefined) {
       if (b.apiKey === null || b.apiKey === '') this.keys.remove(who.userId);
@@ -154,7 +250,15 @@ export class Ai {
     // This runs on the server, never in a browser. The Markdown converter loads jsdom, which puts a fake
     // `window` on the server's globals; the SDK sees it and would refuse to start without this flag.
     const client = new Anthropic({ apiKey: use.apiKey, baseURL: this.deps.baseURL, maxRetries: 2, dangerouslyAllowBrowser: true });
-    return { client, base: (effort: 'low' | 'medium' | 'high') => this.base(effort, use.model), source: use.source };
+    const metered = use.source === 'server';
+    return {
+      client,
+      base: (effort: 'low' | 'medium' | 'high') => this.base(effort, use.model),
+      source: use.source,
+      // Call allow() before each request to Claude and record() after it. Only the server's key is metered.
+      allow: () => metered && this.allow(who),
+      record: (msg: { model?: string; usage?: Usage | null }) => metered && this.record(msg, who),
+    };
   }
 
   /** Request fields shared by every call: model, effort, and server-side fallback where the model has it. */
@@ -274,7 +378,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     if (access && !access.admin(c)) throw new Forbidden('Only the person who runs this server can change the server’s AI key. Add your own key instead.');
   };
   app.get('/api/ai/settings', (c) => c.json(ai.settings(caller(c))));
-  app.put('/api/ai/settings', async (c) => (adminOnly(c), c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown; shared?: unknown }, caller(c)))));
+  app.put('/api/ai/settings', async (c) => (adminOnly(c), c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown; shared?: unknown; monthlyLimitUsd?: unknown }, caller(c)))));
   // Anyone signed in: their own key and model.
   app.put('/api/ai/my-key', async (c) => c.json(ai.saveMine((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown }, caller(c))));
 
@@ -282,7 +386,9 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
   app.post('/api/ai/test', async (c) => {
     try {
       const s = ai.session(caller(c));
+      s.allow();
       const r = await s.client.beta.messages.create({ ...s.base('low'), max_tokens: 200, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] });
+      s.record(r);
       return c.json({ ok: true, model: r.model, source: s.source });
     } catch (e) {
       return c.json({ ok: false, error: explainAi(e) }, 200);
@@ -304,7 +410,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     const b = (await c.req.json().catch(() => ({}))) as { question?: unknown; pageId?: unknown; history?: unknown };
     const question = typeof b.question === 'string' ? b.question.trim() : '';
     if (!question || question.length > 4000) throw new BadRequest('Ask a question (up to 4,000 characters).');
-    const { client, base } = ai.session(caller(c));
+    const { client, base, allow, record } = ai.session(caller(c));
     const notes = ai.notes();
     const pageId = typeof b.pageId === 'string' ? b.pageId : null;
     const history = Array.isArray(b.history)
@@ -363,12 +469,14 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
       ];
 
       for (let turn = 0; turn < 5; turn++) {
+        allow();
         const stream = client.beta.messages.stream(
           { ...base('medium'), max_tokens: 32000, system: ASK_SYSTEM, messages, tools },
           { signal },
         );
         stream.on('text', (t) => send({ type: 'text', text: t }));
         const msg = await stream.finalMessage();
+        record(msg);
         if (msg.stop_reason === 'refusal') {
           send({ type: 'text', text: (turn || msg.content.some((x) => x.type === 'text') ? '\n\n' : '') + REFUSED });
           return;
@@ -405,7 +513,8 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     } catch (e) {
       throw new BadRequest((e as Error).message);
     }
-    const { client, base } = ai.session(caller(c));
+    const { client, base, allow, record } = ai.session(caller(c));
+    allow();
 
     return ndjson(async (send, signal) => {
       const stream = client.beta.messages.stream(
@@ -414,6 +523,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
       );
       stream.on('text', (t) => send({ type: 'text', text: t }));
       const msg = await stream.finalMessage();
+      record(msg);
       if (msg.stop_reason === 'refusal') throw new BadRequest(REFUSED);
       if (msg.stop_reason === 'max_tokens') send({ type: 'text', text: '\n\n[Stopped: the answer reached its length limit.]' });
     }, c.req.raw.signal);
@@ -432,23 +542,26 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     if (!schema) throw new BadRequest('AI can fill text, number, checkbox, date, select, status, multi-select, link, email and phone columns.');
     const instruction = typeof b.instruction === 'string' ? b.instruction.trim().slice(0, 2000) : '';
     if (!instruction) throw new BadRequest('Say what AI should put in this column, for example “One-line summary of the page”.');
-    const { client, base } = ai.session(caller(c));
+    const { client, base, allow, record } = ai.session(caller(c));
     const notes = ai.notes();
     const onlyEmpty = b.onlyEmpty !== false;
     const wanted = Array.isArray(b.rowIds) ? new Set(b.rowIds.filter((x): x is string => typeof x === 'string')) : null;
     const all = ai.store.database(dbId).rows as { id: string; title: string; props: Record<string, unknown> }[];
     const rows = all.filter((r) => (!wanted || wanted.has(r.id)) && can(c, r.id, 'edit') && (!onlyEmpty || isEmptyValue(r.props?.[col.id])));
     if (rows.length > 500) throw new BadRequest('That’s more than 500 rows. Filter the view or fill in parts.');
+    allow();
 
     return ndjson(async (send, signal) => {
       send({ type: 'start', total: rows.length });
       let next = 0;
       let done = 0;
       let failed = 0;
+      let limit: LimitReached | null = null;
       const worker = async () => {
-        while (next < rows.length && !signal.aborted) {
+        while (next < rows.length && !signal.aborted && !limit) {
           const row = rows[next++];
           try {
+            allow();
             const page = pageText(await notes.get(row.id, { rowLimit: 0 }));
             const msg = await client.beta.messages.create(
               {
@@ -460,6 +573,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
               },
               { signal },
             );
+            record(msg);
             if (msg.stop_reason === 'refusal') throw new BadRequest(REFUSED);
             const t = msg.content.find((x) => x.type === 'text');
             const value = t && t.type === 'text' ? (JSON.parse(t.text) as { value: unknown }).value : null;
@@ -467,6 +581,10 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
             send({ type: 'row', id: row.id, title: row.title, value });
           } catch (e) {
             if (signal.aborted) return;
+            if (e instanceof LimitReached) {
+              limit = e;
+              return;
+            }
             failed++;
             send({ type: 'row', id: row.id, title: row.title, error: explainAi(e) });
           }
@@ -474,6 +592,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
         }
       };
       await Promise.all([worker(), worker(), worker()]);
+      if (limit) throw limit;
     }, c.req.raw.signal);
   });
 }

@@ -305,6 +305,20 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX access_requests_page ON access_requests(page_id, decided_at);
   `,
+  `
+  -- What AI on the server's key cost each person each month, so a monthly allowance can be kept (hosted plan, or a self-hoster's own cap).
+  CREATE TABLE ai_usage (
+    month              TEXT NOT NULL,                 -- "2026-12" (UTC)
+    who                TEXT NOT NULL,                 -- user id, or '' when accounts are off
+    calls              INTEGER NOT NULL DEFAULT 0,
+    input_tokens       INTEGER NOT NULL DEFAULT 0,
+    output_tokens      INTEGER NOT NULL DEFAULT 0,
+    cache_read_tokens  INTEGER NOT NULL DEFAULT 0,
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_micro         INTEGER NOT NULL DEFAULT 0,    -- millionths of a US dollar, at list prices
+    PRIMARY KEY (month, who)
+  );
+  `,
 ];
 
 export function migrate(db: Migratable) {
