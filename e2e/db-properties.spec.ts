@@ -265,3 +265,31 @@ test('a row page shows its properties and edits a status there', async ({ page }
   await page.goto('/p/' + sheetId);
   await expect(rows(page).first().locator('.pill.status-done')).toHaveText('Done');
 });
+
+test('renaming a select option renames it in the rows that use it', async ({ page }) => {
+  const id = await newDatabase(page, 'Chores');
+  await addColumn(page, 'Priority', 'select', (p) => p.getByLabel('Options, one per line').fill('High\nLow'));
+  const d0 = await getDb(page, id);
+  const pri = colId(d0, 'Priority');
+  // Rows made through the API so the test is about the rename, not the cell editor.
+  for (const [title, v] of [['Dishes', 'High'], ['Dust', 'Low']]) {
+    const r = await page.request.post('/api/pages', { data: { parentId: id, title, props: { [pri]: v } } });
+    expect(r.ok()).toBeTruthy();
+  }
+  await page.reload();
+  await expect(rows(page)).toHaveCount(2);
+  await page.getByRole('button', { name: 'Edit column Priority' }).click();
+  await page.getByLabel('Options, one per line').fill('Urgent\nLow');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.modal')).toHaveCount(0);
+  await expect.poll(async () => rowOf(await getDb(page, id), 'Dishes').props[pri]).toBe('Urgent');
+  const d = await getDb(page, id);
+  expect(rowOf(d, 'Dishes').props[pri]).toBe('Urgent');
+  expect(rowOf(d, 'Dust').props[pri]).toBe('Low');
+  expect(d.page.schema.find((c: any) => c.id === pri).options).toEqual(['Urgent', 'Low']);
+  await page.reload();
+  // Select cells are inputs with the options as suggestions.
+  const shown = page.locator(`.db-table tbody input[list="opts-${pri}"]`);
+  await expect(shown).toHaveCount(2);
+  expect((await shown.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).sort()).toEqual(['Low', 'Urgent']);
+});

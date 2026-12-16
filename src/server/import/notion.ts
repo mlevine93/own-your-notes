@@ -36,6 +36,8 @@ export type ImportReport = {
   pages: number;
   databases: number;
   rows: number;
+  /** Databases placed inside their page, as in Notion. */
+  inlineDatabases: number;
   attachments: number;
   warnings: string[];
   format: 'markdown' | 'html' | 'mixed' | 'empty';
@@ -151,7 +153,7 @@ export class NotionImporter {
   private byPath = new Map<string, Node>(); // abs file path -> node
   private attached = new Map<string, string>(); // abs file path -> url
   private order = new Map<string, number>();
-  report: ImportReport = { rootId: null, pages: 0, databases: 0, rows: 0, attachments: 0, warnings: [], format: 'empty', columns: [] };
+  report: ImportReport = { rootId: null, pages: 0, databases: 0, rows: 0, inlineDatabases: 0, attachments: 0, warnings: [], format: 'empty', columns: [] };
   private sawMd = false;
   private sawHtml = false;
 
@@ -346,7 +348,33 @@ export class NotionImporter {
       blocks = [{ type: 'codeBlock', props: { language: 'text' }, content: [{ type: 'text', text: raw, styles: {} }] as never }];
     }
     rewriteUrls(blocks, (url) => this.resolveLink(url, baseDir, n.newId));
+    this.embedChildDatabases(blocks, n);
     return { blocks, propLines };
+  }
+
+  /**
+   * Notion's export writes a database that sits inside a page as a line holding only a link
+   * to it. That line becomes a database block, so the table shows in the page as it did in
+   * Notion. Only this page's own databases: a lone link to a database elsewhere stays a link.
+   * The database itself is imported as usual either way, so nothing can be lost here.
+   */
+  private embedChildDatabases(blocks: Block[], n: Node): void {
+    const mine = new Map<string, Node>();
+    for (const c of this.nodes.values()) if (c.kind === 'database' && c.parentKey === n.key) mine.set(`/p/${c.newId}`, c);
+    if (!mine.size) return;
+    const walk = (bs: Block[]) => {
+      for (let i = 0; i < bs.length; i++) {
+        const b = bs[i];
+        const parts = Array.isArray(b.content) ? (b.content as { type?: string; href?: string; content?: unknown }[]) : null;
+        const only = parts?.filter((p) => !(p.type === 'text' && !String((p as { text?: string }).text ?? '').trim()));
+        const db = b.type === 'paragraph' && only?.length === 1 && only[0].type === 'link' ? mine.get(only[0].href ?? '') : undefined;
+        if (db && !b.children?.length) {
+          bs[i] = { type: 'database', props: { dbId: db.newId, viewId: '' }, children: [] } as unknown as Block;
+          this.report.inlineDatabases++;
+        } else if (b.children?.length) walk(b.children);
+      }
+    };
+    walk(blocks);
   }
 
   /** Read just the "Key: Value" lines under a Markdown row page's title. */

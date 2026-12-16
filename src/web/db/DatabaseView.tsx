@@ -139,11 +139,14 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
   };
 
   const saveSchema = async (next: Column[]) => {
-    setSchema(next);
+    const renamed = next.some((c) => c.renames);
+    // Renames are sent once; they must not be sent again with a later save.
+    setSchema(next.map(({ renames: _r, ...c }) => c));
     try {
       await api.setSchema(id, next);
-      // The server may have paired a two-way relation (new column ids on both sides); use its version.
-      if (next.some((c) => c.type === 'relation') || next.length !== schema.length) await load();
+      // The server may have paired a two-way relation (new column ids on both sides) or renamed
+      // option values in rows; use its version.
+      if (renamed || next.some((c) => c.type === 'relation') || next.length !== schema.length) await load();
     } catch (e) {
       setErr((e as Error).message);
       void load();

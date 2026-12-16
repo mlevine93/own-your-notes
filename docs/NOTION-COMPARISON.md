@@ -62,11 +62,12 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Drag on phones | Yes | Board cards get a "Move to" picker on touch screens; calendar drag is desktop-only | Partial (picker not covered by a test) |
 | Property types | ~20 | Text, number (number, %, currency formats), checkbox, date (with time and end date), select, multi-select, status, person, files, URL, email, phone, relation, rollup, formula, created time, edited time | Have (unit + browser tests). Missing: unique ID, button, verification, created by / edited by |
 | Multi-select | Yes | Pick or add options from the cell | Have (browser test) |
+| Rename an option | Yes | Renaming a select, multi-select or status option updates every row and saved filter that uses it; each changed row keeps its old value in history | Have (unit + browser test) |
 | Relation | Yes | Link rows from any database; one-way or two-way (the other database gets a paired column kept in step, each change saved as a version); CSV and Markdown copies show titles | Have (browser + unit test) |
 | Person, rollup, formula, files, status | Yes | Formula: Notion formulas 2.0 subset (if/ifs/let/map/filter, dates, text, lists, prop(), relations). Rollup: 23 calculations. Status: To-do / In progress / Complete groups. Files: uploads and links. Person: names | Partial: Person is free-text names, not workspace accounts yet (waits on the teams work) |
 | Sort, filter, group | Saved per view | Filter builder with and/or groups, relative dates (today, next week...), multi-level sort, group by any property with collapsible groups, column calculations (sum, average, % checked...), all saved per view | Have (unit + browser tests) |
 | Rows are pages | Yes | Yes | Have |
-| Inline databases | Yes | Type /database in any page: a full database lives inside the page with every view. Markdown copy of the page includes its table | Partial: Notion zip import doesn't recreate inline databases inside pages yet |
+| Inline databases | Yes | Type /database in any page: a full database lives inside the page with every view. Markdown copy of the page includes its table. Notion import (zip and account) puts inline databases back inside their page | Have (unit + browser tests; zip case tested on a hand-built export laid out like Notion's, the real fixture has none) |
 | Large databases | Users report slowdowns at ~5,000-10,000 rows ([review](https://dev.to/onsen/notion-review-2026-honest-opinion-after-3-years-of-daily-use-3322)) | Loads all rows at once; not measured past 270 | Unknown |
 
 ## 5. Collaboration and sharing

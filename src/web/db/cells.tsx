@@ -2,7 +2,7 @@ import { flushSync } from 'react-dom';
 // Database cells (one editor per property type) and the column editor.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Computer, cellText, kindOf, ROLLUP_FNS, STATUS_DEFAULT, STATUS_GROUP_LABEL, splitRange, dateText,
+  Computer, cellText, kindOf, ROLLUP_FNS, STATUS_DEFAULT, STATUS_GROUP_LABEL, splitRange, dateText, optionRenames,
   type Column, type DbInfo, type FileRef, type NumberFormat, type RollupFn, type StatusGroup,
 } from '../../shared/dbcore';
 import { parseFormula, FUNCTION_NAMES } from '../../shared/formula';
@@ -605,6 +605,8 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
           if (!name.trim() || blocked) return;
           const c: Column = { ...col, name: name.trim(), type };
           if (type === 'select' || type === 'multi_select') c.options = opts.split('\n').map((s) => s.trim()).filter(Boolean);
+          const renames: Record<string, string> = {};
+          if ((type === 'select' || type === 'multi_select') && col.type === type) Object.assign(renames, optionRenames(col.options ?? [], c.options ?? []));
           if (type === 'status') {
             const groups: Record<string, StatusGroup> = {};
             const options: string[] = [];
@@ -617,7 +619,17 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
             }
             c.options = options.length ? options : [...STATUS_DEFAULT.options];
             c.groups = options.length ? groups : { ...STATUS_DEFAULT.groups };
+            if (col.type === 'status') {
+              const before = statusSetup(col);
+              for (const g of ['todo', 'doing', 'done'] as StatusGroup[]) {
+                const was = before.options.filter((o) => (before.groups[o] ?? 'todo') === g);
+                const now = c.options.filter((o) => c.groups![o] === g);
+                Object.assign(renames, optionRenames(was, now));
+              }
+            }
           }
+          if (Object.keys(renames).length) c.renames = renames;
+          else delete c.renames;
           if (type === 'relation') {
             c.relation = rel;
             if (twoWay) {

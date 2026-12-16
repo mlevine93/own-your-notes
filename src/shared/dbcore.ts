@@ -22,6 +22,9 @@ export type Column = {
   options?: string[];
   /** status: which group each option belongs to */
   groups?: Record<string, StatusGroup>;
+  /** select, multi_select, status: options renamed in this save, old name to new. The server
+   *  updates every row that uses them, then drops this field; it is never stored. */
+  renames?: Record<string, string>;
   /** relation: the database whose rows this column links to */
   relation?: string;
   /** relation: the paired column in the other database (two-way relation) */
@@ -789,3 +792,18 @@ export function validateView(v: View): string | null {
 }
 
 export { FormulaError };
+
+/**
+ * Options edited as a list, one per line: a line whose text changed in place is a rename.
+ * Only when the list keeps its length (an added or removed line makes position meaningless),
+ * and never when the old name is still in the list or the new one already was.
+ */
+export function optionRenames(before: string[], after: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (before.length !== after.length) return out;
+  before.forEach((b, i) => {
+    const a = after[i];
+    if (a && b !== a && !after.includes(b) && !before.includes(a)) out[b] = a;
+  });
+  return out;
+}

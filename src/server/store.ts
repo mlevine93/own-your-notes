@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import type { DB } from './db.js';
 import { blocksToText, type Block } from './text.js';
 
-import { validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type DbInfo, type DbRow } from '../shared/dbcore.js';
+import { validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
 export type { Column, ColumnType, PropValue, View, DbInfo, DbRow };
 const DEFAULT_VIEWS: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
 
@@ -322,6 +322,15 @@ export class Store extends EventEmitter {
     schema = schema.map((c) => ({ ...c }));
     const old: Column[] = r.schema ? JSON.parse(r.schema) : [];
     const backfill: Column[] = [];
+    // Renamed options: rows that use the old name get the new one (each row change is a version).
+    const renames = new Map<string, Record<string, string>>();
+    for (const c of schema) {
+      const map = c.renames;
+      delete c.renames;
+      if (!map || typeof map !== 'object' || !['select', 'multi_select', 'status'].includes(c.type)) continue;
+      const clean = Object.fromEntries(Object.entries(map).filter(([a, b]) => typeof a === 'string' && typeof b === 'string' && a !== b && b.trim()));
+      if (Object.keys(clean).length && old.some((o) => o.id === c.id)) renames.set(c.id, clean);
+    }
     this.db.transaction(() => {
       for (const c of schema) {
         if (c.type !== 'relation') {
@@ -359,6 +368,38 @@ export class Store extends EventEmitter {
       }
       // Removing a column never deletes row values; they stay in props and come back if re-added.
       this.db.prepare('UPDATE pages SET schema = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(schema), this.now(), id);
+      if (renames.size) for (const row of this.children(id)) {
+        if (!row.props) continue;
+        const props = JSON.parse(row.props) as Record<string, PropValue>;
+        let changed = false;
+        for (const [colId, map] of renames) {
+          const v = props[colId];
+          if (typeof v === 'string' && map[v] !== undefined) {
+            props[colId] = map[v];
+            changed = true;
+          } else if (Array.isArray(v) && v.some((x) => typeof x === 'string' && map[x] !== undefined)) {
+            props[colId] = [...new Set((v as string[]).map((x) => map[x] ?? x))];
+            changed = true;
+          }
+        }
+        if (changed) this.saveInner(row.id, { baseRev: row.head_rev, props, clientId: 'rename-option' }, false);
+      }
+      // Saved filters that pick a renamed option keep picking it.
+      if (renames.size && r.views) {
+        const views = JSON.parse(r.views) as View[];
+        let touched = false;
+        const fix = (g: FilterGroup) => {
+          for (const rule of g.rules) {
+            if ('rules' in rule) fix(rule);
+            else if (typeof rule.value === 'string' && renames.get(rule.col)?.[rule.value] !== undefined) {
+              rule.value = renames.get(rule.col)![rule.value];
+              touched = true;
+            }
+          }
+        };
+        for (const v of views) if (v.where) fix(v.where);
+        if (touched) this.db.prepare('UPDATE pages SET views = ? WHERE id = ?').run(JSON.stringify(views), id);
+      }
       // A new two-way relation shows the links that already exist on the other side.
       for (const c of backfill) for (const row of this.children(id)) {
         const props = row.props ? JSON.parse(row.props) : {};
