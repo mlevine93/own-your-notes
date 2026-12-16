@@ -6,6 +6,8 @@ import { Store, NotFound, BadRequest, type Column } from './store.js';
 export type RouteHooks = {
   gen: (id: string) => string | undefined;
   refresh: (id: string) => unknown;
+  /** Write any live-edited words of the page to storage first (no-op without live editing). */
+  flush?: (id: string) => unknown;
   beforeEmptyTrash: () => unknown;
 };
 
@@ -14,10 +16,12 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
   app.get('/api/tree', (c) => c.json(store.tree()));
   app.post('/api/pages', async (c) => {
     const b: any = await c.req.json();
+    const template = b.template === true;
     const page = store.create({
-      parentId: b.parentId ?? null,
+      parentId: template ? null : b.parentId ?? null,
+      template,
       title: typeof b.title === 'string' ? b.title : '',
-      kind: b.kind === 'database' ? 'database' : 'page',
+      kind: b.kind === 'database' && !template ? 'database' : 'page',
       props: b.props ?? null,
       content: Array.isArray(b.content) ? b.content : [],
     });
@@ -62,6 +66,36 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
         : typeof b.position === 'number' ? b.position : undefined;
     store.move(c.req.param('id'), parentId, place);
     return c.json({ ok: true });
+  });
+  app.post('/api/pages/:id/duplicate', async (c) => {
+    const b: any = await c.req.json().catch(() => ({}));
+    await hooks.flush?.(c.req.param('id'));
+    const page = store.duplicate(c.req.param('id'), {
+      asTemplate: b.asTemplate === true,
+      ...(b.parentId !== undefined ? { parentId: typeof b.parentId === 'string' ? b.parentId : null } : {}),
+    });
+    return c.json(page);
+  });
+  app.get('/api/templates', (c) => c.json(store.templates()));
+  // Fill a page from a template. The page's earlier state stays in its History.
+  app.post('/api/pages/:id/apply-template', async (c) => {
+    const b: any = await c.req.json();
+    const id = c.req.param('id');
+    await hooks.flush?.(id);
+    await hooks.flush?.(String(b.templateId));
+    const page = store.get(id);
+    const tpl = store.get(String(b.templateId));
+    if (!tpl.template || tpl.deleted_at) throw new BadRequest('That template is gone');
+    const r = store.save(id, {
+      baseRev: page.head_rev,
+      content: tpl.content,
+      title: page.title || tpl.title,
+      icon: page.icon ?? tpl.icon,
+      cover: page.cover ?? tpl.cover,
+      clientId: 'template',
+    });
+    await hooks.refresh(id);
+    return c.json(r);
   });
   app.post('/api/pages/:id/favorite', async (c) => {
     const b: any = await c.req.json();

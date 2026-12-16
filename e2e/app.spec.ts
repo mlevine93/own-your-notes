@@ -401,6 +401,41 @@ test('reorder pages by dragging above another, Move up/down, and favorites', asy
   await expect(favs).toHaveCount(0);
 });
 
+test('templates: save a page as one, start a new page from it; duplicate a page', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Weekly review');
+  await page.getByLabel('Page title').press('Enter');
+  await page.keyboard.type('Wins this week');
+  await waitSaved(page);
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Save as template' }).click();
+  await expect(page.getByRole('note')).toContainText('This is a template');
+  await expect(page.locator('.crumbs')).toHaveText('Templates');
+  await expect(editor(page)).toContainText('Wins this week');
+  // templates stay out of the page list
+  await expect(page.locator('ul.tree[role=tree] .node', { hasText: 'Weekly review' })).toHaveCount(1);
+  await page.getByRole('link', { name: 'Templates' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Templates' })).toBeVisible();
+  await expect(page.locator('.tpl-row')).toContainText('Weekly review');
+  // a new empty page offers it
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  const chooser = page.getByRole('group', { name: 'Start from a template' });
+  await chooser.getByRole('button', { name: 'Weekly review' }).click();
+  await expect(editor(page)).toContainText('Wins this week');
+  await expect(page.getByLabel('Page title')).toHaveValue('Weekly review');
+  await expect(chooser).toHaveCount(0);
+  await page.reload();
+  await expect(editor(page)).toContainText('Wins this week');
+  await expect(page.locator('ul.tree[role=tree] .node', { hasText: 'Weekly review' })).toHaveCount(2);
+  // Duplicate puts a copy right below
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Duplicate' }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Weekly review (copy)');
+  await expect(editor(page)).toContainText('Wins this week');
+});
+
 // Playwright's dragTo scrolls the target into view after the mouse is down, which cancels an HTML5 drag
 // inside a sideways-scrolling board. Bring both into view first, then move the mouse in steps like a person.
 const dragHtml5 = async (page: Page, src: Locator, dst: Locator) => {

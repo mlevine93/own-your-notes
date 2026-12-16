@@ -6,7 +6,7 @@ import { CollaborationExtension } from '@blocknote/core/yjs';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { IndexeddbPersistence } from 'y-indexeddb';
-import { api, pending, clientId, MetaSaver, type Page, type SaveState, type TreeItem } from './api';
+import { api, pending, clientId, MetaSaver, flushMeta, type Page, type SaveState, type TreeItem } from './api';
 
 const FRAGMENT = 'document-store';
 import { DatabaseView } from './DatabaseView';
@@ -25,6 +25,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [typed, setTyped] = useState(false); // hides the template chooser once you start writing
   useEffect(() => setTitles(tree), [tree]);
 
   useEffect(() => {
@@ -57,10 +58,11 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   if (!page) return <div className="loading">Loading…</div>;
   const crumbs = breadcrumbs(tree, page.id);
   return (
-    <div className="page-wrap">
+    <div className="page-wrap" onInput={(e) => !typed && (e.target as HTMLElement).closest?.('.bn-editor') && setTyped(true)}>
       <div className="page-bar">
         <nav className="crumbs" aria-label="Breadcrumb">
-          {crumbs.map((c, i) => (
+          {!!page.template && <a href="/templates" onClick={(e) => { e.preventDefault(); navigate('/templates'); }}>Templates</a>}
+          {!page.template && crumbs.map((c, i) => (
             <span key={c.id}>
               {i > 0 && <span className="sep">/</span>}
               <a href={`/p/${c.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${c.id}`); }}>{c.title || 'Untitled'}</a>
@@ -68,12 +70,37 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           ))}
         </nav>
         <div className="bar-actions">
-          <FavButton id={page.id} tree={tree} onTreeChange={onTreeChange} />
+          {!page.template && <FavButton id={page.id} tree={tree} onTreeChange={onTreeChange} />}
           <button className="btn-quiet" onClick={() => setShowHistory((v) => !v)}>History</button>
           <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} />
         </div>
       </div>
       {notice && <div className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Dismiss</button></div>}
+      {!!page.template && (
+        <div className="notice tpl-note" role="note">
+          This is a template. New pages made from it start as a copy of what you write here.{' '}
+          <button
+            className="link"
+            onClick={async () => {
+              await flushMeta();
+              const p = await api.duplicate(page.id);
+              onTreeChange();
+              navigate(`/p/${p.id}`);
+            }}
+          >
+            Make a page from it
+          </button>
+        </div>
+      )}
+      {page.kind === 'page' && !page.template && !page.content.length && !typed && (
+        <TemplateChooser
+          pageId={page.id}
+          onApplied={() => {
+            setReloadKey((k) => k + 1);
+            onTreeChange();
+          }}
+        />
+      )}
       <Editor
         key={`${page.id}:${reloadKey}`}
         page={page}
@@ -109,6 +136,44 @@ function breadcrumbs(tree: TreeItem[], id: string) {
     cur = cur.parent_id ? byId.get(cur.parent_id) : undefined;
   }
   return out;
+}
+
+/** On an empty page: start it from one of your templates. */
+function TemplateChooser({ pageId, onApplied }: { pageId: string; onApplied: () => void }) {
+  const [list, setList] = useState<{ id: string; title: string; icon: string | null }[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    api.templates().then((t) => alive && setList(t)).catch(() => undefined);
+    return () => { alive = false; };
+  }, [pageId]);
+  if (!list.length) return null;
+  return (
+    <div className="tpl-choose" role="group" aria-label="Start from a template">
+      <span className="muted small">Start from a template:</span>
+      {list.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          className="btn-secondary btn-small"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await flushMeta();
+              await api.applyTemplate(pageId, t.id);
+              onApplied();
+            } catch (e) {
+              alert((e as Error).message);
+              setBusy(false);
+            }
+          }}
+        >
+          {t.icon ? `${t.icon} ` : ''}{t.title || 'Untitled'}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 function FavButton({ id, tree, onTreeChange }: { id: string; tree: TreeItem[]; onTreeChange: () => void }) {
@@ -160,6 +225,33 @@ function PageMenu({ page, tree, onTreeChange }: { page: Page; tree: TreeItem[]; 
           >
             Add a page inside
           </button>
+          {!page.template && (
+            <button
+              role="menuitem"
+              onClick={async () => {
+                setOpen(false);
+                await flushMeta();
+                const p = await api.duplicate(page.id);
+                onTreeChange();
+                navigate(`/p/${p.id}`);
+              }}
+            >
+              Duplicate
+            </button>
+          )}
+          {page.kind === 'page' && !page.template && (
+            <button
+              role="menuitem"
+              onClick={async () => {
+                setOpen(false);
+                await flushMeta();
+                const p = await api.duplicate(page.id, { asTemplate: true });
+                navigate(`/p/${p.id}`);
+              }}
+            >
+              Save as template
+            </button>
+          )}
           {i >= 0 && (
             <>
               <button role="menuitem" disabled={i === 0} onClick={() => void place(sibs[i - 1].id)}>Move up</button>
