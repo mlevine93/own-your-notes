@@ -40,7 +40,8 @@ function copyOf(b: Ed): Ed {
 
 export function handleKey(editor: Ed, e: KeyboardEvent): boolean {
   const mod = e.metaKey || e.ctrlKey;
-  const typeKeys = isMac() ? e.metaKey && e.altKey && !e.shiftKey : e.ctrlKey && e.shiftKey && !e.altKey;
+  // Notion's keys, plus Cmd/Ctrl+Alt+number on every system (BlockNote's own pattern for 0-3).
+  const typeKeys = (mod && e.altKey && !e.shiftKey) || (!isMac() && e.ctrlKey && e.shiftKey && !e.altKey);
   if (typeKeys && BY_DIGIT[e.code]) {
     const k = BY_DIGIT[e.code];
     for (const b of current(editor)) {

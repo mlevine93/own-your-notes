@@ -3,7 +3,7 @@ import { api, pending, type SaveState, type Section, type Session, type Teamspac
 import { setSessionMe } from './presence';
 import { navigate, usePath } from './router';
 import { DEMO } from './demo';
-import { setTheme, useThemeChoice } from './theme';
+import { setTheme, useThemeChoice, resolvedTheme } from './theme';
 import { PageView } from './PageView';
 import { Inbox, useUnread } from './Inbox';
 import { when } from './HistoryPanel';
@@ -157,10 +157,22 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      // In the editor with text selected, Cmd/Ctrl+K makes a link (the editor handles it and says so).
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !e.defaultPrevented) {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      // Search: Cmd/Ctrl+K, and Cmd/Ctrl+P like Notion (instead of printing).
+      // In the editor with text selected, Cmd/Ctrl+K makes a link (the editor handles it and marks the key used).
+      if ((key === 'k' || key === 'p') && !e.shiftKey && !e.defaultPrevented) {
         e.preventDefault();
         setSearchOpen(true);
+      } else if (key === 'l' && e.shiftKey) {
+        // Dark or light, like Notion's Cmd/Ctrl+Shift+L.
+        e.preventDefault();
+        setTheme(resolvedTheme() === 'dark' ? 'light' : 'dark');
+      } else if ((e.key === '[' || e.key === ']') && !e.shiftKey) {
+        // Back and forward, like Notion's Cmd/Ctrl+[ and ].
+        e.preventDefault();
+        if (e.key === '[') history.back();
+        else history.forward();
       }
     };
     window.addEventListener('keydown', k);
@@ -845,7 +857,7 @@ function Safety() {
         </li>
         <li className="card">
           <strong>3. Daily snapshots</strong>
-          <p className="muted">A full copy of the database once a day in <code>{s.snapshots.dir}</code>. The last 14 are kept.</p>
+          <p className="muted">A full copy of the database once a day in <code>{s.snapshots.dir}</code>. One a day is kept for the last 14 days, plus the 10 newest (copies made by hand or before an import never push out the daily ones).</p>
           <p className="small">{s.snapshots.list.length ? `${s.snapshots.list.length} snapshots, newest ${s.snapshots.list.at(-1).name}` : 'No snapshots yet'}</p>
           <button className="btn-secondary" onClick={async () => { await api.snapshot(); await load(); }}>Take a snapshot now</button>
         </li>

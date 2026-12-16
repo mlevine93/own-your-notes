@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNotionKeys } from './shortcuts';
+import { notionKeys, titleDown } from './notionKeys';
 import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems, FormattingToolbarController, FormattingToolbar, getFormattingToolbarItems, useComponentsContext } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
@@ -45,6 +46,26 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   const [activeThread, setActiveThread] = useState<string | null>(null);
   const docRef = useRef<HTMLDivElement>(null);
   const threads = useThreads(id);
+  // Saving that doesn't finish: if the page went to the trash elsewhere, say so instead of "Saving…" forever.
+  const stuck = useRef(0);
+  const [trashed, setTrashed] = useState(false);
+  useEffect(() => {
+    if (DEMO) return;
+    setTrashed(false);
+    const t = window.setInterval(() => {
+      if (!stuck.current || Date.now() - stuck.current < 4000 || !navigator.onLine) return;
+      api.pageCopy(id).then((p) => setTrashed(!!p.deleted_at), () => undefined);
+    }, 2000);
+    const pushed = (e: Event) => {
+      const d = (e as CustomEvent<{ id: string; trashed: boolean }>).detail;
+      if (d.id === id) setTrashed(d.trashed);
+    };
+    window.addEventListener('oyn-trash', pushed);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('oyn-trash', pushed);
+    };
+  }, [id]);
   useEffect(() => setTitles(tree), [tree]);
   useEffect(() => void loadPeople(), []);
   // Opened from the inbox: show that thread.
@@ -162,6 +183,22 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         </div>
       </div>
       {notice && <div className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Dismiss</button></div>}
+      {trashed && (
+        <div className="notice" role="status">
+          This page was moved to the trash, maybe on another device. What you type here is kept on this device and saved when the page is restored.{' '}
+          <button
+            className="link"
+            onClick={async () => {
+              await api.restore(page.id);
+              setTrashed(false);
+              onTreeChange();
+              setReloadKey((k) => k + 1);
+            }}
+          >
+            Restore page
+          </button>
+        </div>
+      )}
       {!!page.template && (
         <div className="notice tpl-note" role="note">
           This is a template. New pages made from it start as a copy of what you write here.{' '}
@@ -197,6 +234,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         onSaveState={(s, info) => {
           onSaveState(s, info);
           if (s === 'conflict') setNotice(info ?? null);
+          stuck.current = s === 'saving' || s === 'offline' || s === 'local' ? stuck.current || Date.now() : 0;
         }}
         onReload={() => setReloadKey((k) => k + 1)}
         onLive={setProvider}
@@ -546,6 +584,8 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
     // Someone changed who can open or edit this page: load it again with the new access.
     provider.on('stateless', ({ payload }: { payload: string }) => {
       if (payload === 'access-changed') window.location.reload();
+      // Moved to the trash (or back) elsewhere: the page header says so.
+      if (payload === 'trashed' || payload === 'restored') window.dispatchEvent(new CustomEvent('oyn-trash', { detail: { id: page.id, trashed: payload === 'trashed' } }));
     });
     let done = false;
     const go = () => {
@@ -768,6 +808,7 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment }: {
             };
             move();
           }
+          titleDown(e);
         }}
       />
       {page.kind === 'database' && <DatabaseView id={page.id} tree={tree} onTreeChange={onTreeChange} />}
@@ -883,9 +924,11 @@ function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page;
 
   return (
     <>
-      <BlockNoteView editor={editor} theme={theme} slashMenu={false} formattingToolbar={false} editable={canEdit(page)}>
+      <BlockNoteView onKeyDownCapture={canEdit(page) ? notionKeys(editor) : undefined} editor={editor} theme={theme} slashMenu={false} formattingToolbar={false} editable={canEdit(page)}>
         <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
         <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
+        {/* Notion's [[ links a page too. */}
+        <SuggestionMenuController triggerCharacter="[[" getItems={mentionItems(editor, page, tree) as never} />
         <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
       </BlockNoteView>
       {ai.dialog}
@@ -1211,6 +1254,8 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
     >
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
+      {/* Notion's [[ links a page too. */}
+      <SuggestionMenuController triggerCharacter="[[" getItems={mentionItems(editor, page, tree) as never} />
       <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
     </BlockNoteView>
     {ai.dialog}
@@ -1225,17 +1270,25 @@ const canComment = (page: Page) => !page.role || RANK[page.role] >= RANK.comment
 
 /** BlockNote's formatting toolbar, plus Comment on the selected text (also for people who can only comment). */
 function Toolbar({ page, onComment, onAskAi }: { page: Page; onComment: () => void; onAskAi?: () => void }) {
-  return (
-    <FormattingToolbarController
-      formattingToolbar={() => (
-        <FormattingToolbar>
-          {onAskAi && canEdit(page) && <AiButton onClick={onAskAi} />}
-          {getFormattingToolbarItems()}
-          {canComment(page) && !page.template && <CommentButton onComment={onComment} />}
-        </FormattingToolbar>
-      )}
-    />
+  // The toolbar component must keep the same identity across renders: a new one each render
+  // remounts it, which closed the link box (Cmd/Ctrl+K) about a second after it opened.
+  const latest = useRef({ page, onComment, onAskAi });
+  latest.current = { page, onComment, onAskAi };
+  const Bar = useMemo(
+    () =>
+      function OynFormattingToolbar() {
+        const { page: p, onAskAi: askAi } = latest.current;
+        return (
+          <FormattingToolbar>
+            {askAi && canEdit(p) && <AiButton onClick={() => latest.current.onAskAi?.()} />}
+            {getFormattingToolbarItems()}
+            {canComment(p) && !p.template && <CommentButton onComment={() => latest.current.onComment()} />}
+          </FormattingToolbar>
+        );
+      },
+    [],
   );
+  return <FormattingToolbarController formattingToolbar={Bar} />;
 }
 
 function CommentButton({ onComment }: { onComment: () => void }) {

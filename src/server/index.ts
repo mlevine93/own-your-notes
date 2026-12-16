@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
+import { StartupError } from './db.js';
 import { extractNotionExport } from './import/unzip.js';
 import { importNotionFolder } from './import/notion.js';
 
@@ -26,7 +27,14 @@ if (!password && !loopback && process.env.OYN_ALLOW_NO_PASSWORD !== '1') {
   process.exit(1);
 }
 
+// A damaged or missing database: say what happened and how to restore it, without a stack trace.
+const onStartupError = (e: unknown) => {
+  console.error(e instanceof StartupError ? e.message : e);
+  process.exit(1);
+};
+process.on('uncaughtException', onStartupError);
 const { app, store, files, mirror, snapshots, collab, close } = createApp({ dataDir, webDir, password, publicUrl: process.env.OYN_PUBLIC_URL || undefined, smtpUrl: process.env.OYN_SMTP_URL || undefined, mailFrom: process.env.OYN_MAIL_FROM || undefined, anthropicBaseUrl: process.env.OYN_ANTHROPIC_BASE_URL || undefined, oidc: process.env.OYN_OIDC_ISSUER && process.env.OYN_OIDC_CLIENT_ID ? { issuer: process.env.OYN_OIDC_ISSUER, clientId: process.env.OYN_OIDC_CLIENT_ID, clientSecret: process.env.OYN_OIDC_CLIENT_SECRET || undefined, name: process.env.OYN_OIDC_NAME || undefined, domains: (process.env.OYN_OIDC_DOMAINS || '').split(',') } : undefined, notionApi: process.env.OYN_NOTION_API_URL ? { baseUrl: process.env.OYN_NOTION_API_URL, retryDelayMs: 50 } : undefined });
+process.off('uncaughtException', onStartupError);
 
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === 'import') {

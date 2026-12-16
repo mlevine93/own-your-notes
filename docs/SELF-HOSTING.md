@@ -53,7 +53,7 @@ Everything lives in `./data` next to `docker-compose.yml`:
 |---|---|
 | `notes.db` | Every page and every saved version |
 | `markdown/` | Every page as a `.md` file and every database as `.csv`, updated seconds after each change. Readable with no app at all |
-| `backups/` | A full copy of the database once a day, last 14 kept |
+| `backups/` | A full copy of the database once a day: one per day for the last 14 days, plus the 10 newest |
 | `files/` | Images and attachments |
 | `imports/` | The original Notion .zip files |
 | `ai.json` | The server's Claude API key and AI settings (readable by the server's user only) |
@@ -63,6 +63,19 @@ To back up, copy the `data` folder anywhere (another disk, Dropbox, Backblaze, a
 guaranteed consistent while the app is running, use the newest file in `data/backups/`, or "Backups and export"
 in the app to make one on demand.
 
+## Restoring
+
+From a backup snapshot or from the `notes.db` inside a "Download everything" export:
+
+1. Stop the app (`docker compose stop`).
+2. Copy the backup over `data/notes.db`, and delete `data/notes.db-wal` and `data/notes.db-shm` if they are there.
+   From an export, also copy its `files/` folder into `data/files/`.
+3. Start the app. The Markdown copy in `data/markdown/` is rewritten to match within a minute.
+
+The app checks the database every time it starts. If `notes.db` is damaged, or missing while backups or Markdown
+copies are in the folder, it stops with a message naming the newest backup instead of opening it, so nothing is
+written over. To really start with no notes in such a folder, set `OYN_START_EMPTY=1` once.
+
 ## Updating
 
 ```bash
@@ -71,7 +84,8 @@ git pull
 docker compose up -d --build
 ```
 
-Database changes between versions run automatically on start.
+Database changes between versions run automatically on start. Before one runs, a copy of the database as it was
+is saved in `data/backups/` (named `...-before-update.db`). A database from a newer version is refused, not opened.
 
 ## Reaching it from the internet (HTTPS)
 Don't expose port 3000 directly. Put a reverse proxy with HTTPS in front. With [Caddy](https://caddyserver.com),
@@ -139,6 +153,7 @@ button. Nothing reloads by itself, so an edit in progress is never cut off.
 | `OYN_ANTHROPIC_API_KEY` | none | The server's Claude API key for AI, instead of saving it in AI settings |
 | `OYN_SECRET_KEY` | none | Optional. Any long random text; used instead of `data/ai-keys.secret` to encrypt people's own Claude keys. Changing it makes saved personal keys unreadable (people paste them again) |
 | `OYN_ALLOW_NO_PASSWORD` | off | Set to `1` only if something in front of the app already handles sign-in |
+| `OYN_START_EMPTY` | off | Set to `1` to start with no notes in a data folder that has backups but no `notes.db` (see Restoring) |
 
 ## Sign in with Google (or another provider)
 
