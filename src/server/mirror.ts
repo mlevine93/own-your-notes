@@ -13,18 +13,32 @@ import { layout, pageMarkdown, databaseCsv, embeddedDatabases, withComputerCache
 export function atomicWrite(file: string, data: string | Buffer) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${randomUUID()}.tmp`;
-  const fd = fs.openSync(tmp, 'w');
-  fs.writeSync(fd, typeof data === 'string' ? Buffer.from(data, 'utf8') : data);
-  fs.fsyncSync(fd);
-  fs.closeSync(fd);
-  fs.renameSync(tmp, file);
+  try {
+    const fd = fs.openSync(tmp, 'w');
+    try {
+      fs.writeSync(fd, typeof data === 'string' ? Buffer.from(data, 'utf8') : data);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    // A full disk: don't leave half-written temporary files behind.
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
 }
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
+/** Let requests in between files, so a big Markdown run (import, restore) doesn't freeze the app. */
+const breathe = () => new Promise((r) => setImmediate(r));
 
 export class Mirror {
   dir: string;
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
   private again = false;
+  private stopped = false;
   lastRun: { at: number; written: number; removed: number; error?: string } | null = null;
 
   constructor(private store: Store, private files: Files, dataDir: string, private delayMs = 1500) {
@@ -33,7 +47,17 @@ export class Mirror {
     store.on('changed', () => this.schedule());
   }
 
+  /** Stop scheduling runs and wait for one in progress (before the database closes). */
+  async stop() {
+    this.stopped = true;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+    this.again = false;
+    await this.running;
+  }
+
   schedule() {
+    if (this.stopped) return;
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.sync(), this.delayMs);
   }
@@ -62,12 +86,12 @@ export class Mirror {
   private async doSync() {
     const db = this.store.db;
     const paths = layout(this.store);
-    const layoutSig = createHash('sha1').update(JSON.stringify([...paths.entries()].sort())).digest('hex').slice(0, 12);
     const known = new Map(
       (db.prepare('SELECT page_id, path, rev, sig FROM mirror').all() as { page_id: string; path: string; rev: number; sig: string }[]).map((r) => [r.page_id, r]),
     );
     let written = 0;
     let removed = 0;
+    let seen = 0;
     const filesDir = path.join(this.dir, '_files');
     const linkedFiles = new Set<string>();
     const fileHref = (fileId: string, name: string, fromDir: string) => {
@@ -111,24 +135,39 @@ export class Mirror {
       return dataSig.get(dbId)!;
     };
     for (const [id, rel] of paths) {
-      const row = this.store.row(id)!;
+      if (++seen % 200 === 0) await breathe();
+      const row = this.store.row(id);
+      if (!row) continue; // emptied from the trash while this run was paused
       const parent = row.parent_id ? this.store.row(row.parent_id) : undefined;
       // A row's front matter only depends on other rows through relations (and the rollups and
       // formulas that read them); without any, editing one row doesn't rewrite all the others.
       const linked = parent?.kind === 'database' && (JSON.parse(parent.schema || '[]') as Column[]).some((c) => c.type === 'relation' || c.type === 'rollup');
       let dbSig = row.kind === 'database' ? sigOf(id) : linked ? sigOf(parent!.id) : '';
-      // Inline databases in a page are written into its Markdown as tables, so they count too.
+      // A page's Markdown shows the titles of the pages it mentions and links to their files' paths, so
+      // it is rewritten when one of those is renamed or moved, and not when an unrelated page is.
+      let linkSig = '';
       if (row.kind === 'page') {
         const head = db.prepare('SELECT content FROM revisions WHERE page_id = ? AND rev_no = ?').get(id, row.head_rev) as { content: string } | undefined;
+        // Inline databases in a page are written into its Markdown as tables, so they count too.
         if (head?.content.includes('"database"')) {
           for (const e of embeddedDatabases(JSON.parse(head.content))) if (this.store.row(e)?.kind === 'database') dbSig += ':' + sigOf(e);
         }
+        const refs = [...new Set(head?.content.match(UUID) ?? [])].filter((r) => r !== id).sort();
+        if (refs.length) {
+          const h = createHash('sha1');
+          for (const r of refs) {
+            const t = this.store.row(r);
+            h.update(`${r}=${paths.get(r) ?? ''}|${t && !t.deleted_at ? t.title : ''}\n`);
+          }
+          linkSig = h.digest('hex').slice(0, 12);
+        }
       }
       if (syncedSig.has(id)) dbSig += ':' + createHash('sha1').update(syncedSig.get(id)!).digest('hex').slice(0, 8);
-      const sig = `${row.updated_at}:${layoutSig}${dbSig ? ':' + dbSig : ''}`;
+      const sig = `${row.updated_at}:${linkSig}${dbSig ? ':' + dbSig : ''}`;
       const prev = known.get(id);
       const ext = row.kind === 'database' ? '.csv' : '.md';
-      if (prev && prev.path === rel + ext && prev.rev === row.head_rev && prev.sig === sig) continue;
+      // Also rewrite a copy that is missing on disk (a restored database, a deleted file).
+      if (prev && prev.path === rel + ext && prev.rev === row.head_rev && prev.sig === sig && fs.existsSync(path.join(this.dir, prev.path))) continue;
       if (row.kind === 'database') {
         atomicWrite(path.join(this.dir, rel + '.csv'), databaseCsv(this.store, id));
       } else {
@@ -138,7 +177,7 @@ export class Mirror {
         removed += this.removeFile(prev.path);
       }
       db.prepare('INSERT OR REPLACE INTO mirror (page_id, path, rev, sig) VALUES (?, ?, ?, ?)').run(id, rel + ext, row.head_rev, sig);
-      written++;
+      if (++written % 20 === 0) await breathe();
     }
     for (const [id, prev] of known) {
       if (!paths.has(id)) {
@@ -193,7 +232,16 @@ export class Snapshots {
     let n = 1;
     while (fs.existsSync(path.join(this.dir, name))) name = `notes-${stamp}-${n++}.db`;
     const dest = path.join(this.dir, name);
-    this.store.db.prepare('VACUUM INTO ?').run(dest);
+    // Written under a temporary name and renamed when complete: a failed copy (a full disk) must never
+    // show up as a backup, or count towards the 14 kept.
+    const tmp = dest + '.tmp';
+    try {
+      this.store.db.prepare('VACUUM INTO ?').run(tmp);
+      fs.renameSync(tmp, dest);
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      throw e;
+    }
     this.prune();
     return name;
   }

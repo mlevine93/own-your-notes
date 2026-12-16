@@ -311,6 +311,7 @@ export function createApp(opts: AppOptions) {
     await collab.flushAll();
     await collab.hocuspocus.destroy().catch(() => undefined);
     snapshots.stop();
+    await mirror.stop();
     db.close();
   };
   return { app, store, files, mirror, snapshots, db, collab, tokens, close };
