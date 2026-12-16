@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { notionKeys, titleDown } from './notionKeys';
 import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
@@ -536,6 +537,7 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
             e.preventDefault();
             (document.querySelector('.doc .bn-editor') as HTMLElement | null)?.focus();
           }
+          titleDown(e);
         }}
       />
       {page.kind === 'database' && <DatabaseView id={page.id} tree={tree} onTreeChange={onTreeChange} />}
@@ -650,7 +652,7 @@ function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: Tree
 
   return (
     <>
-      <BlockNoteView editor={editor} theme={theme} slashMenu={false} formattingToolbar={!ai.toolbar}>
+      <BlockNoteView onKeyDownCapture={notionKeys(editor)} editor={editor} theme={theme} slashMenu={false} formattingToolbar={!ai.toolbar}>
         <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
         <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
         {ai.toolbar}
@@ -917,7 +919,7 @@ setSyncedView(SyncedView);
 function ReadOnlyEditor({ page }: { page: Page }) {
   const theme = useTheme();
   const editor = useCreateBlockNote({ schema, initialContent: page.content.length ? (page.content as never) : undefined });
-  return <BlockNoteView editor={editor} theme={theme} editable={false} slashMenu={false} />;
+  return <BlockNoteView onKeyDownCapture={notionKeys(editor)} editor={editor} theme={theme} editable={false} slashMenu={false} />;
 }
 
 function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void }) {
