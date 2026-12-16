@@ -18,8 +18,9 @@ import { NotionApiImporter, explain, type ApiImportProgress } from './import/not
 import { layout, pageMarkdown, databaseCsv } from './render.js';
 import { Collab } from './collab.js';
 import { pageRoutes, askedWorkspace } from './routes.js';
+import { Ai, aiRoutes } from './ai.js';
 import { teamRoutes } from './team-routes.js';
-import { Access, Forbidden } from './access.js';
+import { Access, Forbidden, atLeast } from './access.js';
 import { Comments } from './comments.js';
 import { createMailer } from './mail.js';
 import { Oidc, type OidcConfig } from './oidc.js';
@@ -50,6 +51,8 @@ export type AppOptions = {
   /** Tests only: how the server reaches the sign-in provider. */
   oidcFetch?: typeof fetch;
   /** Tests only: talk to a stand-in for api.notion.com. */
+  /** Tests only: a stand-in for api.anthropic.com. */
+  anthropicBaseUrl?: string;
   notionApi?: { fetch?: typeof fetch; baseUrl?: string; retryDelayMs?: number };
 };
 
@@ -383,6 +386,10 @@ export function createApp(opts: AppOptions) {
   teamRoutes(app, store, who);
   const apiDeps = { store, tokens, baseUrl, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
   apiV1(app, apiDeps);
+  aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl }), {
+    can: (c, id, need) => atLeast(access.role(who(c), id), need),
+    admin: (c) => !access.accountsOn() || !!access.user(who(c))?.is_admin,
+  });
   mcpRoutes(app, apiDeps);
   oauthRoutes(app, { ...apiDeps, password: opts.password, isSignedIn: (c: Context) => {
     const id = whoFromCookies(c.req.header('cookie'));
@@ -573,6 +580,18 @@ export function createApp(opts: AppOptions) {
     }),
   );
   app.post('/api/snapshots', (c) => c.json({ name: snapshots.take() }));
+
+  // Share sheet (installed app) when the service worker isn't running yet: the worker normally answers this
+  // and keeps shared files. Here only the words come through; the app's Save screen shows them before saving.
+  app.post('/share', async (c) => {
+    const form = await c.req.formData().catch(() => null);
+    const q = new URLSearchParams();
+    for (const k of ['title', 'text', 'url']) {
+      const v = form?.get(k);
+      if (typeof v === 'string' && v) q.set(k, v.slice(0, 20_000));
+    }
+    return c.redirect(`/share?${q}`, 303);
+  });
 
   // ----- web app -----
   if (opts.webDir && fs.existsSync(opts.webDir)) {

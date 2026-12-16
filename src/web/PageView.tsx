@@ -25,6 +25,7 @@ import { currentPresenceUser, getSessionMe, type PresenceUser } from './presence
 import { WhosHere } from './WhosHere';
 import { ShareButton } from './Team';
 import { setSyncedView } from './synced';
+import { useEditorAi, AiButton } from './EditorAi';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -90,6 +91,13 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           setNotice('Recovered an edit from this browser that had not reached the server yet. Saving it now.');
         } else if (left) {
           setNotice('An older unsaved edit from this browser was found. It has been added to this page’s History.');
+        }
+        // A title, icon or cover change still waiting to reach the server (e.g. the tab reloaded right after typing).
+        try {
+          const meta = JSON.parse(localStorage.getItem('oyn:meta:' + id) || 'null');
+          if (meta) for (const k of ['title', 'icon', 'cover'] as const) if (meta[k] !== undefined) (p as any)[k] = meta[k];
+        } catch {
+          /* unreadable: the server's copy stands */
         }
         setPage(p);
       })
@@ -698,6 +706,7 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment }: {
         <div className="head-actions">
           {!icon && <button type="button" className="btn-quiet" onClick={() => setPicker('icon')}>Add icon</button>}
           {!cover && <button type="button" className="btn-quiet" onClick={() => setPicker('cover')}>Add cover</button>}
+          <button type="button" className="btn-quiet" onClick={() => navigate(`/ask/${page.id}`)}>Ask AI about this page</button>
         </div>
         {picker === 'icon' && (
           <EmojiGrid
@@ -856,19 +865,23 @@ function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page;
     ],
   });
 
-  const slashItems = makeSlashItems(editor, page, tree, onTreeChange);
+  const ai = useEditorAi(editor, page.id);
+  const slashItems = makeSlashItems(editor, page, tree, onTreeChange, ai.slashItem);
 
   return (
-    <BlockNoteView editor={editor} theme={theme} slashMenu={false} formattingToolbar={false} editable={canEdit(page)}>
-      <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
-      <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
-      <Toolbar page={page} onComment={onComment} />
-    </BlockNoteView>
+    <>
+      <BlockNoteView editor={editor} theme={theme} slashMenu={false} formattingToolbar={false} editable={canEdit(page)}>
+        <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
+        <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
+        <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
+      </BlockNoteView>
+      {ai.dialog}
+    </>
   );
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange: () => void) {
+function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange: () => void, aiItem?: object | null) {
   return async (query: string) => {
     const custom = [
       {
@@ -1003,6 +1016,7 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
     const defaults: any[] = [...getDefaultReactSlashMenuItems(editor)];
     const at = defaults.map((d) => d.group).lastIndexOf('Basic blocks') + 1;
     defaults.splice(at || defaults.length, 0, custom.shift());
+    if (aiItem) defaults.unshift(aiItem);
     return [...filterSuggestionItems(defaults, query), ...custom.filter((c) => c.group === 'Link to page' || (c as { synced?: boolean }).synced || filterSuggestionItems([c as never], query).length)];
   };
 }
@@ -1165,8 +1179,10 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
     }
   };
   useEffect(() => () => { if (timer.current) void save(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const slashItems = makeSlashItems(editor, page, tree, onTreeChange);
+  const ai = useEditorAi(editor, page.id);
+  const slashItems = makeSlashItems(editor, page, tree, onTreeChange, ai.slashItem);
   return (
+    <>
     <BlockNoteView
       editor={editor}
       theme={theme}
@@ -1181,8 +1197,10 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
     >
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
-      <Toolbar page={page} onComment={onComment} />
+      <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
     </BlockNoteView>
+    {ai.dialog}
+    </>
   );
 }
 
@@ -1192,11 +1210,12 @@ const canEdit = (page: Page) => !page.role || RANK[page.role] >= RANK.edit;
 const canComment = (page: Page) => !page.role || RANK[page.role] >= RANK.comment;
 
 /** BlockNote's formatting toolbar, plus Comment on the selected text (also for people who can only comment). */
-function Toolbar({ page, onComment }: { page: Page; onComment: () => void }) {
+function Toolbar({ page, onComment, onAskAi }: { page: Page; onComment: () => void; onAskAi?: () => void }) {
   return (
     <FormattingToolbarController
       formattingToolbar={() => (
         <FormattingToolbar>
+          {onAskAi && canEdit(page) && <AiButton onClick={onAskAi} />}
           {getFormattingToolbarItems()}
           {canComment(page) && !page.template && <CommentButton onComment={onComment} />}
         </FormattingToolbar>

@@ -10,7 +10,8 @@ const shots = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: path.join(shots, name), fullPage: false });
 };
-const editor = (page: Page) => page.locator('.doc .bn-editor');
+// The page's own editor, not the one inside a synced block.
+const editor = (page: Page) => page.locator('.doc .bn-editor:not(.synced .bn-editor)');
 const waitSaved = (page: Page) => expect(page.locator('.save')).toHaveText('Saved', { timeout: 10_000 });
 
 test.describe.configure({ mode: 'serial' });
@@ -1053,8 +1054,8 @@ test('comments on a phone: in the More menu, the panel fits, dark mode', async (
 test('inbox and a commenter: two people on their own server', async ({ browser }) => {
   // Turning on accounts changes the whole server, so this runs on a separate one with its own data folder.
   const { spawn } = await import('node:child_process');
-  const port = Number(process.env.OYN_E2E_PORT || process.env.E2E_PORT || 3917) + 2;
-  const dir = path.resolve('.data-e2e-team');
+  const port = Number(process.env.OYN_E2E_PORT || process.env.E2E_PORT || 3917) + 4; // +1 fake Notion, +2 fake Claude, +3 team tests
+  const dir = path.resolve(`.data-e2e-team-${port}`);
   fs.rmSync(dir, { recursive: true, force: true });
   const server = spawn('node', ['dist/server.js'], { env: { ...process.env, OYN_DATA_DIR: dir, PORT: String(port) }, stdio: 'ignore' });
   const base = `http://127.0.0.1:${port}`;

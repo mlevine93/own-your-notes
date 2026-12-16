@@ -5,6 +5,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { createApp, type AppOptions } from '../src/server/app.js';
 import { startFakeOidc, type FakeOidc } from './fake-oidc.js';
+import { fakeAnthropic } from './fake-anthropic.js';
 import { MIGRATIONS, migrate } from '../src/server/schema.js';
 import { Store } from '../src/server/store.js';
 import { Access } from '../src/server/access.js';
@@ -593,5 +594,35 @@ describe('sign in with Google or another OpenID Connect provider', () => {
     expect((await t.call(r.cookie, 'GET', `/api/pages/${shared}`)).data.role).toBe('edit');
     expect((await viaProvider(t, 'eve@not-acme.test')).location).toContain('no account here');
     t.made.close();
+  });
+});
+
+describe('AI only sees what the person asking can open', () => {
+  it('private pages are never sent to Claude for someone else, and only the server admin sets the key', async () => {
+    const fake = fakeAnthropic(3962);
+    await fake.listen();
+    const t = await team(['Maya'], { anthropicBaseUrl: 'http://127.0.0.1:3962' });
+    const as = (n: string) => t.people[n].cookie;
+    const secret = (await t.call(as('owner'), 'POST', '/api/pages', { title: 'Salary bands zebra', content: [para('zebra pay is private')] })).data.id;
+    await t.call(as('owner'), 'POST', '/api/pages', { title: 'Roadmap zebra', section: 'workspace', content: [para('zebra launch in March')] });
+    expect((await t.call(as('Maya'), 'PUT', '/api/ai/settings', { apiKey: 'sk-ant-test-0000000000000000wxyz' })).status).toBe(403);
+    expect((await t.call(as('Maya'), 'POST', '/api/ai/test')).status).toBe(403);
+    expect((await t.call(as('owner'), 'PUT', '/api/ai/settings', { apiKey: 'sk-ant-test-0000000000000000wxyz' })).status).toBe(200);
+
+    const ask = async (who: string) => {
+      fake.seen.length = 0;
+      const r = await t.made.app.request('/api/ai/ask', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `oyn_s=${as(who)}` }, body: JSON.stringify({ question: 'What about zebra?' }) });
+      await r.text();
+      return JSON.stringify(fake.seen.map((x) => x.body));
+    };
+    const maya = await ask('Maya');
+    expect(maya).toContain('zebra launch in March');
+    expect(maya).not.toContain('zebra pay is private');
+    expect(maya).not.toContain('Salary bands');
+    expect(await ask('owner')).toContain('zebra pay is private');
+    // She can't make AI touch a page she can't open either.
+    expect((await t.call(as('Maya'), 'POST', '/api/ai/checkpoint', { pageId: secret })).status).toBe(404);
+    t.made.close();
+    fake.server.close();
   });
 });

@@ -91,6 +91,34 @@ the usual `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connec
 
 Once the app has a public https address, set `OYN_PUBLIC_URL` to it and open **Connect apps** in the sidebar. It shows your connector address and the steps for Claude, ChatGPT and Claude Code. Details in [API.md](API.md).
 
+## On your phone (install as an app)
+Open your Notes address in the phone's browser and sign in.
+
+- **Android (Chrome, Edge, Samsung Internet):** open the sidebar and tap **Install app** (or the browser menu's
+  *Install app* / *Add to Home screen*). Notes then opens full screen from the home screen and shows up in the
+  **Share** sheet of other apps: share a link, some text or a photo to "Own Your Notes" and it becomes a new page
+  in your "Inbox" page (made for you the first time) or at the top level, your choice.
+- **iPhone and iPad (Safari):** tap **Install app** in the sidebar for the steps: Share, then *Add to Home Screen*.
+  iOS does not let web apps appear in the Share sheet, so "Share to Notes" is Android only. On iPhone, copy and
+  paste instead.
+
+**Offline:** once installed (or after one visit), the app opens with no connection. Every page is copied to the device in the
+background, so all of them can be read offline. Pages opened on that device can also be edited offline; edits sync
+when the connection is back. Pages never opened there are read-only until you're online again; search needs a
+connection.
+
+**This needs HTTPS.** Browsers only run the offline part (the service worker) on `https://` addresses, or on
+`http://localhost` on the same computer. Over plain `http://` on a network address the app still works, but it
+won't open offline and Android won't offer to install it or list it in the Share sheet. The Caddy setup above
+gives you HTTPS. Offline copies are kept in the browser on that device; anyone holding the unlocked phone can read
+them, same as any other app.
+
+New versions: after you update the server, open apps show **A new version of Notes is ready** with a **Reload**
+button. Nothing reloads by itself, so an edit in progress is never cut off.
+
+> Tested in desktop Chrome with a phone-sized window and touch (Playwright, `e2e/pwa.spec.ts`): install prompt,
+> offline start, offline reading, share target, update prompt. Not yet tried on a real Android phone or iPhone.
+
 ## Settings
 
 | Variable | Default | Meaning |
