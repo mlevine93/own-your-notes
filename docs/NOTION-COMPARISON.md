@@ -84,7 +84,8 @@ Last updated: 2026-12-16, 17:30 UTC (after icons, dark mode, reorder, favorites,
 | Web | Yes | Yes | Have |
 | Phone layout | Native apps | Responsive web, tested at 390px | Partial |
 | Desktop / mobile apps | Yes | No (installable web app is the cheap next step) | Missing |
-| API, integrations | Yes | Internal API only, undocumented | Missing |
+| API, integrations | Yes | Documented REST API (pages, blocks, databases, rows, search) with personal tokens or OAuth; see docs/API.md. Unit tests + browser test | Have |
+| Claude / ChatGPT connector (MCP) | Notion's hosted MCP server | Built into every server at /mcp: OAuth sign-in for Claude and ChatGPT, 12 tools (search, read, write pages and rows). Tested with the official MCP client, MCP Inspector and Claude Code's connection check; not yet run against claude.ai or chatgpt.com (needs a public server) | Partial |
 | AI | Business plan, $20/seat ([pricing](https://www.notion.com/pricing)) | None | Missing |
 
 ## 7. Price

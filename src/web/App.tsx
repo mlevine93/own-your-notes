@@ -5,6 +5,7 @@ import { DEMO } from './demo';
 import { setTheme, useThemeChoice } from './theme';
 import { PageView } from './PageView';
 import { when } from './HistoryPanel';
+import { ConnectApps } from './ConnectApps';
 import { keepAll, keepTree, keptTree, unreachable } from './offline';
 
 export function App() {
@@ -132,6 +133,7 @@ function Shell() {
   else if (path === '/templates') main = <Templates onChange={refresh} />;
   else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
   else if (path === '/safety' && !DEMO) main = <Safety />;
+  else if (path === '/connect' && !DEMO) main = <ConnectApps />;
   else main = <Home tree={tree} onNew={() => newPage()} />;
 
   return (
@@ -153,6 +155,7 @@ function Shell() {
           <SideLink to="/templates">Templates</SideLink>
           <SideLink to="/trash">Trash</SideLink>
           {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
+          {!DEMO && <SideLink to="/connect">Connect apps</SideLink>}
           <ThemePick />
           {DEMO && <DemoNote />}
         </nav>
