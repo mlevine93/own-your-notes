@@ -18,11 +18,33 @@ export function safeName(title: string): string {
 }
 
 /** Maps every live page to a relative path without extension, e.g. "Projects/Q1 plan". */
+/** Synced blocks replaced by their content (as it is now), so exports read like the page looks. */
+export function expandSynced(store: Store, blocks: Block[], depth = 0): Block[] {
+  const out: Block[] = [];
+  for (const b of blocks) {
+    if (b.type === 'synced') {
+      const id = String((b.props as { sourceId?: string })?.sourceId ?? '');
+      const r = id ? store.row(id) : undefined;
+      if (r && !r.deleted_at && depth < 3) out.push(...expandSynced(store, structuredClone(store.get(id).content) as Block[], depth + 1));
+      continue;
+    }
+    if (Array.isArray(b.children) && b.children.length) b.children = expandSynced(store, b.children as Block[], depth);
+    out.push(b);
+  }
+  return out;
+}
+
+// Templates and synced blocks' own pages go in their own folders, out of the way of your pages.
+const SPECIAL_DIR: Record<string, string> = { template: '_templates', synced: '_synced' };
+
 export function layout(store: Store): Map<string, string> {
-  const rows = store.db.prepare('SELECT id, parent_id, title, position, created_at FROM pages WHERE deleted_at IS NULL ORDER BY position, created_at').all() as PageRow[];
+  const rows = store.db
+    .prepare('SELECT id, parent_id, title, position, created_at, kind, template FROM pages WHERE deleted_at IS NULL ORDER BY position, created_at')
+    .all() as (PageRow & { template: number })[];
   const byParent = new Map<string | null, PageRow[]>();
   for (const r of rows) {
-    const k = r.parent_id ?? null;
+    const special = !r.parent_id && (r.template ? 'template' : r.kind === 'synced' ? 'synced' : null);
+    const k = special ? `@${special}` : r.parent_id ?? null;
     if (!byParent.has(k)) byParent.set(k, []);
     byParent.get(k)!.push(r);
   }
@@ -32,7 +54,7 @@ export function layout(store: Store): Map<string, string> {
     for (const r of byParent.get(parent) ?? []) {
       let name = safeName(r.title);
       let n = 2;
-      while (used.has(name.toLowerCase()) || name.toLowerCase() === '_files') name = `${safeName(r.title)} (${n++})`;
+      while (used.has(name.toLowerCase()) || ['_files', '_templates', '_synced'].includes(name.toLowerCase())) name = `${safeName(r.title)} (${n++})`;
       used.add(name.toLowerCase());
       const p = prefix ? `${prefix}/${name}` : name;
       out.set(r.id, p);
@@ -40,6 +62,7 @@ export function layout(store: Store): Map<string, string> {
     }
   };
   walk(null, '');
+  for (const sp of Object.keys(SPECIAL_DIR)) walk(`@${sp}`, SPECIAL_DIR[sp]);
   return out;
 }
 
@@ -87,7 +110,7 @@ export async function pageMarkdown(
   const page = store.get(id);
   const myPath = paths.get(id)!;
   const fromDir = path.posix.dirname(myPath);
-  const content = structuredClone(page.content) as Block[];
+  const content = expandSynced(store, structuredClone(page.content) as Block[]);
   mentionsToLinks(content, (pid) => {
     const r = store.row(pid);
     return r && !r.deleted_at ? r.title : undefined;

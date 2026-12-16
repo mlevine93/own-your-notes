@@ -119,14 +119,22 @@ function Shell() {
 
   useEffect(() => setNavOpen(false), [path]);
 
+  // While a new page is being made, the old page is taken off screen so typing can't land in it.
+  const [creating, setCreating] = useState(false);
   const newPage = async (parentId: string | null = null, kind: 'page' | 'database' = 'page') => {
-    const p = await api.create({ parentId, kind, title: '' });
-    await refresh();
-    navigate(`/p/${p.id}`);
+    setCreating(true);
+    try {
+      const p = await api.create({ parentId, kind, title: '' });
+      navigate(`/p/${p.id}`);
+      void refresh();
+    } finally {
+      setCreating(false);
+    }
   };
 
   let main: React.ReactNode;
-  if (path.startsWith('/p/')) {
+  if (creating) main = <div className="loading">Making a new page…</div>;
+  else if (path.startsWith('/p/')) {
     const id = path.slice(3);
     main = <PageView key={id} id={id} tree={tree} onTreeChange={refresh} onSaveState={(s, info) => setSave({ s, info })} />;
   } else if (path === '/trash') main = <Trash onChange={refresh} />;

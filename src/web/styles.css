@@ -514,3 +514,12 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .how .copy-row { flex-wrap: wrap; }
 .how .copy-row .cmd { flex-basis: 100%; }
 .how .copy-btn { min-height: 40px; }
+/* Synced blocks */
+.synced { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 4px 8px 6px; }
+.synced:hover, .synced:focus-within { border-color: var(--accent); }
+.synced-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; }
+.synced-label { font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.synced .bn-editor { padding-inline: 0; }
+/* The synced content's editor sits inside a block of the page: drop the nested-block indent and line it inherits. */
+.synced .bn-editor .bn-block-group { margin-left: 0 !important; padding-left: 0 !important; border-left: 0 !important; }
+.synced .bn-editor .bn-block-group .bn-block-outer::before { display: none; }

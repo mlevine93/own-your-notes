@@ -437,6 +437,58 @@ test('columns: put blocks side by side, kept after reload and in the Markdown fi
     .toMatch(/Strong rent growth[\s\S]*New roof in 2024[\s\S]*Deferred maintenance/);
 });
 
+test('synced block: same content on two pages, edit on either, Unsync keeps a copy', async ({ page }) => {
+  const md = (name: string) => {
+    const f = path.resolve(`.data-e2e/markdown/${name}.md`);
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+  };
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Lease rules A');
+  await page.getByLabel('Page title').press('Enter');
+  await page.keyboard.type('/Synced block');
+  await page.getByRole('option', { name: /^Synced block/ }).click();
+  const synced = editor(page).locator('.synced');
+  await expect(synced).toHaveCount(1);
+  await synced.locator('.bn-editor .bn-inline-content').first().click();
+  await page.keyboard.type('Pets allowed with deposit');
+  // Typing stays inside the synced content: the page around it gets no stray text.
+  await expect(synced).toContainText('Pets allowed with deposit');
+  await expect.poll(() => md('Lease rules A'), { timeout: 15_000 }).toContain('Pets allowed with deposit');
+  expect(md('Lease rules A').split('Pets allowed with deposit').length - 1).toBe(1);
+
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Lease rules B');
+  await page.getByLabel('Page title').press('Enter');
+  await page.keyboard.type('/synced pets');
+  await page.getByRole('option', { name: /^Synced: Pets allowed/ }).click();
+  const syncedB = editor(page).locator('.synced');
+  await expect(syncedB).toContainText('Pets allowed with deposit');
+  await expect(syncedB.locator('.synced-label')).toHaveText('Synced · on 2 pages');
+  await syncedB.locator('.bn-editor .bn-inline-content').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(', 2 max');
+  await expect.poll(() => md('Lease rules A'), { timeout: 15_000 }).toContain('Pets allowed with deposit, 2 max');
+
+  await page.locator('.tree').getByText('Lease rules A', { exact: true }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Lease rules A');
+  await expect(editor(page).locator('.synced')).toContainText('Pets allowed with deposit, 2 max');
+  await shot(page, 'synced-block.png');
+
+  await page.locator('.tree').getByText('Lease rules B', { exact: true }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Lease rules B');
+  await editor(page).locator('.synced').getByRole('button', { name: 'Unsync' }).click();
+  await expect(editor(page).locator('.synced')).toHaveCount(0);
+  await expect(editor(page)).toContainText('Pets allowed with deposit, 2 max');
+  await waitSaved(page);
+  await page.reload();
+  await expect(editor(page).locator('.synced')).toHaveCount(0);
+  await expect(editor(page)).toContainText('Pets allowed with deposit, 2 max');
+  // The synced content's own page never shows in the sidebar.
+  await expect(page.locator('.tree')).not.toContainText('Synced block');
+});
+
 test('dark mode: pick it, it stays after reload, Auto follows the device', async ({ page }) => {
   await page.goto('/');
   await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();

@@ -7,6 +7,7 @@ import { calloutConfig } from '../shared/callout.js';
 import { equationConfig, inlineMathConfig } from '../shared/math.js';
 import { tocConfig } from '../shared/toc.js';
 import { columnsConfig, columnConfig } from '../shared/columns.js';
+import { syncedConfig } from '../shared/synced.js';
 
 const mention = createInlineContentSpec(mentionConfig, {
   render: (ic) => {
@@ -76,8 +77,13 @@ const frame = (cls: string) => () => {
 const columns = createBlockSpec(columnsConfig, { renderFrame: frame('columns') });
 const column = createBlockSpec(columnConfig, { renderFrame: frame('column') });
 
+// Synced blocks are replaced by their content before anything is exported (render.ts expandSynced).
+const synced = createBlockSpec(syncedConfig, {
+  render: () => ({ dom: getDocument().createElement('div') as unknown as HTMLElement }),
+});
+
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column() },
+  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention, math },
 });
 
