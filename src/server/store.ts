@@ -172,6 +172,9 @@ export class Store extends EventEmitter {
     source?: string;
     id?: string;
     template?: boolean;
+    /** Keep another app's timestamps (ms) on import, e.g. Notion's created_time / last_edited_time. */
+    createdAt?: number;
+    updatedAt?: number;
   }): Page {
     const id = input.id ?? crypto.randomUUID();
     const t = this.now();
@@ -207,8 +210,8 @@ export class Store extends EventEmitter {
           input.props ? JSON.stringify(input.props) : null,
           schema ? JSON.stringify(schema) : null,
           input.sourceRef ?? null,
-          t,
-          t,
+          input.createdAt ?? t,
+          input.updatedAt ?? input.createdAt ?? t,
           input.template ? 1 : 0,
         );
       this.insertRevision(id, 1, title, content, input.props ?? null, input.source ?? 'create', null);

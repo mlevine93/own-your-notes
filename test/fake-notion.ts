@@ -34,6 +34,13 @@ export const ID = {
 const dash = (id: string) => `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
 const user = { object: 'user' as const, id: dash('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa') };
 const T0 = '2026-11-01T10:00:00.000Z';
+// People as Notion's API returns them: a full user (UserObjectResponse), and users sent as just
+// { object, id } (PartialUserObjectResponse) whose names have to be asked for.
+const dana = { object: 'user' as const, id: user.id, type: 'person' as const, person: { email: 'dana@example.com' }, name: 'Dana', avatar_url: null };
+export const SAM_ID = dash('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'); // GET /v1/users/{id} answers with a name
+export const GHOST_ID = dash('cccccccccccccccccccccccccccccccc'); // GET /v1/users/{id} answers 404 (no user info capability / left)
+export const LAUNCH_CREATED = '2025-03-04T09:15:00.000Z';
+export const LAUNCH_EDITED = '2026-11-20T16:40:00.000Z';
 
 export function rt(text: string, o: { bold?: boolean; italic?: boolean; code?: boolean; color?: string; link?: string } = {}): RichTextItemResponse {
   return {
@@ -129,38 +136,81 @@ export function makeWorkspace(fileBase: string) {
 
   // has_more isn't in the SDK's type, but Notion documents it: "In a page response, has_more: true
   // means the relation has more than 25 page references." (developers.notion.com/reference/page-property-values)
-  const rel = (ids: string[], has_more = false): PropValue => ({ id: 'rel1', type: 'relation', relation: ids.map((i) => ({ id: dash(i) })), has_more }) as PropValue;
+  const rel = (ids: string[], has_more = false, id = 'rel1'): PropValue => ({ id, type: 'relation', relation: ids.map((i) => ({ id: dash(i) })), has_more }) as PropValue;
   const status = (name: string): PropValue => ({ id: 'st', type: 'status', status: { id: name, name, color: 'blue' } });
+  const num = (id: string, n: number | null) => ({ id, type: 'formula', formula: { type: 'number', number: n } }) as PropValue;
+  const str = (id: string, t: string | null) => ({ id, type: 'formula', formula: { type: 'string', string: t } }) as PropValue;
+  const roll = (id: string, fn: string, r: object) => ({ id, type: 'rollup', rollup: { ...r, function: fn } }) as PropValue;
+  const stamp = (created: string, edited: string, by: object) => ({
+    Created: { id: 'ct', type: 'created_time', created_time: created },
+    Edited: { id: 'et', type: 'last_edited_time', last_edited_time: edited },
+    Creator: { id: 'cb', type: 'created_by', created_by: by },
+  }) as Record<string, PropValue>;
+  const title = (t: string) => ({ type: 'title', title: [rt(t)], id: 'title' });
   const projectRows = [
     page(ID.launch, inDs(ID.projectsDs), 'Launch site', {
       Status: status('In progress'),
       Tags: { id: 'tg', type: 'multi_select', multi_select: [{ id: 'w', name: 'Web', color: 'red' }] },
       Due: { id: 'du', type: 'date', date: { start: '2026-12-20', end: null, time_zone: null } },
-      Owner: { id: 'ow', type: 'people', people: [{ object: 'user', id: user.id, name: 'Dana', avatar_url: null, type: 'person', person: {} } as never] },
+      Window: { id: 'wi', type: 'date', date: { start: '2026-12-20T09:00:00.000+00:00', end: '2026-12-22T17:30:00.000+00:00', time_zone: null } },
+      Owner: { id: 'ow', type: 'people', people: [dana, { object: 'user', id: SAM_ID }] as never },
       Budget: { id: 'bu', type: 'number', number: 1200 },
       Approved: { id: 'ap', type: 'checkbox', checkbox: true },
       Link: { id: 'li', type: 'url', url: 'https://example.com/launch' },
       Tasks: rel([ID.copy, ID.domain]),
-      Brief: { id: 'br', type: 'files', files: [{ type: 'file', name: 'brief.pdf', file: { url: file('brief.pdf'), expiry_time: T0 } }] },
-      Score: { id: 'sc', type: 'formula', formula: { type: 'number', number: 42 } },
-    }, { icon: { type: 'emoji', emoji: '🚀' } }),
+      Brief: { id: 'br', type: 'files', files: [
+        { type: 'file', name: 'brief.pdf', file: { url: file('brief.pdf'), expiry_time: T0 } },
+        { type: 'external', name: 'Spec', external: { url: 'https://example.com/spec.pdf' } },
+      ] },
+      Score: num('sc', 42),
+      Double: num('dbl', 2400),
+      Short: str('sh', 'Launch'),
+      Drift: num('dr', 7), // stands in for a formula Notion computes differently from us: the result here is 1201
+      'Task count': roll('tc', 'count', { type: 'number', number: 2 }),
+      Estimate: roll('es', 'sum', { type: 'number', number: 4 }),
+      'Task names': roll('tn', 'show_original', { type: 'array', array: [title('Write copy'), title('Pick domain')] }),
+      'Per group': roll('pg', 'count_per_group', { type: 'unsupported', unsupported: {} }),
+      Inspo: rel([ID.secret], false, 'insp'),
+      Contact: { id: 'em', type: 'email', email: 'dana@example.com' },
+      Phone: { id: 'ph', type: 'phone_number', phone_number: '+1 555 0100' },
+      Ref: { id: 'uid', type: 'unique_id', unique_id: { prefix: 'PRJ', number: 1 } },
+      Fee: { id: 'fee', type: 'number', number: 15 },
+      ...stamp(LAUNCH_CREATED, LAUNCH_EDITED, dana),
+    }, { icon: { type: 'emoji', emoji: '🚀' }, created_time: LAUNCH_CREATED, last_edited_time: LAUNCH_EDITED }),
     page(ID.hire, inDs(ID.projectsDs), 'Hire designer', {
       Status: status('Done'),
       Tags: { id: 'tg', type: 'multi_select', multi_select: [] },
       Due: { id: 'du', type: 'date', date: { start: '2026-12-02T09:30:00.000-05:00', end: null, time_zone: null } },
-      Owner: { id: 'ow', type: 'people', people: [] },
-      Budget: { id: 'bu', type: 'number', number: null },
+      Window: { id: 'wi', type: 'date', date: null },
+      Owner: { id: 'ow', type: 'people', people: [{ object: 'user', id: GHOST_ID }] as never },
+      Budget: { id: 'bu', type: 'number', number: 300 },
       Approved: { id: 'ap', type: 'checkbox', checkbox: false },
       Link: { id: 'li', type: 'url', url: null },
       Tasks: rel([], true), // Notion says "more than we sent": the importer must ask for the full list
       Brief: { id: 'br', type: 'files', files: [] },
-      Score: { id: 'sc', type: 'formula', formula: { type: 'number', number: null } },
+      Score: num('sc', 42),
+      Double: num('dbl', 600),
+      Short: str('sh', 'Hire'),
+      Drift: num('dr', 7),
+      'Task count': roll('tc', 'count', { type: 'number', number: 3 }),
+      Estimate: roll('es', 'sum', { type: 'number', number: 6 }),
+      'Task names': roll('tn', 'show_original', { type: 'array', array: [title('Write copy'), title('Pick domain'), title('Review')] }),
+      'Per group': roll('pg', 'count_per_group', { type: 'unsupported', unsupported: {} }),
+      Inspo: rel([], false, 'insp'),
+      Contact: { id: 'em', type: 'email', email: null },
+      Phone: { id: 'ph', type: 'phone_number', phone_number: null },
+      Ref: { id: 'uid', type: 'unique_id', unique_id: { prefix: 'PRJ', number: 2 } },
+      Fee: { id: 'fee', type: 'number', number: null },
+      ...stamp(T0, T0, { object: 'user', id: SAM_ID }),
     }),
   ];
+  // The other side of the two-way Projects <-> Tasks relation, consistent with the Projects rows.
+  const task = (id: string, t: string, estimate: number, projects: string[]) =>
+    page(id, inDs(ID.tasksDs), t, { Estimate: { id: 'est', type: 'number', number: estimate }, Project: rel(projects, false, 'prj') });
   const taskRows = [
-    page(ID.copy, inDs(ID.tasksDs), 'Write copy'),
-    page(ID.domain, inDs(ID.tasksDs), 'Pick domain'),
-    page(ID.review, inDs(ID.tasksDs), 'Review'),
+    task(ID.copy, 'Write copy', 3, [ID.launch, ID.hire]),
+    task(ID.domain, 'Pick domain', 1, [ID.launch, ID.hire]),
+    task(ID.review, 'Review', 2, [ID.hire]),
   ];
   for (const p of [...projectRows, ...taskRows]) pages.set(p.id.replace(/-/g, ''), p);
 
@@ -173,18 +223,54 @@ export function makeWorkspace(fileBase: string) {
   const dataSources = new Map<string, DataSourceObjectResponse>([
     [ID.projectsDs, ds(ID.projectsDs, ID.projectsDb, 'Projects', {
       Name: cfg('title', 'Name', 'title'),
-      Status: cfg('st', 'Status', 'status', { status: { options: [{ id: 'a', name: 'Not started', color: 'default', description: null }, { id: 'b', name: 'In progress', color: 'blue', description: null }, { id: 'c', name: 'Done', color: 'green', description: null }], groups: [] } }),
+      Status: cfg('st', 'Status', 'status', { status: {
+        default_option: 'Not started',
+        options: [
+          { id: 'a', name: 'Not started', color: 'default', description: null },
+          { id: 'b', name: 'In progress', color: 'blue', description: null },
+          { id: 'q', name: 'In review', color: 'purple', description: null },
+          { id: 'c', name: 'Done', color: 'green', description: null },
+        ],
+        groups: [
+          { id: 'g1', name: 'To-do', color: 'gray', option_ids: ['a'] },
+          { id: 'g2', name: 'In progress', color: 'blue', option_ids: ['b', 'q'] },
+          { id: 'g3', name: 'Complete', color: 'green', option_ids: ['c'] },
+        ],
+      } }),
       Tags: cfg('tg', 'Tags', 'multi_select', { multi_select: { options: [{ id: 'w', name: 'Web', color: 'red', description: null }, { id: 'h', name: 'Hiring', color: 'blue', description: null }] } }),
       Due: cfg('du', 'Due', 'date'),
+      Window: cfg('wi', 'Window', 'date'),
       Owner: cfg('ow', 'Owner', 'people'),
       Budget: cfg('bu', 'Budget', 'number', { number: { format: 'dollar' } }),
       Approved: cfg('ap', 'Approved', 'checkbox'),
       Link: cfg('li', 'Link', 'url'),
-      Tasks: cfg('rel1', 'Tasks', 'relation', { relation: { database_id: dash(ID.tasksDb), data_source_id: dash(ID.tasksDs), type: 'single_property', single_property: {} } }),
+      Tasks: cfg('rel1', 'Tasks', 'relation', { relation: { database_id: dash(ID.tasksDb), data_source_id: dash(ID.tasksDs), limit: null, type: 'dual_property', dual_property: { synced_property_id: 'prj', synced_property_name: 'Project' } } }),
       Brief: cfg('br', 'Brief', 'files'),
       Score: cfg('sc', 'Score', 'formula', { formula: { expression: '42' } }),
+      // Notion documents that references it can't write as prop("Name") come as
+      // {{notion:block_property:...}} tokens; only that prefix is documented. Here the property id
+      // comes first and the rest is a stand-in.
+      Double: cfg('dbl', 'Double', 'formula', { formula: { expression: '{{notion:block_property:bu:00000000-0000-0000-0000-000000000000:aaaaaaaa}} * 2' } }),
+      Short: cfg('sh', 'Short', 'formula', { formula: { expression: 'prop("Tags").splice(0, 1).join(", ")' } }),
+      Drift: cfg('dr', 'Drift', 'formula', { formula: { expression: 'prop("Budget") + 1' } }),
+      'Task count': cfg('tc', 'Task count', 'rollup', { rollup: { function: 'count', relation_property_name: 'Tasks', relation_property_id: 'rel1', rollup_property_name: 'Name', rollup_property_id: 'title' } }),
+      Estimate: cfg('es', 'Estimate', 'rollup', { rollup: { function: 'sum', relation_property_name: 'Tasks', relation_property_id: 'rel1', rollup_property_name: 'Estimate', rollup_property_id: 'est' } }),
+      'Task names': cfg('tn', 'Task names', 'rollup', { rollup: { function: 'show_original', relation_property_name: 'Tasks', relation_property_id: 'rel1', rollup_property_name: 'Name', rollup_property_id: 'title' } }),
+      'Per group': cfg('pg', 'Per group', 'rollup', { rollup: { function: 'count_per_group', relation_property_name: 'Tasks', relation_property_id: 'rel1', rollup_property_name: 'Name', rollup_property_id: 'title' } }),
+      Inspo: cfg('insp', 'Inspo', 'relation', { relation: { database_id: dash(ID.secret), data_source_id: dash(ID.secret), limit: null, type: 'single_property', single_property: {} } }),
+      Contact: cfg('em', 'Contact', 'email'),
+      Phone: cfg('ph', 'Phone', 'phone_number'),
+      Ref: cfg('uid', 'Ref', 'unique_id', { unique_id: { prefix: 'PRJ' } }),
+      Fee: cfg('fee', 'Fee', 'number', { number: { format: 'canadian_dollar' } }),
+      Created: cfg('ct', 'Created', 'created_time'),
+      Edited: cfg('et', 'Edited', 'last_edited_time'),
+      Creator: cfg('cb', 'Creator', 'created_by'),
     }, ID.wiki)],
-    [ID.tasksDs, ds(ID.tasksDs, ID.tasksDb, 'Tasks', { Name: cfg('title', 'Name', 'title') }, ID.wiki)],
+    [ID.tasksDs, ds(ID.tasksDs, ID.tasksDb, 'Tasks', {
+      Name: cfg('title', 'Name', 'title'),
+      Estimate: cfg('est', 'Estimate', 'number', { number: { format: 'number' } }),
+      Project: cfg('prj', 'Project', 'relation', { relation: { database_id: dash(ID.projectsDb), data_source_id: dash(ID.projectsDs), limit: null, type: 'dual_property', dual_property: { synced_property_id: 'rel1', synced_property_name: 'Tasks' } } }),
+    }, ID.wiki)],
   ]);
   const databases = new Map<string, DatabaseObjectResponse>(
     [[ID.projectsDb, ID.projectsDs, 'Projects'], [ID.tasksDb, ID.tasksDs, 'Tasks']].map(([db, s, title]) => [db, {
@@ -229,6 +315,8 @@ export function fakeNotion(fileBase = 'https://files.fake-notion.test', token = 
     const notFound = () => json({ object: 'error', status: 404, code: 'object_not_found', message: 'Could not find it.' }, 404);
 
     if (p[0] === 'users' && p[1] === 'me') return json({ object: 'user', id: user.id, type: 'bot', bot: {}, name: 'Own Your Notes import' });
+    if (p[0] === 'users' && p[1] === SAM_ID) return json({ object: 'user', id: SAM_ID, type: 'person', person: {}, name: 'Sam', avatar_url: null });
+    if (p[0] === 'users') return notFound();
     if (p[0] === 'search') {
       if (!limited) {
         limited = true;

@@ -6,7 +6,8 @@ import { openDb } from '../src/server/db.js';
 import { Store } from '../src/server/store.js';
 import { Files } from '../src/server/files.js';
 import { NotionApiImporter } from '../src/server/import/notion-api.js';
-import { fakeNotion } from './fake-notion.js';
+import { fakeNotion, LAUNCH_CREATED, LAUNCH_EDITED } from './fake-notion.js';
+import { Computer } from '../src/shared/dbcore.js';
 
 function setup() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-napi-'));
@@ -82,13 +83,14 @@ describe('import from the Notion API (against a stand-in built from the SDK type
   it('turns databases into typed columns with relations to the other database', () => {
     const projects = store.get(byTitle(store, 'Projects')!.id);
     const cols = Object.fromEntries(projects.schema!.map((c) => [c.name, c]));
-    expect(cols.Status).toMatchObject({ type: 'select', options: ['Not started', 'In progress', 'Done'] });
+    // Was 'select' before Notion's status type was imported as our status type (with its groups).
+    expect(cols.Status).toMatchObject({ type: 'status', options: ['Not started', 'In progress', 'In review', 'Done'] });
     expect(cols.Tags.type).toBe('multi_select');
     expect(cols.Due.type).toBe('date');
     expect(cols.Budget.type).toBe('number');
     expect(cols.Approved.type).toBe('checkbox');
     expect(cols.Link.type).toBe('url');
-    expect(cols.Owner.type).toBe('text');
+    expect(cols.Owner.type).toBe('person'); // was 'text' before people were imported as people
     expect(cols.Tasks).toMatchObject({ type: 'relation', relation: byTitle(store, 'Tasks')!.id });
     expect(projects.views!.map((v) => v.type)).toEqual(['table', 'board']);
     expect(projects.icon).toBe('📋');
@@ -99,22 +101,21 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     expect(v('Status')).toBe('In progress');
     expect(v('Tags')).toEqual(['Web']);
     expect(v('Due')).toBe('2026-12-20');
-    expect(v('Owner')).toBe('Dana');
+    expect(v('Owner')).toEqual(['Dana', 'Sam']); // was the text 'Dana'; Sam is a user Notion sent by id only
     expect(v('Budget')).toBe(1200);
     expect(v('Approved')).toBe(true);
     expect(v('Score')).toBe('42');
-    expect(v('Brief')).toBe('brief.pdf');
+    // Was the text 'brief.pdf' plus a file block in the page; files now live in the files column.
+    expect(v('Brief')).toEqual([{ name: 'brief.pdf', url: expect.stringMatching(/^\/files\/[0-9a-f-]+\/brief\.pdf$/) }, { name: 'Spec', url: 'https://example.com/spec.pdf' }]);
     expect(v('Tasks')).toEqual([byTitle(store, 'Write copy')!.id, byTitle(store, 'Pick domain')!.id]);
     expect(launch.icon).toBe('🚀');
     const lc = launch.content as any[];
-    expect(lc[0]).toMatchObject({ type: 'file', props: { name: 'brief.pdf' } });
-    expect(lc[0].props.url).toMatch(/^\/files\//);
-    expect(lc[1].content[0].text).toBe('Ship by Friday.');
+    expect(lc[0].content[0].text).toBe('Ship by Friday.');
 
     const hire = store.get(rows.find((r: any) => r.title === 'Hire designer')!.id);
     expect(hire.props![cols.Due.id]).toBe('2026-12-02T09:30');
     expect(hire.props![cols.Tasks.id]).toHaveLength(3); // fetched beyond what Notion sent inline
-    expect(fs.readFileSync(files.get(launch.content[0] && (lc[0].props.url.split('/')[2]))!.path, 'utf8')).toBe('bytes of brief.pdf');
+    expect(fs.readFileSync(files.get((v('Brief') as any)[0].url.split('/')[2])!.path, 'utf8')).toBe('bytes of brief.pdf');
   });
 
   it('into a workspace that already has notes, everything goes under one new page', async () => {
@@ -144,5 +145,194 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     const imp2 = new NotionApiImporter(s2.store, s2.files, 'ntn_wrongwrongwrongwrongwrong', { fetch: notion.fetch, retryDelayMs: 1 });
     await expect(imp2.run()).rejects.toThrow(/did not accept that API token/);
     expect(s2.store.tree()).toEqual([]);
+  });
+});
+
+describe('Notion API: every database property type', async () => {
+  const { store, files } = setup();
+  const notion = fakeNotion();
+  const report = await new NotionApiImporter(store, files, notion.token, { fetch: notion.fetch, retryDelayMs: 1 }).run();
+  const projects = store.get(byTitle(store, 'Projects')!.id);
+  const tasks = store.get(byTitle(store, 'Tasks')!.id);
+  const cols = Object.fromEntries(projects.schema!.map((c) => [c.name, c]));
+  const tcols = Object.fromEntries(tasks.schema!.map((c) => [c.name, c]));
+  const rowId = (t: string) => byTitle(store, t)!.id;
+  const props = (t: string) => store.get(rowId(t)).props!;
+  const comp = new Computer(store.dbBundle(projects.id));
+  const computed = (t: string, col: string) => comp.value(rowId(t), cols[col]);
+  const warnings = report.warnings.join('\n');
+
+  it('status keeps its options and Notion\'s groups', () => {
+    expect(cols.Status.groups).toEqual({ 'Not started': 'todo', 'In progress': 'doing', 'In review': 'doing', Done: 'done' });
+    expect(props('Launch site')[cols.Status.id]).toBe('In progress');
+    expect(projects.views!.find((v) => v.type === 'board')!.groupBy).toBe(cols.Status.id);
+  });
+
+  it('people, created by and last edited by become person columns with names', () => {
+    expect(cols.Creator.type).toBe('person');
+    expect(props('Launch site')[cols.Owner.id]).toEqual(['Dana', 'Sam']);
+    expect(props('Hire designer')[cols.Creator.id]).toEqual(['Sam']); // name asked for with GET /v1/users/{id}
+    // A user Notion won't name keeps a recognisable label, and the report says why.
+    expect(props('Hire designer')[cols.Owner.id]).toEqual(['Notion user cccccccc']);
+    expect(warnings).toMatch(/didn't share some people's names/);
+  });
+
+  it('email, phone, url, unique id and number formats', () => {
+    expect(cols.Contact.type).toBe('email');
+    expect(cols.Phone.type).toBe('phone');
+    expect(props('Launch site')[cols.Contact.id]).toBe('dana@example.com');
+    expect(props('Launch site')[cols.Phone.id]).toBe('+1 555 0100');
+    expect(cols.Ref.type).toBe('text');
+    expect(props('Launch site')[cols.Ref.id]).toBe('PRJ-1');
+    expect(cols.Budget.format).toBe('dollar');
+    expect(cols.Fee.format).toBeUndefined();
+    expect(props('Launch site')[cols.Fee.id]).toBe(15);
+    expect(warnings).toMatch(/"Fee" in "Projects" uses Notion's canadian dollar number format/);
+  });
+
+  it('date ranges keep start and end', () => {
+    expect(props('Launch site')[cols.Window.id]).toBe('2026-12-20T09:00/2026-12-22T17:30');
+    expect(props('Hire designer')[cols.Window.id]).toBeNull();
+  });
+
+  it('files: Notion-hosted files are downloaded, links stay links', () => {
+    const f = props('Launch site')[cols.Brief.id] as any[];
+    expect(f[0].url).toMatch(/^\/files\//);
+    expect(fs.readFileSync(files.get(f[0].url.split('/')[2])!.path, 'utf8')).toBe('bytes of brief.pdf');
+    expect(f[1]).toEqual({ name: 'Spec', url: 'https://example.com/spec.pdf' });
+    expect(props('Hire designer')[cols.Brief.id]).toBeNull();
+  });
+
+  it('created and edited time come from Notion, as the pages\' own times', () => {
+    expect(cols.Created.type).toBe('created_time');
+    expect(cols.Edited.type).toBe('edited_time');
+    const launch = store.get(rowId('Launch site'));
+    expect(launch.created_at).toBe(Date.parse(LAUNCH_CREATED));
+    expect(launch.updated_at).toBe(Date.parse(LAUNCH_EDITED));
+    const local = (iso: string) => {
+      const d = new Date(iso);
+      const p = (n: number) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    };
+    expect(computed('Launch site', 'Created')).toBe(local(LAUNCH_CREATED));
+    expect(computed('Launch site', 'Edited')).toBe(local(LAUNCH_EDITED));
+  });
+
+  it('relations are two-way when Notion\'s are, without extra versions', () => {
+    expect(cols.Tasks).toMatchObject({ type: 'relation', relation: tasks.id, backCol: tcols.Project.id });
+    expect(tcols.Project).toMatchObject({ type: 'relation', relation: projects.id, backCol: cols.Tasks.id });
+    expect(props('Review')[tcols.Project.id]).toEqual([rowId('Hire designer')]);
+    expect(props('Write copy')[tcols.Project.id]).toEqual([rowId('Launch site'), rowId('Hire designer')]);
+    // Both sides came in agreeing, so keeping them in step changed nothing.
+    for (const t of ['Write copy', 'Pick domain', 'Review', 'Launch site', 'Hire designer']) expect(store.history(rowId(t))).toHaveLength(1);
+  });
+
+  it('a relation to a database that wasn\'t shared keeps its links as text', () => {
+    expect(cols.Inspo.type).toBe('text');
+    expect(props('Launch site')[cols.Inspo.id]).toBe('https://www.notion.so/99999999999999999999999999999999');
+    expect(warnings).toMatch(/"Inspo" relation in "Projects" points at a database that wasn't shared/);
+  });
+
+  it('formulas: converted, property tokens turned into prop("Name"), checked against Notion', () => {
+    expect(cols.Score).toMatchObject({ type: 'formula', formula: '42' });
+    expect(cols.Double).toMatchObject({ type: 'formula', formula: 'prop("Budget") * 2' });
+    expect(computed('Launch site', 'Double')).toBe(2400);
+    expect(computed('Hire designer', 'Double')).toBe(600);
+    // Notion's own results are kept with the row too.
+    expect(props('Launch site')[cols.Double.id]).toBe('2400');
+  });
+
+  it('a formula that can\'t be converted keeps Notion\'s results and says why', () => {
+    expect(cols.Short.type).toBe('text');
+    expect(cols.Short.formula).toBeUndefined();
+    expect(props('Launch site')[cols.Short.id]).toBe('Launch');
+    expect(props('Hire designer')[cols.Short.id]).toBe('Hire');
+    expect(warnings).toContain('Formula "Short" in "Projects" was imported as Notion\'s results (text), because its formula couldn\'t be converted (Unknown function "splice"). Notion\'s formula was: prop("Tags").splice(0, 1).join(", ")');
+  });
+
+  it('a formula that would show other values than Notion keeps Notion\'s values (as numbers)', () => {
+    expect(cols.Drift.type).toBe('number');
+    expect(props('Launch site')[cols.Drift.id]).toBe(7);
+    expect(warnings).toMatch(/Formula "Drift" in "Projects" was imported as Notion's results \(numbers\), because it gives a different result here than in Notion \(on "Launch site": Notion "7", here "1201"\)/);
+  });
+
+  it('rollups: relation, property and function mapped, and checked against Notion', () => {
+    expect(cols['Task count']).toMatchObject({ type: 'rollup', rollup: { rel: cols.Tasks.id, target: 'title', fn: 'count' } });
+    expect(cols.Estimate).toMatchObject({ type: 'rollup', rollup: { rel: cols.Tasks.id, target: tcols.Estimate.id, fn: 'sum' } });
+    expect(cols['Task names'].rollup!.fn).toBe('show_original');
+    expect(computed('Launch site', 'Task count')).toBe(2);
+    expect(computed('Hire designer', 'Estimate')).toBe(6);
+    expect(computed('Hire designer', 'Task names')).toEqual(['Write copy', 'Pick domain', 'Review']);
+  });
+
+  it('a rollup with a calculation we don\'t have keeps what Notion sent, with a warning', () => {
+    expect(cols['Per group'].type).toBe('text');
+    expect(warnings).toMatch(/Rollup "Per group" in "Projects" was imported as Notion's results \(text\), because Notion's "count per group" calculation isn't available here/);
+  });
+
+  it('the report lists what every column became', () => {
+    const p = report.columns.find((d) => d.database === 'Projects')!;
+    const by = Object.fromEntries(p.columns.map((c) => [c.name, c]));
+    expect(by.Status).toMatchObject({ notion: 'status', type: 'status' });
+    expect(by.Owner).toMatchObject({ notion: 'people', type: 'person' });
+    expect(by.Phone).toMatchObject({ notion: 'phone_number', type: 'phone' });
+    expect(by.Double).toMatchObject({ notion: 'formula', type: 'formula', note: "matches Notion's results on all 2 rows" });
+    expect(by.Short).toMatchObject({ notion: 'formula', type: 'text' });
+    expect(by.Short.note).toMatch(/couldn't be converted/);
+    expect(by.Fee.note).toMatch(/canadian dollar/);
+    expect(report.columns.find((d) => d.database === 'Tasks')!.columns.map((c) => [c.name, c.type])).toEqual([
+      ['Name', 'title'],
+      ['Estimate', 'number'],
+      ['Project', 'relation'],
+    ]);
+  });
+
+  it('every column the store accepts as valid', async () => {
+    const { validateColumn } = await import('../src/shared/dbcore.js');
+    for (const c of [...projects.schema!, ...tasks.schema!]) expect(validateColumn(c)).toBeNull();
+  });
+});
+
+describe('Notion API: columns that only partly survive', async () => {
+  const { store, files } = setup();
+  const notion = fakeNotion();
+  const ds = notion.ws.dataSources.get('33333333333333333333333333330000')! as any;
+  const prop = (id: string, name: string, type: string, cfg: object) => ({ id, name, type, description: null, [type]: cfg });
+  ds.properties.Ghost = prop('gh', 'Ghost', 'formula', { expression: 'prop("Nope") + 1' });
+  ds.properties['Bad token'] = prop('bt', 'Bad token', 'formula', { expression: '{{notion:block_property:zzz:0:0}} + 1' });
+  ds.properties['Inspo count'] = prop('ic', 'Inspo count', 'rollup', { function: 'count', relation_property_name: 'Inspo', relation_property_id: 'insp', rollup_property_name: 'Name', rollup_property_id: 'title' });
+  ds.properties.Status.status.groups = ds.properties.Status.status.groups.map((g: any, i: number) => ({ ...g, name: ['Backlog', 'Doing', 'Shipped'][i] }));
+  for (const [i, row] of notion.ws.projectRows.entries()) {
+    const p = row.properties as any;
+    p.Ghost = { id: 'gh', type: 'formula', formula: { type: 'number', number: 10 + i } };
+    p['Bad token'] = { id: 'bt', type: 'formula', formula: { type: 'boolean', boolean: i === 0 } };
+    p['Inspo count'] = { id: 'ic', type: 'rollup', rollup: { type: 'number', number: i === 0 ? 1 : 0, function: 'count' } };
+  }
+  const report = await new NotionApiImporter(store, files, notion.token, { fetch: notion.fetch, retryDelayMs: 1 }).run();
+  const projects = store.get(byTitle(store, 'Projects')!.id);
+  const cols = Object.fromEntries(projects.schema!.map((c) => [c.name, c]));
+  const props = (t: string) => store.get(byTitle(store, t)!.id).props!;
+  const warnings = report.warnings.join('\n');
+
+  it('a formula using a property that is not there keeps its values', () => {
+    expect(cols.Ghost.type).toBe('number');
+    expect([props('Launch site')[cols.Ghost.id], props('Hire designer')[cols.Ghost.id]]).toEqual([10, 11]);
+    expect(warnings).toMatch(/Formula "Ghost" .* because it uses "Nope", which wasn't imported/);
+  });
+
+  it('a property token that matches no property keeps the values (as checkboxes)', () => {
+    expect(cols['Bad token'].type).toBe('checkbox');
+    expect([props('Launch site')[cols['Bad token'].id], props('Hire designer')[cols['Bad token'].id]]).toEqual([true, false]);
+    expect(warnings).toMatch(/Formula "Bad token" .* refers to a property that couldn't be identified/);
+  });
+
+  it('a rollup over a relation that became text keeps its values', () => {
+    expect(cols['Inspo count'].type).toBe('number');
+    expect(props('Launch site')[cols['Inspo count'].id]).toBe(1);
+    expect(warnings).toMatch(/Rollup "Inspo count" .* its relation "Inspo" wasn't imported as a relation/);
+  });
+
+  it('status groups with other names are matched by position', () => {
+    expect(cols.Status.groups).toEqual({ 'Not started': 'todo', 'In progress': 'doing', 'In review': 'doing', Done: 'done' });
   });
 });
