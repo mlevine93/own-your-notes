@@ -187,3 +187,41 @@ describe('import helpers', () => {
     ]);
   });
 });
+
+describe('Notion sidebar order', () => {
+  it('top level follows index.html; subpages follow where the parent page links them', async () => {
+    const { store } = await run(fx('notion-markdown-export.zip'));
+    const tree = store.tree() as any[];
+    expect(tree.filter((p) => !p.parent_id && !p.is_row).map((p) => p.title)).toEqual([
+      'Getting Started on Mobile', 'Habit Tracker', 'Weekly To-do List', 'Journal', 'Project Planner', 'Home',
+    ]);
+  });
+
+  it('reads every part of a split export, and puts subpages in the order the page shows them', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-order-'));
+    const db = openDb(dir);
+    const store = new Store(db);
+    const files = new Files(db, dir);
+    const src = path.join(dir, 'x');
+    const id = (n: number) => n.toString(16).padStart(32, '0');
+    const md = (rel: string, body: string) => {
+      fs.mkdirSync(path.dirname(path.join(src, rel)), { recursive: true });
+      fs.writeFileSync(path.join(src, rel), body);
+    };
+    // Part 1: "Zebra" first, though its name sorts last. Part 2: "Apple", only in its own index.
+    md(`Part-1/Zebra ${id(1)}.md`, '# Zebra\n');
+    md(`Part-1/Parent ${id(2)}.md`, `# Parent\n\n[Second](Parent%20${id(2)}/Second%20${id(5)}.md)\n\n[First](Parent%20${id(2)}/First%20${id(4)}.md)\n`);
+    md(`Part-1/Parent ${id(2)}/First ${id(4)}.md`, '# First\n');
+    md(`Part-1/Parent ${id(2)}/Second ${id(5)}.md`, '# Second\n');
+    md(`Part-1/index.html`, `<ul><li><ul id="id::${id(1)}"><a href="Zebra ${id(1)}.md">Zebra</a></ul></li><li><ul id="id::${id(2)}"><a href="Parent ${id(2)}.md">Parent</a><li><ul id="id::${id(4)}"></ul></li><li><ul id="id::${id(5)}"></ul></li></ul></li></ul>`);
+    md(`Part-2/Apple ${id(3)}.md`, '# Apple\n');
+    md(`Part-2/index.html`, `<ul><li><ul id="id::${id(3)}"><a href="Apple ${id(3)}.md">Apple</a></ul></li></ul>`);
+    await importNotionFolder(store, files, src);
+    const tree = store.tree() as any[];
+    const kids = (parent: string | null) => tree.filter((p) => p.parent_id === parent).map((p) => p.title);
+    expect(kids(null)).toEqual(['Zebra', 'Parent', 'Apple']);
+    const parent = tree.find((p) => p.title === 'Parent');
+    // The index lists First before Second (by id); the page shows Second first, and Notion's sidebar follows the page.
+    expect(kids(parent.id)).toEqual(['Second', 'First']);
+  });
+});

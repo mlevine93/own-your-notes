@@ -276,11 +276,11 @@ describe('Empty trash', () => {
     const gone = store.create({ title: 'Gone' });
     const own = files.put(Buffer.from('only on the gone page'), 'a.png', gone.id);
     const shared = files.put(Buffer.from('also on a copy'), 'b.png', gone.id);
-    store.save(gone.id, { content: [...img(own), ...img(shared)] as never });
+    store.save(gone.id, { baseRev: store.get(gone.id).head_rev, content: [...img(own), ...img(shared)] as never });
     const copy = store.create({ title: 'Copy', content: img(shared) });
     const parked = store.create({ title: 'Still in trash' });
     const parkedFile = files.put(Buffer.from('used by a page still in the trash'), 'c.png', gone.id);
-    store.save(parked.id, { content: img(parkedFile) });
+    store.save(parked.id, { baseRev: store.get(parked.id).head_rev, content: img(parkedFile) });
     store.trash(gone.id);
     store.trash(parked.id);
     const snaps = new Snapshots(store, dir);

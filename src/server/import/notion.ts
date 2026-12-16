@@ -184,31 +184,60 @@ export class NotionImporter {
     return n;
   }
 
+  private orderById = new Map<string, number>();
+
   private readOrder() {
-    // index.html lists the export in Notion's sidebar order.
-    const idx = this.findFile(this.root, 'index.html', 2);
-    if (!idx) return;
-    const html = fs.readFileSync(idx, 'utf8');
+    // index.html lists the export in Notion's sidebar order, by Notion id (id="id::<uuid>") and by link.
+    // Big exports come in parts, each with its own index.html: read them all, first mention wins.
     let i = 0;
-    for (const m of html.matchAll(/href="([^"]+)"/g)) {
-      const rel = safeDecode(m[1]);
-      if (/^https?:/.test(rel)) continue;
-      const abs = path.resolve(path.dirname(idx), rel);
-      if (!this.order.has(abs)) this.order.set(abs, i++);
+    for (const idx of this.findFiles(this.root, 'index.html', 3)) {
+      const html = fs.readFileSync(idx, 'utf8');
+      for (const m of html.matchAll(/id="id::([0-9a-f-]{32,36})|href="([^"]+)"/gi)) {
+        if (m[1]) {
+          const id = m[1].replace(/-/g, '').toLowerCase();
+          if (!this.orderById.has(id)) this.orderById.set(id, i++);
+          continue;
+        }
+        const rel = safeDecode(m[2]);
+        if (/^https?:/.test(rel)) continue;
+        const abs = path.resolve(path.dirname(idx), rel);
+        if (!this.order.has(abs)) this.order.set(abs, i++);
+      }
     }
   }
 
-  private findFile(dir: string, name: string, depth: number): string | null {
-    if (fs.existsSync(path.join(dir, name))) return path.join(dir, name);
-    if (depth <= 0) return null;
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (e.isDirectory()) {
-        const f = this.findFile(path.join(dir, e.name), name, depth - 1);
-        if (f) return f;
+  private findFiles(dir: string, name: string, depth: number, out: string[] = []): string[] {
+    if (fs.existsSync(path.join(dir, name))) out.push(path.join(dir, name));
+    if (depth > 0) {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))) {
+        if (e.isDirectory()) this.findFiles(path.join(dir, e.name), name, depth - 1, out);
       }
     }
-    return null;
+    return out;
   }
+
+  /** Where each page's own file links to other files, in order. Keys are the page file and the linked file, joined by a newline. */
+  private linkOrder(): Map<string, number> {
+    const pos = new Map<string, number>();
+    for (const n of this.nodes.values()) {
+      if (!n.file) continue;
+      let text: string;
+      try {
+        text = fs.readFileSync(n.file, 'utf8');
+      } catch {
+        continue;
+      }
+      let i = 0;
+      for (const m of text.matchAll(/href="([^"]+)"|\]\(([^)\s]+)\)/g)) {
+        const rel = safeDecode((m[1] ?? m[2]).split('#')[0]);
+        if (!rel || /^[a-z]+:/i.test(rel)) continue;
+        const key = `${n.file}\n${path.resolve(path.dirname(n.file), rel)}`;
+        if (!pos.has(key)) pos.set(key, i++);
+      }
+    }
+    return pos;
+  }
+
 
   scan(dir = this.root, parentKey: string | null = null) {
     const entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
@@ -554,9 +583,20 @@ export class NotionImporter {
     this.readOrder();
     this.scan();
     this.report.format = this.sawMd && this.sawHtml ? 'mixed' : this.sawMd ? 'markdown' : this.sawHtml ? 'html' : 'empty';
+    // Sidebar order. In Notion a subpage sits where its page block sits in the parent, so where the parent's
+    // own file links to it comes first. Then index.html (by Notion id, then by file): it is the only record of
+    // top-level order, but the Markdown export's index lists subpages by id, not in the page's order.
+    const linked = this.linkOrder();
+    const INDEXED = 1e12;
     for (const n of this.nodes.values()) {
-      const p = n.file ?? n.csv;
-      if (p && this.order.has(p)) n.order = this.order.get(p)!;
+      const paths = [n.file, n.csv, n.dbHtml].filter((p): p is string => !!p);
+      const parent = n.parentKey ? this.nodes.get(n.parentKey) : undefined;
+      const byLink = parent?.file ? paths.map((p) => linked.get(`${parent.file}\n${p}`)).find((v) => v !== undefined) : undefined;
+      const byId = n.notionId ? this.orderById.get(n.notionId.replace(/-/g, '').toLowerCase()) : undefined;
+      const byPath = paths.map((p) => this.order.get(p)).find((v) => v !== undefined);
+      if (byLink !== undefined) n.order = byLink;
+      else if (byId !== undefined) n.order = INDEXED + byId;
+      else if (byPath !== undefined) n.order = INDEXED + byPath;
     }
 
     // Put the import under one page unless the workspace is empty.
