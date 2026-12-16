@@ -1,6 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
-const port = 3917;
+// OYN_E2E_PORT lets several checkouts run the browser tests at the same time.
+const port = Number(process.env.OYN_E2E_PORT || 3917);
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
