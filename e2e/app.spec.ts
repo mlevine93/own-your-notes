@@ -181,3 +181,69 @@ test('phone layout has no sideways scrolling', async ({ browser }) => {
   await shot(page, '11-phone-menu.png');
   await ctx.close();
 });
+
+test('slash command creates a page inside and links to it', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();
+  await expect(editor(page)).toContainText('Austin');
+  await editor(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/page ins');
+  await page.getByText('Page inside', { exact: true }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Untitled');
+  await page.getByLabel('Page title').fill('Rent comps');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Comp set A');
+  await waitSaved(page);
+  await expect(page.locator('.crumbs')).toContainText('Deal pipeline');
+  await page.locator('.crumbs a', { hasText: 'Deal pipeline' }).click();
+  await expect(page.locator('.inside')).toContainText('Rent comps');
+  // the inserted link opens the child page
+  await editor(page).locator('a[href^="/p/"]').first().click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Rent comps');
+});
+
+test('database: add a number column, fill it, sort by it', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New database' }).click();
+  await page.getByLabel('Page title').fill('Deals');
+  await page.getByRole('button', { name: 'Add column' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Units');
+  await page.getByLabel('Type').selectOption('number');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.db-table thead')).toContainText('Units');
+  let n = 0;
+  for (const [name, units] of [['Oak Ridge', '120'], ['Pine Court', '340'], ['Elm Flats', '88']]) {
+    await page.getByRole('button', { name: 'New row' }).click();
+    await expect(page.locator('.db-table tbody tr')).toHaveCount(++n);
+    const row = page.locator('.db-table tbody tr').last();
+    await row.locator('input').first().fill(name);
+    await row.locator('input').first().press('Enter');
+    await row.locator('input[type=number]').fill(units);
+    await row.locator('input[type=number]').press('Enter');
+  }
+  await page.waitForTimeout(600);
+  if (process.env.DEBUG_DB) console.log(JSON.stringify((await (await page.request.get('/api/databases/' + page.url().split('/p/')[1])).json()).rows.map((r: any) => [r.title, r.props, r.head_rev])));
+  await page.reload();
+  await expect(page.locator('.db-table tbody tr')).toHaveCount(3);
+  await page.locator('.th-btn', { hasText: 'Units' }).click();
+  const titles = await page.locator('.db-table tbody tr td:first-child input').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  const units = await page.locator('.db-table tbody tr input[type=number]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  expect({ titles, units }).toEqual({ titles: ['Elm Flats', 'Oak Ridge', 'Pine Court'], units: ['88', '120', '340'] });
+  await shot(page, '12-new-database.png');
+});
+
+test('drag a page onto another to move it inside', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Loose note');
+  await waitSaved(page);
+  await page.getByLabel('Page title').blur();
+  const src = page.locator('.tree .node', { hasText: 'Loose note' });
+  const dst = page.locator('.tree .node', { hasText: 'Deal pipeline' }).first();
+  await src.dragTo(dst);
+  await expect(page.locator('.crumbs')).toContainText('Deal pipeline', { timeout: 5000 });
+});

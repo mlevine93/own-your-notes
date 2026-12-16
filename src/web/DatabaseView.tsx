@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, clientId, type Column } from './api';
 import { navigate } from './router';
 
@@ -49,19 +49,36 @@ export function DatabaseView({ id, onTreeChange }: { id: string; onTreeChange: (
     return r;
   }, [rows, sort, filter]);
 
-  const saveRow = async (row: Row, patch: { title?: string; props?: Record<string, any> }) => {
-    const next = { ...row, ...patch, props: patch.props ?? row.props };
-    setRows((rs) => rs.map((r) => (r.id === row.id ? next : r)));
-    try {
-      const res = await api.save(row.id, { baseRev: row.head_rev, title: next.title, props: next.props, clientId });
-      setRows((rs) => rs.map((r) => (r.id === row.id ? { ...r, head_rev: res.rev } : r)));
-      if (patch.title !== undefined) onTreeChange();
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        setErr('That row was changed somewhere else. Your edit is kept in the row’s History; showing the newest values.');
-      } else setErr((e as Error).message);
-      void load();
-    }
+  // Latest row values, and one save at a time per row, so quick edits never race each other.
+  const rowsRef = useRef<Row[]>([]);
+  rowsRef.current = rows;
+  const queues = useRef(new Map<string, Promise<void>>());
+  const saveRow = (rowId: string, patch: { title?: string; props?: Record<string, any> }) => {
+    setRows((rs) => {
+      const n = rs.map((r) => (r.id === rowId ? { ...r, ...(patch.title !== undefined ? { title: patch.title } : {}), props: patch.props ? { ...r.props, ...patch.props } : r.props } : r));
+      rowsRef.current = n;
+      return n;
+    });
+    const prev = queues.current.get(rowId) ?? Promise.resolve();
+    const job = prev.then(async () => {
+      const cur = rowsRef.current.find((r) => r.id === rowId);
+      if (!cur) return;
+      try {
+        const res = await api.save(rowId, { baseRev: cur.head_rev, title: cur.title, props: cur.props, clientId });
+        setRows((rs) => {
+          const n = rs.map((r) => (r.id === rowId ? { ...r, head_rev: res.rev } : r));
+          rowsRef.current = n;
+          return n;
+        });
+        if (patch.title !== undefined) onTreeChange();
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 409) {
+          setErr('That row was changed somewhere else. Your edit is kept in the row’s History; showing the newest values.');
+        } else setErr((e as Error).message);
+        await load();
+      }
+    });
+    queues.current.set(rowId, job);
   };
 
   const addRow = async () => {
@@ -110,11 +127,11 @@ export function DatabaseView({ id, onTreeChange }: { id: string; onTreeChange: (
                   <td key={c.id} className={c.type === 'number' ? 'num' : ''}>
                     {c.type === 'title' ? (
                       <div className="title-cell">
-                        <CellInput value={r.title} onCommit={(v) => saveRow(r, { title: v })} placeholder="Untitled" />
+                        <CellInput value={r.title} onCommit={(v) => saveRow(r.id, { title: v })} placeholder="Untitled" />
                         <a className="open" href={`/p/${r.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${r.id}`); }}>Open</a>
                       </div>
                     ) : (
-                      <Cell col={c} value={r.props[c.id]} onCommit={(v) => saveRow(r, { props: { ...r.props, [c.id]: v } })} />
+                      <Cell col={c} value={r.props[c.id]} onCommit={(v) => saveRow(r.id, { props: { [c.id]: v } })} />
                     )}
                   </td>
                 ))}

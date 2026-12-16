@@ -150,6 +150,14 @@ function Editor({ page, tree, onTreeChange, onSaveState, onReload }: {
   }, [page.id]);
   const [title, setTitle] = useState(page.title);
   const titleRef = useRef<HTMLTextAreaElement>(null);
+  const titleDirty = useRef(false);
+  saver.onRev = () => {
+    // Refresh the sidebar and breadcrumbs once a new title has reached the server.
+    if (titleDirty.current) {
+      titleDirty.current = false;
+      onTreeChange();
+    }
+  };
 
   const editor = useCreateBlockNote({
     initialContent: page.content.length ? page.content : undefined,
@@ -253,9 +261,9 @@ function Editor({ page, tree, onTreeChange, onSaveState, onReload }: {
         onChange={(e) => {
           const t = e.target.value.replace(/\n/g, ' ');
           setTitle(t);
+          titleDirty.current = true;
           saver.change({ title: t });
         }}
-        onBlur={() => onTreeChange()}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
