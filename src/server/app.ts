@@ -57,6 +57,8 @@ export type AppOptions = {
   notionApi?: { fetch?: typeof fetch; baseUrl?: string; retryDelayMs?: number };
   /** Hosted plan: extra AI use people can buy once their monthly allowance runs out. */
   aiTopup?: AiTopup;
+  /** Hosted: returns why changes are paused (plan ended), else null. Connectors can still read. */
+  readOnly?: () => string | null;
 };
 
 export function createApp(opts: AppOptions) {
@@ -421,7 +423,7 @@ export function createApp(opts: AppOptions) {
     placeNewPage: (pageId: string, userId: string, section: 'workspace' | 'private') => access.placeNewPage(pageId, userId, section),
     accountsOn: () => access.accountsOn(),
   };
-  const apiDeps = { store, tokens, baseUrl, access: apiAccess, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
+  const apiDeps = { store, tokens, baseUrl, access: apiAccess, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take(), readOnly: opts.readOnly };
   apiV1(app, apiDeps);
   aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl, topup: opts.aiTopup }), {
     can: (c, id, need) => atLeast(access.role(who(c), id), need),
@@ -429,6 +431,12 @@ export function createApp(opts: AppOptions) {
     admin: (c) => !access.accountsOn() || !!access.user(who(c))?.is_admin,
     user: (c) => who(c),
     accounts: () => access.accountsOn(),
+    guest: (c) => {
+      const u = who(c);
+      if (!u || access.user(u)?.is_admin) return false;
+      const ws = access.workspacesOf(u);
+      return ws.length > 0 && ws.every((w) => w.role === 'guest');
+    },
   });
   mcpRoutes(app, apiDeps);
   oauthRoutes(app, { ...apiDeps, password: opts.password, signedInUser: (c: Context) => whoFromCookies(c.req.header('cookie')),

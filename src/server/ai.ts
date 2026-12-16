@@ -97,7 +97,8 @@ export function addAiCredit(db: Store['db'], paymentId: string, userId: string, 
 }
 
 /** Who is asking: their user id (null before accounts), whether accounts are on, and whether they run the server. */
-export type AiCaller = { userId: string | null; accounts: boolean; admin: boolean };
+/** guest: invited to single pages only. On the hosted plan guests are free seats, so the included AI isn't theirs. */
+export type AiCaller = { userId: string | null; accounts: boolean; admin: boolean; guest?: boolean };
 const NOBODY: AiCaller = { userId: null, accounts: false, admin: true };
 
 export class Ai {
@@ -200,6 +201,7 @@ export class Ai {
     const mine = who.accounts && who.userId ? this.keys.get(who.userId) : null;
     if (mine) return { apiKey: mine.apiKey, model: MODELS.some((x) => x.id === mine.model) ? (mine.model as string) : this.model(), source: 'yours' };
     const server = this.key();
+    if (managed() && who.guest) return null;
     if (server && (!who.accounts || who.admin || this.shared())) return { apiKey: server, model: this.model(), source: 'server' };
     return null;
   }
@@ -271,6 +273,7 @@ export class Ai {
   session(who: AiCaller = NOBODY) {
     const use = this.pick(who);
     if (!use) {
+      if (managed() && who.guest) throw new BadRequest('AI on this plan is included for members. As a guest, you can add your own Claude API key in AI settings.');
       throw new BadRequest(
         who.accounts && !who.admin && this.key()
           ? 'Add your own Claude API key in AI settings. This server doesn’t share its key.'
@@ -409,6 +412,8 @@ export type AiAccess = {
   /** The signed-in person (their own key is used first), and whether accounts are on. */
   user?: (c: Context) => string | null;
   accounts?: () => boolean;
+  /** True for a person who is only a guest (invited to single pages). */
+  guest?: (c: Context) => boolean;
 };
 
 export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
@@ -416,7 +421,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
   const canList = (c: Context, id: string) => can(c, id) && (!access?.listed || access.listed(c, id));
   const caller = (c: Context): AiCaller => {
     const accounts = !!access?.accounts?.();
-    return { userId: access?.user?.(c) ?? null, accounts, admin: !access || access.admin(c) };
+    return { userId: access?.user?.(c) ?? null, accounts, admin: !access || access.admin(c), guest: accounts && !!access?.guest?.(c) };
   };
   const adminOnly = (c: Context) => {
     if (access && !access.admin(c)) throw new Forbidden('Only the person who runs this server can change the server’s AI key. Add your own key instead.');

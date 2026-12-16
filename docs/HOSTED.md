@@ -21,8 +21,10 @@ or your team, see [SELF-HOSTING.md](SELF-HOSTING.md) instead.
   (subscription, free trial, card collected up front). Their notes open when Stripe's webhook says
   the trial or plan started.
 - Plan states: trialing, active and past_due can use everything (Stripe retries failed cards for a
-  while). Canceled, unpaid or paused can sign in, read and export, but not write. Nothing is ever
+  while). Canceled, unpaid or paused can sign in, reset a forgotten password, read and export, and
+  their Claude/ChatGPT connector can still read, but nothing can be changed. Nothing is ever
   deleted because of billing.
+- `/_hosted/status` shows the plan state only to the account owner; strangers get `{"signedIn":false}`.
 - `https://<customer>.<domain>/_hosted/billing` sends the account owner to Stripe's billing page
   (change card, switch plan, cancel, invoices).
 - Seats: each night the quantity on a customer's subscription is set to the number of people in
@@ -30,6 +32,7 @@ or your team, see [SELF-HOSTING.md](SELF-HOSTING.md) instead.
 - Extra AI use: once a person uses their monthly AI allowance, they can buy a top-up
   (one-time Checkout payment). The credit is theirs, is used only after the monthly allowance, and
   doesn't expire. They can also add their own Claude key; requests on it aren't counted.
+  Guests (free seats) can't use the included AI; they can add their own key.
 - Webhook events handled: `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
   `customer.subscription.created/updated/deleted/paused/resumed`. Logged only:
   `invoice.payment_failed`, `charge.dispute.created`, `charge.refunded`,
