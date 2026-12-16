@@ -488,16 +488,9 @@ export class NotionApiImporter {
       case 'quote':
         return text('quote')();
       case 'callout': {
-        const icon = iconOf(d.icon);
-        const bg = colorProps(d.color).backgroundColor ?? 'gray';
-        return [
-          {
-            type: 'paragraph',
-            props: { backgroundColor: bg },
-            content: [...(icon && !icon.startsWith('/') && !icon.startsWith('http') ? [{ type: 'text', text: icon + ' ', styles: {} }] : []), ...this.rich(d.rich_text)] as never,
-            children: await this.kids(b, page, depth),
-          },
-        ];
+        const icon = iconOf(d.icon) ?? '💡';
+        const tone = colorProps(d.color).backgroundColor ?? colorProps(d.color).textColor ?? 'gray';
+        return [{ type: 'callout', props: { icon, tone }, content: this.rich(d.rich_text) as never, children: await this.kids(b, page, depth) } as Block];
       }
       case 'code':
         return [{ type: 'codeBlock', props: { language: codeLanguage(d.language) }, content: [{ type: 'text', text: plain(d.rich_text), styles: {} }] as never, children: [] }];

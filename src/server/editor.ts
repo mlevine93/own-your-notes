@@ -20,7 +20,7 @@ const callout = createBlockSpec(calloutConfig, {
   render: (block) => {
     const doc = getDocument();
     const q = doc.createElement('blockquote');
-    q.setAttribute('data-callout', block.props.backgroundColor);
+    q.setAttribute('data-callout', block.props.tone);
     const p = doc.createElement('p');
     p.appendChild(doc.createTextNode(`${block.props.icon} `));
     const content = doc.createElement('span');

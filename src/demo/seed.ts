@@ -9,20 +9,23 @@ const todo = (text: string, checked = false): Block => ({ type: 'checkListItem',
 const bullet = (text: string): Block => ({ type: 'bulletListItem', content: [t(text)], children: [] });
 
 export function seed(store: Store) {
-  const welcome = store.create({ title: 'Start here' });
-  const plan = store.create({ title: 'Q1 plan' });
+  const welcome = store.create({ title: 'Start here', icon: '👋', cover: 'color:teal' });
+  const plan = store.create({ title: 'Q1 plan', icon: '🎯' });
   const mention = (pageId: string, title: string) => ({ type: 'mention', props: { pageId, title } });
   store.save(welcome.id, {
     baseRev: 1,
     clientId: 'seed',
     content: [
-      para(t('This is a preview of Own Your Notes that runs entirely in your browser. Everything you change is kept on this device only.')),
+      { type: 'callout', props: { icon: '💡', tone: 'yellow' }, content: [t('This is a preview of Own Your Notes that runs entirely in your browser. Everything you change is kept on this device only.')], children: [] },
       head('Try these'),
       todo('Type / on an empty line to add headings, to-dos, toggles, quotes or code'),
       todo('Open the Content calendar and drag a card to another column'),
       todo('Switch the Content calendar to its Calendar view'),
       todo('Open Q1 plan, then History, and restore an older version'),
       { type: 'checkListItem', props: { checked: false }, content: [t('Type @ and a page name to link to it. This links to '), mention(plan.id, 'Q1 plan'), t(': rename that page and this link follows.')], children: [] },
+      todo('Hover the title to add an icon or a cover to any page'),
+      todo('Pick Dark at the bottom of the sidebar'),
+      todo('Type /callout for a highlighted note like the one above'),
       todo('Tap Search in the sidebar (or press Ctrl+K) and look for "habits"'),
       todo('Move a page to Trash, then bring it back'),
       head('Not in this preview'),

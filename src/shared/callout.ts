@@ -4,8 +4,8 @@ export const calloutConfig = {
   type: 'callout',
   propSchema: {
     icon: { default: '💡' },
-    backgroundColor: { default: 'gray' },
-    textColor: { default: 'default' },
+    // Not called backgroundColor: the editor would paint its own box behind ours.
+    tone: { default: 'gray' },
   },
   content: 'inline',
 } as const;

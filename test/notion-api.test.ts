@@ -42,15 +42,15 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     const wiki = store.get(byTitle(store, 'Team wiki')!.id);
     const c = wiki.content as any[];
     const types = c.map((b) => b.type);
-    expect(types.slice(0, 6)).toEqual(['heading', 'paragraph', 'checkListItem', 'toggleListItem', 'paragraph', 'codeBlock']);
+    expect(types.slice(0, 6)).toEqual(['heading', 'paragraph', 'checkListItem', 'toggleListItem', 'callout', 'codeBlock']);
     expect(c[1].content).toContainEqual({ type: 'text', text: 'this first', styles: { bold: true } });
     expect(c[1].content).toContainEqual({ type: 'link', href: 'https://example.com', content: [{ type: 'text', text: 'our site', styles: {} }] });
     const mentions = c[1].content.filter((x: any) => x.type === 'mention');
     expect(mentions.map((m: any) => m.props.pageId)).toEqual([byTitle(store, 'Projects')!.id, byTitle(store, 'Onboarding')!.id]);
     expect(c[2].props.checked).toBe(true);
     expect(c[3].children[0].content[0].text).toBe('Tuesdays 2pm');
-    expect(c[4].props.backgroundColor).toBe('yellow');
-    expect(c[4].content[0].text).toBe('💡 ');
+    expect(c[4].props).toEqual({ icon: '💡', tone: 'yellow' });
+    expect(c[4].content[0].text).toBe('Ask in #help');
     expect(c[5].props.language).toBe('python');
     const img = c.find((b) => b.type === 'image');
     expect(img.props.url).toMatch(/^\/files\/[0-9a-f-]+\/team\.png$/);

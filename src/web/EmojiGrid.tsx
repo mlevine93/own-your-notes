@@ -8,7 +8,7 @@ export const EMOJIS = [
   '📷', '🎬', '🎮', '🐶', '🌱', '🌞', '🌙', '❤️', '😀', '🙂', '🤔', '🎉', '👋', '🙌', '👀', '🧠',
 ];
 
-export function EmojiGrid({ onPick, onClose, allowRemove = true }: { onPick: (e: string) => void; onClose: () => void; allowRemove?: boolean }) {
+export function EmojiGrid({ onPick, onClose, allowRemove = true, extra }: { onPick: (e: string) => void; onClose: () => void; allowRemove?: boolean; extra?: React.ReactNode }) {
   const [custom, setCustom] = useState('');
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -25,6 +25,7 @@ export function EmojiGrid({ onPick, onClose, allowRemove = true }: { onPick: (e:
   const one = (s: string) => [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s.trim())][0]?.segment ?? '';
   return (
     <div className="emoji-pop" ref={box} role="dialog" aria-label="Choose an icon">
+      {extra}
       <div className="emoji-grid">
         {EMOJIS.map((e) => (
           <button key={e} type="button" className="emoji" aria-label={`Use ${e}`} onClick={() => onPick(e)}>

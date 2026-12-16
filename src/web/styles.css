@@ -415,3 +415,7 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .theme-pick { display: flex; gap: 4px; padding: 6px 8px 0; }
 .theme-pick button { flex: 1; min-height: 32px; font-size: 13px; font-weight: 700; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--ink-2); }
 .theme-pick button[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); background: var(--surface); }
+.tones { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
+.tone { height: 26px; border-radius: 999px; border: 1px solid var(--line); }
+.tone[aria-pressed="true"] { border: 2px solid var(--ink); }
+.callout-gray.tone { background: var(--callout); }
