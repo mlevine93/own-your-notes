@@ -8,6 +8,29 @@ Read this first in every new session. Newest session on top.
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
+## Session 3 — 2026-12-16 (evening)
+Mack: "Where is our website? I want to review it now." and "Build the product now - make it the world's best Notion replacement ever created." No spending, nothing public.
+
+Built:
+- Private previews for Mack (owner-only Claude artifacts): landing page (source docs/launch/site) and a clickable app that runs fully in the browser (SQLite WebAssembly with FTS5, same Store and API routes as the server; `npm run build:demo` -> dist/demo). Import, backups, Markdown folder and live sync are hidden there because they need the server.
+- Page links that follow renames (Notion's @-mention): type @ and a page name, or use "Link to <page>" in the / menu. The link is its own inline type (src/shared/mention.ts) and always shows the page's current title; a trashed page shows struck through with its last title. Markdown files and exports get a normal relative link with the current title.
+- Backlinks: a "Linked from" list under every page that anything links to.
+
+Tested:
+- `npx vitest run`: 27/27 (new: backlinks, Markdown link uses the renamed title, trashed pages drop out).
+- `npx playwright test`: 16/16 in Chrome (new: @ link, rename the target, both links show the new title after reload, Linked from, Markdown file has `[new title](...md)`).
+- scripts/demo-check.mjs on the preview build: board drag, search, reload, 4 versions, mention follows rename, Linked from, no console errors.
+
+Not tested / gaps:
+- Backlinks are read when a page opens; they don't refresh live while it stays open.
+- Links inside database cells (text columns) are plain text, not mentions.
+- Sibling reorder in the sidebar still missing.
+
+Next, in order:
+1. Notion API importer; map Notion relations and Notion page links to relation columns and mentions.
+2. Sibling reorder in the sidebar, page icons.
+3. Measure a 10,000-page workspace.
+
 ## Session 2 — 2026-12-16 (later)
 Mack's go-aheads this session: AGPL-3.0 + paid commercial license ("Yes."); Notes gets its own accent color: coral #ff7849, approved by Mack ("Yes - go!", 15:49 UTC) and applied (CSS variables --accent/--accent-dark/--accent-tint, favicon); "KEEP COOKIN" with priority board view, then Docker + self-host guide, then prepared (not published) launch materials.
 

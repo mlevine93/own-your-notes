@@ -13,6 +13,7 @@ import { DatabaseView } from './DatabaseView';
 import { HistoryPanel } from './HistoryPanel';
 import { navigate } from './router';
 import { DEMO } from './demo';
+import { schema, setTitles } from './mention';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -22,6 +23,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  useEffect(() => setTitles(tree), [tree]);
 
   useEffect(() => {
     let alive = true;
@@ -334,12 +336,14 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
         <div className="loading">Opening…</div>
       )}
       {page.kind === 'page' && <Inside tree={tree} id={page.id} />}
+      <LinkedFrom id={page.id} />
     </div>
   );
 }
 
 function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: TreeItem[]; live: Live; onTreeChange: () => void }) {
   const editor = useCreateBlockNote({
+    schema,
     uploadFile: async (file: File) => (await api.upload(file, page.id)).url,
     extensions: [
       CollaborationExtension({
@@ -355,6 +359,7 @@ function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: Tree
   return (
     <BlockNoteView editor={editor} theme="light" slashMenu={false}>
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
+      <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
     </BlockNoteView>
   );
 }
@@ -370,7 +375,7 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         group: 'Pages',
         onItemClick: async () => {
           const child = await api.create({ parentId: page.id, title: 'Untitled' });
-          editor.insertInlineContent([{ type: 'link', href: `/p/${child.id}`, content: 'Untitled' }, ' ']);
+          editor.insertInlineContent([{ type: 'mention', props: { pageId: child.id, title: 'Untitled' } }, ' ']);
           onTreeChange();
           navigate(`/p/${child.id}`);
         },
@@ -384,16 +389,40 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
           subtext: 'Link to an existing page',
           aliases: [t.title],
           group: 'Link to page',
-          onItemClick: () => editor.insertInlineContent([{ type: 'link', href: `/p/${t.id}`, content: t.title || 'Untitled' }, ' ']),
+          onItemClick: () => insertMention(editor, t),
         })),
     ];
     return [...filterSuggestionItems([...getDefaultReactSlashMenuItems(editor)], query), ...custom.filter((c) => c.group === 'Link to page' || filterSuggestionItems([c as never], query).length)];
   };
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function insertMention(editor: any, t: TreeItem) {
+  editor.insertInlineContent([{ type: 'mention', props: { pageId: t.id, title: t.title || 'Untitled' } }, ' ']);
+}
+
+/** Typing @ lists pages to link to. The link always shows the page's current title. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mentionItems(editor: any, page: Page, tree: TreeItem[]) {
+  return async (query: string) => {
+    const q = query.toLowerCase();
+    return tree
+      .filter((t) => t.id !== page.id && (t.title || 'Untitled').toLowerCase().includes(q))
+      .sort((a, b) => Number(a.is_row) - Number(b.is_row) || Number(!(a.title || '').toLowerCase().startsWith(q)) - Number(!(b.title || '').toLowerCase().startsWith(q)))
+      .slice(0, 8)
+      .map((t) => ({
+        title: t.title || 'Untitled',
+        subtext: t.is_row ? 'Database row' : t.kind === 'database' ? 'Database' : 'Page',
+        group: 'Link to page',
+        onItemClick: () => insertMention(editor, t),
+      }));
+  };
+}
+
 /** Preview only: a plain editor that saves each change as a version through the same API. */
 function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void }) {
   const editor = useCreateBlockNote({
+    schema,
     initialContent: page.content.length ? (page.content as never) : undefined,
     uploadFile: (file: File) =>
       new Promise<string>((ok, bad) => {
@@ -429,6 +458,7 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tr
       }}
     >
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
+      <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
     </BlockNoteView>
   );
 }
@@ -437,6 +467,30 @@ function hash(s: string) {
   let h = 0;
   for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
   return h;
+}
+
+/** Pages that link here (Notion's backlinks). Read when the page opens. */
+function LinkedFrom({ id }: { id: string }) {
+  const [links, setLinks] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    setLinks([]);
+    api.backlinks(id).then((l) => alive && setLinks(l)).catch(() => {});
+    return () => { alive = false; };
+  }, [id]);
+  if (!links.length) return null;
+  return (
+    <section className="backlinks" aria-label="Linked from">
+      <h3>Linked from</h3>
+      <ul>
+        {links.map((k) => (
+          <li key={k.id}>
+            <a href={`/p/${k.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${k.id}`); }}>{k.title || 'Untitled'}</a>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function Inside({ tree, id }: { tree: TreeItem[]; id: string }) {

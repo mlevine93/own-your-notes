@@ -10,6 +10,8 @@ const bullet = (text: string): Block => ({ type: 'bulletListItem', content: [t(t
 
 export function seed(store: Store) {
   const welcome = store.create({ title: 'Start here' });
+  const plan = store.create({ title: 'Q1 plan' });
+  const mention = (pageId: string, title: string) => ({ type: 'mention', props: { pageId, title } });
   store.save(welcome.id, {
     baseRev: 1,
     clientId: 'seed',
@@ -20,6 +22,7 @@ export function seed(store: Store) {
       todo('Open the Content calendar and drag a card to another column'),
       todo('Switch the Content calendar to its Calendar view'),
       todo('Open Q1 plan, then History, and restore an older version'),
+      { type: 'checkListItem', props: { checked: false }, content: [t('Type @ and a page name to link to it. This links to '), mention(plan.id, 'Q1 plan'), t(': rename that page and this link follows.')], children: [] },
       todo('Tap Search in the sidebar (or press Ctrl+K) and look for "habits"'),
       todo('Move a page to Trash, then bring it back'),
       head('Not in this preview'),
@@ -27,7 +30,6 @@ export function seed(store: Store) {
     ],
   });
 
-  const plan = store.create({ title: 'Q1 plan' });
   const versions: Block[][] = [
     [head('Goals'), bullet('Move the team wiki out of Notion'), bullet('Weekly review every Friday')],
     [head('Goals'), bullet('Move the team wiki out of Notion'), bullet('Weekly review every Friday'), head('This week'), todo('Export the Notion workspace', true), todo('Import it and check the databases')],

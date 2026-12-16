@@ -1,15 +1,10 @@
 // Conversions between BlockNote blocks, Markdown and HTML, run on the server.
-import { ServerBlockNoteEditor } from '@blocknote/server-util';
-import { getDocument } from '@blocknote/server-util/dom';
+import { serverEditor } from './editor.js';
 
 import type { Block } from './text.js';
 export { blocksToText, type Block } from './text.js';
 
-let editor: ServerBlockNoteEditor | null = null;
-function ed(): ServerBlockNoteEditor {
-  if (!editor) editor = ServerBlockNoteEditor.create({}, getDocument());
-  return editor;
-}
+const ed = serverEditor;
 
 export async function markdownToBlocks(md: string): Promise<Block[]> {
   return (await ed().tryParseMarkdownToBlocks(md)) as Block[];
@@ -47,6 +42,29 @@ export function rewriteUrls(blocks: Block[], fn: (url: string) => string | undef
         if (n !== undefined) b.props.url = n;
       }
       inline(b.content);
+      if (b.children?.length) walk(b.children);
+    }
+  };
+  walk(blocks);
+}
+
+/** Turns page mentions into ordinary links (for Markdown), titled with the page's current title. */
+export function mentionsToLinks(blocks: Block[], titleOf: (pageId: string) => string | undefined): void {
+  const fix = (c: unknown): unknown => {
+    if (Array.isArray(c)) return c.map(fix);
+    if (!c || typeof c !== 'object') return c;
+    const o = c as Record<string, any>;
+    if (o.type === 'mention') {
+      const title = titleOf(o.props?.pageId) ?? o.props?.title ?? '';
+      return { type: 'link', href: `/p/${o.props?.pageId}`, content: [{ type: 'text', text: title || 'Untitled', styles: {} }] };
+    }
+    if (o.type === 'tableContent' && Array.isArray(o.rows)) for (const r of o.rows) r.cells = r.cells.map((cell: any) => (cell?.content ? { ...cell, content: fix(cell.content) } : fix(cell)));
+    else if (Array.isArray(o.content)) o.content = fix(o.content);
+    return o;
+  };
+  const walk = (bs: Block[]) => {
+    for (const b of bs) {
+      b.content = fix(b.content);
       if (b.children?.length) walk(b.children);
     }
   };

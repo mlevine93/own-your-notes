@@ -63,6 +63,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     store.restore(c.req.param('id'));
     return c.json({ ok: true });
   });
+  app.get('/api/pages/:id/backlinks', (c) => c.json(store.backlinks(c.req.param('id'))));
   app.get('/api/pages/:id/history', (c) => c.json(store.history(c.req.param('id'))));
   app.get('/api/pages/:id/history/:rev', (c) => c.json(store.revision(c.req.param('id'), Number(c.req.param('rev')))));
   app.post('/api/pages/:id/history/:rev/restore', async (c) => {

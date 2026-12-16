@@ -39,8 +39,8 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 | Callout block | Yes | No (imported as quote) | Missing |
 | Pages inside pages | Yes | Yes | Have |
 | Move pages by drag in sidebar | Yes | Drag onto a page or to top level; no reordering between siblings yet | Partial |
-| Link to a page (`/` + name) | @-mention with live title | Link with fixed text; text doesn't follow renames | Partial |
-| Backlinks | Yes | No | Missing |
+| Link to a page (`@` + name) | @-mention with live title | @-mention with live title; Markdown gets a relative link (tested) | Done |
+| Backlinks | Yes | "Linked from" list under each page (tested); refreshes when the page opens | Done |
 | Search | Yes | Full text, prefix match, Ctrl/Cmd+K | Have |
 | Templates | Gallery | None | Missing |
 | Favorites, recent | Yes | Recently edited on home only | Partial |
@@ -95,6 +95,6 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 
 ## Biggest gaps, in the order I'd close them
 1. Notion API importer (one click, keeps icons, relations, comments). Import Notion relations into the new relation type.
-2. Page mentions with live titles, backlinks, sibling reordering in the sidebar.
+2. Sibling reordering in the sidebar, page icons.
 3. Two-way relations, rollups, formulas.
 4. Multi-user + the hosted version.

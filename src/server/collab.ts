@@ -8,15 +8,13 @@ import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
-import { ServerBlockNoteEditor } from '@blocknote/server-util';
-import { getDocument } from '@blocknote/server-util/dom';
+import { serverEditor } from './editor.js';
 import type { Store } from './store.js';
 import type { Block } from './convert.js';
 
 export const FRAGMENT = 'document-store';
 
-let editor: ServerBlockNoteEditor | null = null;
-const ed = () => (editor ??= ServerBlockNoteEditor.create({}, getDocument()));
+const ed = serverEditor;
 
 const stripIds = (x: unknown): unknown =>
   Array.isArray(x) ? x.map(stripIds) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'id').map(([k, v]) => [k, stripIds(v)])) : x;

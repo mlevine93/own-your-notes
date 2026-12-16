@@ -68,7 +68,7 @@ Everything is in one folder (`./data`, or `/data` in Docker). Back up that folde
 
 Each item below is covered by an automated test (24 unit tests, 15 browser tests in Chrome):
 
-- Write pages with Notion-style blocks and `/` commands; pages inside pages; links between pages
+- Write pages with Notion-style blocks and `/` commands; pages inside pages; `@` links to other pages that follow renames, and a "Linked from" list on every page
 - Live editing: two devices on the same page see each other's typing, and both edits are kept
 - Offline: edits are saved in the browser and sync when the connection is back, even after closing the tab
 - Full version history with restore

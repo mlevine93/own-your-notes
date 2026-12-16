@@ -252,12 +252,12 @@ mark { background: var(--accent-tint); color: var(--ink); font-weight: 700; bord
   .upload .btn-primary, .home .btn-primary, .home .btn-secondary { width: 100%; }
 }
 
-.inside { margin: 28px 0 0 54px; border-top: 1px solid var(--line); padding-top: 16px; }
-.inside h3 { font-size: 15px; color: var(--ink-2); font-weight: 700; }
-.inside ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.inside a { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; color: var(--ink); font-weight: 600; }
-.inside a:hover { background: var(--surface); text-decoration: none; }
-@media (max-width: 820px) { .inside { margin-left: 18px; } }
+.inside, .backlinks { margin: 28px 0 0 54px; border-top: 1px solid var(--line); padding-top: 16px; }
+.inside h3, .backlinks h3 { font-size: 15px; color: var(--ink-2); font-weight: 700; }
+.inside ul, .backlinks ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.inside a, .backlinks a { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 8px; color: var(--ink); font-weight: 600; }
+.inside a:hover, .backlinks a:hover { background: var(--surface); text-decoration: none; }
+@media (max-width: 820px) { .inside, .backlinks { margin-left: 18px; } }
 .bn-container, .bn-editor { background: transparent !important; }
 .db-table td:first-child { min-width: 240px; }
 .db-table td:first-child .cell { min-width: 160px; }
@@ -316,3 +316,9 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .field.slim { min-height: 40px; }
 .demo-note { border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; margin-top: 8px; font-size: 14px; }
 .demo-note p { margin: 4px 0 6px; color: var(--ink-2); }
+
+/* Page mentions: a link that always shows the page's current title */
+.doc a.mention { color: var(--teal); font-weight: 600; text-decoration: none; border-bottom: 1px solid var(--line); padding: 0 1px; border-radius: 4px; }
+.doc a.mention::before { content: '↗'; font-size: 0.8em; margin-right: 2px; opacity: 0.7; }
+.doc a.mention:hover { background: var(--teal-tint, #e2f0f1); border-bottom-color: var(--teal); }
+.doc a.mention.mention-gone { color: var(--ink-2); text-decoration: line-through; }

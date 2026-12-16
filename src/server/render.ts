@@ -2,7 +2,7 @@
 // Used by the live Markdown mirror and by "Export everything".
 import path from 'node:path';
 import type { Store, PageRow, Column, PropValue } from './store.js';
-import { blocksToMarkdown, rewriteUrls, type Block } from './convert.js';
+import { blocksToMarkdown, rewriteUrls, mentionsToLinks, type Block } from './convert.js';
 
 export function safeName(title: string): string {
   let s = (title || 'Untitled')
@@ -88,6 +88,10 @@ export async function pageMarkdown(
   const myPath = paths.get(id)!;
   const fromDir = path.posix.dirname(myPath);
   const content = structuredClone(page.content) as Block[];
+  mentionsToLinks(content, (pid) => {
+    const r = store.row(pid);
+    return r && !r.deleted_at ? r.title : undefined;
+  });
   rewriteUrls(content, (url) => {
     const pm = url.match(/^\/p\/([0-9a-f-]{36})/);
     if (pm) {

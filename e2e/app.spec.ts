@@ -203,6 +203,40 @@ test('slash command creates a page inside and links to it', async ({ page }) => 
   await expect(page.getByLabel('Page title')).toHaveValue('Rent comps');
 });
 
+test('@ links to a page; the link follows a rename and the target lists it under Linked from', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();
+  await expect(editor(page)).toContainText('Austin');
+  await editor(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Comps are in @Rent');
+  await expect(page.locator('.bn-suggestion-menu-item', { hasText: 'Rent comps' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await waitSaved(page);
+  await expect(editor(page).locator('a.mention', { hasText: 'Rent comps' })).toHaveCount(2);
+  await shot(page, '14-mention.png');
+  // open it, rename it
+  await editor(page).locator('a.mention').last().click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Rent comps');
+  await expect(page.locator('.backlinks')).toContainText('Deal pipeline');
+  await page.getByLabel('Page title').fill('Rent comps 2026');
+  await waitSaved(page);
+  await expect(page.locator('ul.tree[role=tree]')).toContainText('Rent comps 2026');
+  // back on the linking page, both links show the new title without anyone editing it
+  await page.locator('.backlinks a', { hasText: 'Deal pipeline' }).click();
+  await expect(editor(page).locator('a.mention', { hasText: 'Rent comps 2026' })).toHaveCount(2);
+  await page.reload();
+  await expect(editor(page).locator('a.mention', { hasText: 'Rent comps 2026' })).toHaveCount(2);
+  // the Markdown copy has a normal link with the current title
+  await expect
+    .poll(() => {
+      const f = path.resolve('.data-e2e/markdown/Deal pipeline.md');
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+    }, { timeout: 10_000 })
+    .toMatch(/\[Rent comps 2026\]\([^)]+\.md\)/);
+});
+
 test('database: add a number column, fill it, sort by it', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.side-new')).toBeVisible();

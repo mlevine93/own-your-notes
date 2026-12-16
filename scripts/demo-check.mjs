@@ -44,6 +44,15 @@ await p.locator('.tree a', { hasText: 'Q1 plan' }).click();
 await p.getByRole('button', { name: 'History' }).click();
 await p.locator('.history-list li').first().waitFor();
 out.versions = await p.locator('.history-list li').count();
+await p.keyboard.press('Escape');
+// mention follows a rename, and the renamed page lists who links to it
+await p.getByLabel('Page title').fill('Q1 plan (team)');
+await p.waitForTimeout(1200);
+out.linkedFrom = await p.locator('.backlinks').innerText().catch(() => 'none');
+await p.locator('.tree a', { hasText: 'Start here' }).click();
+await p.locator('.doc a.mention').first().waitFor();
+out.mention = await p.locator('.doc a.mention').first().innerText();
+await p.screenshot({ path: '/tmp/demo-mention.png' });
 out.errors = errors;
 console.log(JSON.stringify(out, null, 1));
 await p.screenshot({ path: '/tmp/demo-shot.png' });

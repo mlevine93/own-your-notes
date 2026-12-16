@@ -432,6 +432,19 @@ export class Store extends EventEmitter {
       .all(terms.join(' '), limit);
   }
 
+  /** Live pages whose current version mentions or links to this page, newest first. */
+  backlinks(id: string): { id: string; title: string; kind: string }[] {
+    return this.db
+      .prepare(
+        `SELECT p.id, p.title, p.kind FROM pages p
+         JOIN revisions r ON r.page_id = p.id AND r.rev_no = p.head_rev
+         WHERE p.deleted_at IS NULL AND p.id != ?
+           AND (instr(r.content, ?) > 0 OR instr(r.content, ?) > 0)
+         ORDER BY p.updated_at DESC LIMIT 200`,
+      )
+      .all(id, `"pageId":"${id}"`, `/p/${id}`) as { id: string; title: string; kind: string }[];
+  }
+
   stats() {
     const one = (sql: string) => (this.db.prepare(sql).get() as { n: number }).n;
     return {
