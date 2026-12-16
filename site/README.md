@@ -32,7 +32,12 @@ no sideways scrolling, buttons 44px+ on phones, no slop words or em dashes, Copy
 `img/` holds real app screenshots with sample notes: `npm run build && node scripts/site-shots.mjs /tmp/shots`,
 then copy board, calendar, history, import and phone .jpg files into `site/img/`.
 
-## Deploying (when Mack approves)
-Recommended: Cloudflare Pages, free plan. Connect the GitHub repo, build command empty, output directory `site`.
-`404.html` is picked up automatically. The "Source code" and `git clone` links point at the GitHub repo, so they only
-work for visitors once the repo is public.
+## Deploying
+Hosted on Vercel (Mack's Pro team), project `own-your-notes`, connected to this repo: every push to main deploys.
+Settings live in `vercel.json`: build `node scripts/build-site.mjs` (site/ + the in-browser demo at /try/), output `dist/site`.
+
+The hosted waitlist is `api/waitlist.js` (rules in `api/_waitlist.js`). Each signup is one private file,
+`waitlist/<email>.json`, in the Vercel Blob store `own-your-notes-waitlist`. See signups in the Vercel dashboard under
+Storage > own-your-notes-waitlist. Blob is billed from the Pro plan's monthly credit (about $5 per million uploads).
+
+Check before pushing: `node scripts/build-site.mjs && node scripts/site-check.mjs`.
