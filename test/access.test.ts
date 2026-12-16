@@ -5,6 +5,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { createApp, type AppOptions } from '../src/server/app.js';
 import { startFakeOidc, type FakeOidc } from './fake-oidc.js';
+import { fakeAnthropic } from './fake-anthropic.js';
 import { MIGRATIONS, migrate } from '../src/server/schema.js';
 import { Store } from '../src/server/store.js';
 import { Access } from '../src/server/access.js';
@@ -199,20 +200,12 @@ describe('who can see and change which page', () => {
     expect((await t.made.app.request('/api/files', { method: 'POST', body: fd2, headers: { Cookie: `oyn_s=${as('Gus')}` } })).status).toBe(403);
   });
 
-  it('AI only reads and changes what the person asking may; only the server admin sets the key', async () => {
-    expect((await t.call(as('Maya'), 'PUT', '/api/ai/settings', { model: 'claude-opus-5-5' })).status).toBe(403);
-    expect((await t.call(as('owner'), 'PUT', '/api/ai/settings', { model: 'claude-opus-5-5' })).status).toBe(200);
-    expect((await t.call(as('Maya'), 'POST', '/api/ai/checkpoint', { pageId: priv })).status).toBe(404); // can't see it
-    expect((await t.call(as('Gus'), 'POST', '/api/ai/checkpoint', { pageId: priv })).status).toBe(403); // view only
-    expect((await t.call(as('owner'), 'POST', '/api/ai/checkpoint', { pageId: priv })).status).toBe(200);
-    const db = (await t.call(as('owner'), 'POST', '/api/pages', { title: 'Owner deals', kind: 'database' })).data.id;
-    expect((await t.call(as('Maya'), 'POST', '/api/ai/fill', { databaseId: db, columnId: 'title', instruction: 'x' })).status).toBe(404);
-  });
-
-  it('server tools (backups, export, import, API tokens) are only for the server admin', async () => {
-    for (const [m, u] of [['GET', '/api/status'], ['POST', '/api/snapshots'], ['GET', '/api/export'], ['GET', '/api/tokens'], ['POST', '/api/import/notion']] as const)
+  it('server tools (backups, export, import) are only for the server admin; API tokens are per person', async () => {
+    for (const [m, u] of [['GET', '/api/status'], ['POST', '/api/snapshots'], ['GET', '/api/export'], ['POST', '/api/import/notion']] as const)
       expect((await t.call(as('Maya'), m, u)).status).toBe(403);
     expect((await t.call(as('owner'), 'GET', '/api/status')).status).toBe(200);
+    // Tokens act as their person (test/token-access.test.ts), so everyone may have their own.
+    expect((await t.call(as('Maya'), 'GET', '/api/tokens')).status).toBe(200);
   });
 
   it('favorites belong to each person', async () => {
@@ -603,5 +596,115 @@ describe('sign in with Google or another OpenID Connect provider', () => {
     expect((await t.call(r.cookie, 'GET', `/api/pages/${shared}`)).data.role).toBe('edit');
     expect((await viaProvider(t, 'eve@not-acme.test')).location).toContain('no account here');
     t.made.close();
+  });
+});
+
+describe('AI only sees what the person asking can open', () => {
+  it('private pages are never sent to Claude for someone else, and only the server admin sets the key', async () => {
+    const fake = fakeAnthropic(3962);
+    await fake.listen();
+    const t = await team(['Maya'], { anthropicBaseUrl: 'http://127.0.0.1:3962' });
+    const as = (n: string) => t.people[n].cookie;
+    const secret = (await t.call(as('owner'), 'POST', '/api/pages', { title: 'Salary bands zebra', content: [para('zebra pay is private')] })).data.id;
+    await t.call(as('owner'), 'POST', '/api/pages', { title: 'Roadmap zebra', section: 'workspace', content: [para('zebra launch in March')] });
+    expect((await t.call(as('Maya'), 'PUT', '/api/ai/settings', { apiKey: 'sk-ant-test-0000000000000000wxyz' })).status).toBe(403);
+    // "Test" checks the key her own requests would use: there is none yet.
+    expect((await t.call(as('Maya'), 'POST', '/api/ai/test')).data).toMatchObject({ ok: false });
+    expect((await t.call(as('owner'), 'PUT', '/api/ai/settings', { apiKey: 'sk-ant-test-0000000000000000wxyz' })).status).toBe(200);
+
+    const ask = async (who: string) => {
+      fake.seen.length = 0;
+      const r = await t.made.app.request('/api/ai/ask', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `oyn_s=${as(who)}` }, body: JSON.stringify({ question: 'What about zebra?' }) });
+      await r.text();
+      return JSON.stringify(fake.seen.map((x) => x.body));
+    };
+    const maya = await ask('Maya');
+    expect(maya).toContain('zebra launch in March');
+    expect(maya).not.toContain('zebra pay is private');
+    expect(maya).not.toContain('Salary bands');
+    expect(await ask('owner')).toContain('zebra pay is private');
+    // She can't make AI touch a page she can't open either.
+    expect((await t.call(as('Maya'), 'POST', '/api/ai/checkpoint', { pageId: secret })).status).toBe(404);
+    t.made.close();
+    fake.server.close();
+  });
+
+  it('each person can use their own key; the server key is shared unless the admin turns that off', async () => {
+    const fake = fakeAnthropic(3963);
+    await fake.listen();
+    const dataDir = tmp();
+    const t = await team(['Maya', 'Ravi'], { anthropicBaseUrl: 'http://127.0.0.1:3963', dataDir });
+    const as = (n: string) => t.people[n].cookie;
+    const MAYA_KEY = 'sk-ant-maya-00000000000000000mmmm';
+    const SERVER_KEY = 'sk-ant-srv-000000000000000000ssss';
+    await t.call(as('owner'), 'POST', '/api/pages', { title: 'Roadmap', section: 'workspace', content: [para('launch in March')] });
+    const keyUsed = async (n: string) => {
+      fake.seen.length = 0;
+      const r = await t.call(as(n), 'POST', '/api/ai/test');
+      return { ...r.data, key: fake.seen.at(-1)?.key };
+    };
+
+    // Nobody has a key: AI says where to add one.
+    const none = await t.made.app.request('/api/ai/ask', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `oyn_s=${as('Maya')}` }, body: JSON.stringify({ question: 'launch?' }) });
+    expect(none.status).toBe(400);
+    expect((await none.json()).error).toMatch(/AI settings/);
+
+    // Maya adds her own key. Only its last 4 characters ever come back.
+    const saved = await t.call(as('Maya'), 'PUT', '/api/ai/my-key', { apiKey: MAYA_KEY });
+    expect(saved.status).toBe(200);
+    expect(saved.data).toMatchObject({ configured: true, source: 'yours', mine: { keyHint: '…mmmm' }, keyHint: '…mmmm' });
+    expect(JSON.stringify(saved.data)).not.toContain('sk-ant-maya');
+    expect(await keyUsed('Maya')).toMatchObject({ ok: true, source: 'yours', key: MAYA_KEY });
+    // Ravi can't use Maya's key.
+    expect((await t.call(as('Ravi'), 'GET', '/api/ai/settings')).data).toMatchObject({ configured: false, mine: null });
+    expect((await keyUsed('Ravi')).ok).toBe(false);
+
+    // Stored encrypted: the key isn't in the database file, and the database alone can't decrypt it.
+    const raw = new Database(path.join(dataDir, 'notes.db'), { readonly: true });
+    const row = raw.prepare('SELECT * FROM ai_keys').all() as any[];
+    raw.close();
+    expect(row).toHaveLength(1);
+    expect(JSON.stringify(row)).not.toContain('sk-ant-maya');
+    expect(fs.readFileSync(path.join(dataDir, 'notes.db')).includes('sk-ant-maya')).toBe(false);
+    expect(fs.statSync(path.join(dataDir, 'ai-keys.secret')).mode & 0o077).toBe(0);
+
+    // The admin adds the server key: shared by default, so Ravi (no key of his own) uses it; Maya keeps hers.
+    await t.call(as('owner'), 'PUT', '/api/ai/settings', { apiKey: SERVER_KEY });
+    const ravi = (await t.call(as('Ravi'), 'GET', '/api/ai/settings')).data;
+    expect(ravi).toMatchObject({ configured: true, source: 'server', admin: false, server: { configured: true, keyHint: null, shared: true } });
+    expect(JSON.stringify(ravi)).not.toContain('ssss'); // non-admins never see the server key's hint
+    expect(await keyUsed('Ravi')).toMatchObject({ ok: true, source: 'server', key: SERVER_KEY });
+    expect((await keyUsed('Maya')).key).toBe(MAYA_KEY);
+    // Ravi can't change the server key or whether it's shared.
+    expect((await t.call(as('Ravi'), 'PUT', '/api/ai/settings', { shared: false })).status).toBe(403);
+
+    // Admin turns sharing off: Ravi must add his own key; the admin and Maya still work.
+    await t.call(as('owner'), 'PUT', '/api/ai/settings', { shared: false });
+    const off = await t.made.app.request('/api/ai/write', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `oyn_s=${as('Ravi')}` }, body: JSON.stringify({ action: 'fix', text: 'teh' }) });
+    expect(off.status).toBe(400);
+    expect((await off.json()).error).toMatch(/your own Claude API key/);
+    expect(await keyUsed('owner')).toMatchObject({ ok: true, key: SERVER_KEY });
+    expect((await keyUsed('Maya')).key).toBe(MAYA_KEY);
+
+    // Her own model, used only for her requests.
+    await t.call(as('Maya'), 'PUT', '/api/ai/my-key', { model: 'claude-haiku-5-5' });
+    fake.seen.length = 0;
+    await (await t.made.app.request('/api/ai/write', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `oyn_s=${as('Maya')}` }, body: JSON.stringify({ action: 'fix', text: 'teh' }) })).text();
+    expect(fake.seen.at(-1)).toMatchObject({ key: MAYA_KEY, body: { model: 'claude-haiku-5-5' } });
+    expect((await t.call(as('Ravi'), 'PUT', '/api/ai/my-key', { model: 'gpt-4' })).status).toBe(400);
+
+    // Removing her key: back to the server key once sharing is on again.
+    await t.call(as('owner'), 'PUT', '/api/ai/settings', { shared: true });
+    expect((await t.call(as('Maya'), 'PUT', '/api/ai/my-key', { apiKey: null })).data).toMatchObject({ source: 'server', mine: null });
+
+    // A restored database without data/secret.key: the saved key shows as unusable instead of failing silently.
+    await t.call(as('Maya'), 'PUT', '/api/ai/my-key', { apiKey: MAYA_KEY });
+    t.made.close();
+    fs.rmSync(path.join(dataDir, 'ai-keys.secret'));
+    const again = createApp({ dataDir, anthropicBaseUrl: 'http://127.0.0.1:3963' });
+    const r = await again.app.request('/api/ai/settings', { headers: { Cookie: `oyn_s=${as('Maya')}` } });
+    expect(await r.json()).toMatchObject({ source: 'server', mine: { keyHint: '…mmmm', broken: true } });
+    again.close();
+    fake.server.close();
   });
 });

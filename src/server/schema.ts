@@ -255,7 +255,23 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX user_identities_user ON user_identities(user_id);
   `,
   `
-  -- What AI cost each person each month, so a monthly allowance can be kept (hosted plan, or a self-hoster's own cap).
+  -- API tokens and app sign-ins act as one person, with that person's page access.
+  -- Tokens made before accounts belonged to the only person there was: the owner.
+  ALTER TABLE api_tokens ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner';
+  CREATE INDEX api_tokens_user ON api_tokens(user_id);
+  `,
+  `
+  -- Each person's own Claude API key, encrypted with a secret that is kept outside the database (aikeys.ts).
+  CREATE TABLE ai_keys (
+    user_id    TEXT PRIMARY KEY REFERENCES users(id),
+    cipher     TEXT NOT NULL,
+    hint       TEXT NOT NULL,                       -- last 4 characters, the only part ever shown again
+    model      TEXT,
+    updated_at INTEGER NOT NULL
+  );
+  `,
+  `
+  -- What AI on the server's key cost each person each month, so a monthly allowance can be kept (hosted plan, or a self-hoster's own cap).
   CREATE TABLE ai_usage (
     month              TEXT NOT NULL,                 -- "2026-12" (UTC)
     who                TEXT NOT NULL,                 -- user id, or '' when accounts are off

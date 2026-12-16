@@ -75,13 +75,10 @@ export function useEditorAi(editor: any, pageId: string) {
     />
   );
 
-  // The AI button alone, for a page toolbar that adds its own buttons (Comment).
-  const button = <AiButton onClick={() => open(true)} />;
-
-  return { dialog, slashItem, toolbar, button };
+  return { dialog, slashItem, toolbar, askSelection: () => open(true) };
 }
 
-function AiButton({ onClick }: { onClick: () => void }) {
+export function AiButton({ onClick }: { onClick: () => void }) {
   const C = useComponentsContext()!;
   return (
     <C.FormattingToolbar.Button className="ai-tb" mainTooltip="Ask AI to rewrite, shorten, fix or translate" label="Ask AI" onClick={onClick}>

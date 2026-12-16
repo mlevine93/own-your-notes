@@ -3,10 +3,28 @@ import { ApiError } from './api';
 
 export type AiModel = { id: string; name: string; note: string };
 /** `preview`: the in-browser preview, where AI runs on the viewer's claude.ai account instead of a key. */
-/** This month's AI use for the person signed in. `limitUsd` null = no limit. */
+export type AiSettings = {
+  configured: boolean;
+  fromEnv: boolean;
+  keyHint: string | null;
+  model: string;
+  models: AiModel[];
+  preview?: boolean;
+  /** Which key this person's requests use. */
+  source?: 'yours' | 'server' | null;
+  accounts?: boolean;
+  /** Runs the server: may change the server key. */
+  admin?: boolean;
+  server?: { configured: boolean; fromEnv: boolean; keyHint: string | null; model: string; shared: boolean };
+  mine?: { keyHint: string; model: string | null; broken: boolean } | null;
+  /** Hosted plan: AI included (no key or model to set). */
+  managed?: boolean;
+  /** The server's environment sets the monthly limit. */
+  limitFromHost?: boolean;
+  usage?: AiUsage;
+};
+/** This month's AI use on the server's key for the person signed in. `limitUsd` null = no limit. */
 export type AiUsage = { calls: number; spentUsd: number; limitUsd: number | null; percent: number | null; resetsOn: string };
-/** `managed`: hosted plan, AI included (no key or model to set). `limitFromHost`: the server's environment sets the limit. */
-export type AiSettings = { configured: boolean; fromEnv: boolean; keyHint: string | null; model: string; models: AiModel[]; preview?: boolean; managed?: boolean; limitFromHost?: boolean; usage?: AiUsage };
 export type AiLine =
   | { type: 'text'; text: string; replace?: boolean }
   | { type: 'status'; text: string }
@@ -26,9 +44,10 @@ async function json<T>(method: string, url: string, body?: unknown): Promise<T> 
 
 export const aiApi = {
   settings: () => json<AiSettings>('GET', '/api/ai/settings'),
-  save: (b: { apiKey?: string | null; model?: string; monthlyLimitUsd?: number | null }) => json<AiSettings>('PUT', '/api/ai/settings', b),
+  save: (b: { apiKey?: string | null; model?: string; shared?: boolean; monthlyLimitUsd?: number | null }) => json<AiSettings>('PUT', '/api/ai/settings', b),
+  saveMine: (b: { apiKey?: string | null; model?: string }) => json<AiSettings>('PUT', '/api/ai/my-key', b),
   checkpoint: (pageId: string) => json<{ ok: true }>('POST', '/api/ai/checkpoint', { pageId }),
-  test: () => json<{ ok: boolean; model?: string; error?: string }>('POST', '/api/ai/test'),
+  test: () => json<{ ok: boolean; model?: string; source?: 'yours' | 'server'; error?: string }>('POST', '/api/ai/test'),
 };
 
 /** POST and read the streamed lines. Resolves when the answer ends; an error line becomes a thrown Error. */

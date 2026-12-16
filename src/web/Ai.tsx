@@ -9,7 +9,6 @@ import type { Column } from './api';
 
 export function AiSettingsPage() {
   const [s, setS] = useState<AiSettings | null>(null);
-  const [key, setKey] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => void aiApi.settings().then(setS).catch((e) => setMsg({ ok: false, text: e.message })), []);
@@ -27,142 +26,166 @@ export function AiSettingsPage() {
   };
 
   if (s.preview) return <PreviewAi s={s} run={run} busy={busy} msg={msg} setMsg={setMsg} />;
+  const testKey = () =>
+    void run(async () => {
+      const r = await aiApi.test();
+      const whose = r.source === 'yours' ? 'your key' : 'the server’s key';
+      setMsg(r.ok ? { ok: true, text: `It works. Claude answered using ${r.model}${s.accounts ? `, with ${whose}` : ''}.` } : { ok: false, text: r.error ?? 'That didn’t work.' });
+    });
+  const server = s.server ?? { configured: s.configured, fromEnv: s.fromEnv, keyHint: s.keyHint, model: s.model, shared: true };
 
+  // Hosted plan: AI is included; nothing to set up, just this month's use.
   if (s.managed)
     return (
       <div className="screen ai-settings">
         <h1>AI</h1>
         <p className="muted">AI is included with your plan. Ask questions about your notes, rewrite and summarize text, and fill database columns. There’s no key to set up.</p>
         <UsageCard s={s} setS={setS} run={run} busy={busy} />
-        <p className="small muted">
-          What gets sent to Anthropic: the question or text you pick, and the notes AI needs to answer (found by search). Nothing is sent until you ask. Changes AI makes to your pages are saved as versions you can undo in History.
-        </p>
+        <Privacy />
         {msg && <p className={msg.ok ? 'good' : 'bad'} role="status">{msg.text}</p>}
       </div>
     );
 
+  // Before accounts: one key, the server's.
+  if (!s.accounts) {
+    return (
+      <div className="screen ai-settings">
+        <h1>AI</h1>
+        <p className="muted">
+          Ask questions about your notes, rewrite and summarize text, and fill database columns, using your own Claude API key. You pay Anthropic directly for what you use, at their API prices. Your key stays on your server and is never shown to the browser again.
+        </p>
+        <KeyCard
+          title="Claude API key"
+          label="Claude API key"
+          hint={server.keyHint}
+          fromEnv={server.fromEnv}
+          busy={busy}
+          onSave={(k) => run(async () => (setS(await aiApi.save({ apiKey: k })), setMsg({ ok: true, text: 'Key saved.' })))}
+          onRemove={() => run(async () => setS(await aiApi.save({ apiKey: null })))}
+          onTest={server.configured ? testKey : undefined}
+        />
+        <Models s={s} value={server.model} onPick={(m) => run(async () => setS(await aiApi.save({ model: m })))} />
+        <UsageCard s={s} setS={setS} run={run} busy={busy} />
+        <Privacy />
+        {msg && <p className={msg.ok ? 'good' : 'bad'} role="status">{msg.text}</p>}
+      </div>
+    );
+  }
+
+  const using =
+    s.source === 'yours' ? 'Your AI requests use your own key.' : s.source === 'server' ? 'You haven’t added a key, so your AI requests use the key this server shares.' : server.configured ? 'This server doesn’t share its key. Add your own to use AI.' : 'Add your own key to use AI.';
   return (
     <div className="screen ai-settings">
       <h1>AI</h1>
       <p className="muted">
-        Ask questions about your notes, rewrite and summarize text, and fill database columns, using your own Claude API key. You pay Anthropic directly for what you use, at their API prices. Your key stays on your server and is never shown to the browser again.
+        Ask questions about your notes, rewrite and summarize text, and fill database columns. AI only reads pages you can open. Keys stay on the server, encrypted, and are never shown again after you save them.
       </p>
+      <p role="note">{using}</p>
+      <KeyCard
+        title="Your Claude API key"
+        label="Your Claude API key"
+        hint={s.mine?.keyHint ?? null}
+        broken={s.mine?.broken}
+        busy={busy}
+        note="Only your requests use it. You pay Anthropic for what you use."
+        onSave={(k) => run(async () => (setS(await aiApi.saveMine({ apiKey: k })), setMsg({ ok: true, text: 'Your key is saved.' })))}
+        onRemove={() => run(async () => setS(await aiApi.saveMine({ apiKey: null })))}
+        removeLabel="Remove my key"
+        onTest={s.configured ? testKey : undefined}
+      />
+      {s.mine && !s.mine.broken && <Models s={s} label="Model for your key" value={s.mine.model ?? server.model} onPick={(m) => run(async () => setS(await aiApi.saveMine({ model: m })))} />}
 
-      <section className="card">
-        <h2>Claude API key</h2>
-        {s.configured ? (
-          <p>
-            Key saved: <code>{s.keyHint}</code>
-            {s.fromEnv && <span className="muted"> (from OYN_ANTHROPIC_API_KEY on the server)</span>}
-          </p>
-        ) : (
-          <p className="muted">
-            No key yet. Get one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">console.anthropic.com</a> (Settings, API keys), then paste it here.
-          </p>
-        )}
-        <form
-          className="api-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => {
-              setS(await aiApi.save({ apiKey: key }));
-              setKey('');
-              setMsg({ ok: true, text: 'Key saved.' });
-            });
-          }}
-        >
-          <input className="field" type="password" autoComplete="off" aria-label="Claude API key" placeholder="sk-ant-…" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button className="btn-primary" disabled={busy || !key.trim()}>Save key</button>
-        </form>
-        <div className="row-btns">
-          {s.configured && (
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={busy}
-              onClick={() =>
-                void run(async () => {
-                  const r = await aiApi.test();
-                  setMsg(r.ok ? { ok: true, text: `It works. Claude answered using ${r.model}.` } : { ok: false, text: r.error ?? 'That didn’t work.' });
-                })
-              }
-            >
-              Test the key
-            </button>
-          )}
-          {s.configured && !s.fromEnv && (
-            <button type="button" className="btn-quiet danger" disabled={busy} onClick={() => void run(async () => setS(await aiApi.save({ apiKey: null })))}>
-              Remove key
-            </button>
-          )}
-        </div>
-      </section>
-
-      <section className="card">
-        <h2>Model</h2>
-        <div className="model-list" role="radiogroup" aria-label="Model">
-          {s.models.map((m) => (
-            <label key={m.id} className="model-opt">
-              <input type="radio" name="model" checked={s.model === m.id} onChange={() => {
-                  setS({ ...s, model: m.id }); // show the pick at once; the server's answer follows
-                  void run(async () => setS(await aiApi.save({ model: m.id })));
+      {s.admin && (
+        <>
+          <KeyCard
+            title="Server key"
+            label="Server Claude API key"
+            hint={server.keyHint}
+            fromEnv={server.fromEnv}
+            busy={busy}
+            note="Yours, as the person who runs this server. You pay for every request made with it."
+            onSave={(k) => run(async () => (setS(await aiApi.save({ apiKey: k })), setMsg({ ok: true, text: 'Server key saved.' })))}
+            onRemove={() => run(async () => setS(await aiApi.save({ apiKey: null })))}
+            removeLabel="Remove server key"
+          >
+            <label className="ai-share">
+              <input type="checkbox" checked={server.shared} disabled={busy} onChange={(e) => {
+                  const on = e.target.checked;
+                  setS({ ...s, server: { ...server, shared: on } });
+                  void run(async () => setS(await aiApi.save({ shared: on })));
                 }} />
-              <span>
-                <b>{m.name}</b>
-                <span className="small muted">{m.note}</span>
-              </span>
+              Let people who haven’t added their own key use the server key
             </label>
-          ))}
-        </div>
-      </section>
-
-      <UsageCard s={s} setS={setS} run={run} busy={busy} />
-
-      <p className="small muted">
-        What gets sent to Anthropic: the question or text you pick, and the notes AI needs to answer (found by search). Nothing is sent until you ask. Changes AI makes to your pages are saved as versions you can undo in History.
-      </p>
+          </KeyCard>
+          <Models s={s} label="Model for the server key" value={server.model} onPick={(m) => run(async () => setS(await aiApi.save({ model: m })))} />
+        </>
+      )}
+      {s.source !== 'yours' && <UsageCard s={s} setS={setS} run={run} busy={busy} />}
+      <Privacy />
       {msg && <p className={msg.ok ? 'good' : 'bad'} role="status">{msg.text}</p>}
     </div>
   );
 }
 
-const resetDay = (iso: string) => new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' });
-
-/** This month's AI use, and (self-hosted, no limit from the host) a monthly limit per person. */
-function UsageCard({ s, setS, run, busy }: { s: AiSettings; setS: (s: AiSettings) => void; run: (f: () => Promise<void>) => Promise<void>; busy: boolean }) {
-  const u = s.usage;
-  const [limit, setLimit] = useState(u?.limitUsd != null ? String(u.limitUsd) : '');
-  if (!u) return null;
-  const canSet = !s.managed && !s.limitFromHost;
+function KeyCard({ title, label, hint, fromEnv, broken, busy, note, onSave, onRemove, removeLabel = 'Remove key', onTest, children }: {
+  title: string; label: string; hint: string | null; fromEnv?: boolean; broken?: boolean; busy: boolean; note?: string;
+  onSave: (key: string) => Promise<void>; onRemove: () => Promise<void>; removeLabel?: string; onTest?: () => void; children?: React.ReactNode;
+}) {
+  const [key, setKey] = useState('');
   return (
     <section className="card">
-      <h2>This month</h2>
-      {u.limitUsd != null ? (
-        <>
-          <div className="ai-meter" role="meter" aria-label="AI used this month" aria-valuemin={0} aria-valuemax={100} aria-valuenow={u.percent ?? 0}>
-            <span style={{ width: `${u.percent ?? 0}%` }} />
-          </div>
-          <p>
-            {s.managed ? `${u.percent ?? 0}% of this month’s AI used.` : `$${u.spentUsd.toFixed(2)} of $${u.limitUsd.toFixed(2)} used (${u.percent ?? 0}%).`} Resets on {resetDay(u.resetsOn)}.
-          </p>
-        </>
+      <h2>{title}</h2>
+      {hint ? (
+        <p>
+          Key saved: <code>{hint}</code>
+          {fromEnv && <span className="muted"> (from OYN_ANTHROPIC_API_KEY on the server)</span>}
+        </p>
       ) : (
-        <p>{u.calls ? `$${u.spentUsd.toFixed(2)} of Claude use so far (${u.calls} ${u.calls === 1 ? 'request' : 'requests'}), at Anthropic’s list prices.` : 'No AI use yet this month.'}</p>
+        <p className="muted">
+          No key yet. Get one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">console.anthropic.com</a> (Settings, API keys), then paste it here.
+        </p>
       )}
-      {canSet && (
-        <form
-          className="api-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void run(async () => setS(await aiApi.save({ monthlyLimitUsd: limit.trim() === '' ? null : Number(limit) })));
-          }}
-        >
-          <label className="small muted" htmlFor="ai-limit">Monthly limit per person, in US dollars (empty = no limit)</label>
-          <input id="ai-limit" className="field" type="number" min="0" step="0.5" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
-          <button className="btn-secondary" disabled={busy}>Save limit</button>
-        </form>
-      )}
+      {broken && <p className="bad">This key can’t be read on this server any more (the server’s key file changed). Paste it again.</p>}
+      {note && <p className="small muted">{note}</p>}
+      <form className="api-row" onSubmit={(e) => (e.preventDefault(), void onSave(key).then(() => setKey('')))}>
+        <input className="field" type="password" autoComplete="off" aria-label={label} placeholder="sk-ant-…" value={key} onChange={(e) => setKey(e.target.value)} />
+        <button className="btn-primary" disabled={busy || !key.trim()}>Save key</button>
+      </form>
+      {children}
+      <div className="row-btns">
+        {onTest && <button type="button" className="btn-secondary" disabled={busy} onClick={onTest}>Test the key</button>}
+        {hint && !fromEnv && <button type="button" className="btn-quiet danger" disabled={busy} onClick={() => void onRemove()}>{removeLabel}</button>}
+      </div>
     </section>
+  );
+}
+
+function Models({ s, value, label = 'Model', onPick }: { s: AiSettings; value: string; label?: string; onPick: (m: string) => Promise<void> }) {
+  const [picked, setPicked] = useState(value);
+  useEffect(() => setPicked(value), [value]);
+  return (
+    <section className="card">
+      <h2>{label}</h2>
+      <div className="model-list" role="radiogroup" aria-label={label}>
+        {s.models.map((m) => (
+          <label key={m.id} className="model-opt">
+            <input type="radio" name={label} checked={picked === m.id} onChange={() => (setPicked(m.id), void onPick(m.id))} />
+            <span>
+              <b>{m.name}</b>
+              <span className="small muted">{m.note}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function Privacy() {
+  return (
+    <p className="small muted">
+      What gets sent to Anthropic: the question or text you pick, and the notes AI needs to answer (found by search). Nothing is sent until you ask. Changes AI makes to your pages are saved as versions you can undo in History.
+    </p>
   );
 }
 
@@ -507,5 +530,46 @@ export function FillDialog({ dbId, col, onClose, onDone }: { dbId: string; col: 
         </div>
       </form>
     </div>
+  );
+}
+
+const resetDay = (iso: string) => new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' });
+
+/** This month's AI use, and (self-hosted, no limit from the host) a monthly limit per person. */
+function UsageCard({ s, setS, run, busy }: { s: AiSettings; setS: (s: AiSettings) => void; run: (f: () => Promise<void>) => Promise<void>; busy: boolean }) {
+  const u = s.usage;
+  const [limit, setLimit] = useState(u?.limitUsd != null ? String(u.limitUsd) : '');
+  if (!u) return null;
+  const canSet = !s.managed && !s.limitFromHost && s.admin !== false;
+  return (
+    <section className="card">
+      <h2>This month</h2>
+      {s.accounts && !s.managed && <p className="small muted">AI on the server’s key. Requests on a person’s own key aren’t counted here.</p>}
+      {u.limitUsd != null ? (
+        <>
+          <div className="ai-meter" role="meter" aria-label="AI used this month" aria-valuemin={0} aria-valuemax={100} aria-valuenow={u.percent ?? 0}>
+            <span style={{ width: `${u.percent ?? 0}%` }} />
+          </div>
+          <p>
+            {s.managed ? `${u.percent ?? 0}% of this month’s AI used.` : `$${u.spentUsd.toFixed(2)} of $${u.limitUsd.toFixed(2)} used (${u.percent ?? 0}%).`} Resets on {resetDay(u.resetsOn)}.
+          </p>
+        </>
+      ) : (
+        <p>{u.calls ? `$${u.spentUsd.toFixed(2)} of Claude use so far (${u.calls} ${u.calls === 1 ? 'request' : 'requests'}), at Anthropic’s list prices.` : 'No AI use yet this month.'}</p>
+      )}
+      {canSet && (
+        <form
+          className="api-row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => setS(await aiApi.save({ monthlyLimitUsd: limit.trim() === '' ? null : Number(limit) })));
+          }}
+        >
+          <label className="small muted" htmlFor="ai-limit">Monthly limit per person, in US dollars (empty = no limit)</label>
+          <input id="ai-limit" className="field" type="number" min="0" step="0.5" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />
+          <button className="btn-secondary" disabled={busy}>Save limit</button>
+        </form>
+      )}
+    </section>
   );
 }

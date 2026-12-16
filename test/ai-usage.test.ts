@@ -124,6 +124,10 @@ describe('monthly allowance (self-hosted)', () => {
     expect((await (await req('GET', '/api/ai/settings', undefined, sam)).json()).usage.calls).toBe(1);
     // Only the admin sets the limit.
     expect((await req('PUT', '/api/ai/settings', { monthlyLimitUsd: 100 }, sam)).status).toBe(403);
+    // A person's own key is theirs to pay for: not counted, not limited.
+    await req('PUT', '/api/ai/my-key', { apiKey: 'sk-ant-olive-0000000000000000olv' }, owner);
+    expect((await (await req('POST', '/api/ai/test', undefined, owner)).json())).toMatchObject({ ok: true, source: 'yours' });
+    expect((await (await req('GET', '/api/ai/settings', undefined, owner)).json()).usage.calls).toBe(2);
   });
 });
 
@@ -137,12 +141,12 @@ describe('hosted plan (AI included)', () => {
     const s = await (await req('GET', '/api/ai/settings')).json();
     expect(s).toMatchObject({ configured: true, managed: true, keyHint: null, model: 'claude-sonnet-5-5', limitFromHost: true });
     expect(s.usage.limitUsd).toBe(2);
-    expect(JSON.stringify(s)).not.toContain('host');
-    for (const body of [{ apiKey: KEY }, { model: 'claude-opus-5-5' }, { monthlyLimitUsd: 50 }]) {
+    expect(JSON.stringify(s)).not.toContain('sk-ant-host');
+    for (const body of [{ apiKey: KEY }, { model: 'claude-opus-5-5' }, { shared: false }, { monthlyLimitUsd: 50 }]) {
       const r = await req('PUT', '/api/ai/settings', body);
       expect(r.status).toBe(400);
     }
-    expect(await (await req('POST', '/api/ai/test')).json()).toEqual({ ok: true, model: 'claude-sonnet-5-5' });
+    expect(await (await req('POST', '/api/ai/test')).json()).toEqual({ ok: true, model: 'claude-sonnet-5-5', source: 'server' });
     expect(fake.seen.at(-1)!.key).toBe('sk-ant-host-000000000000000host');
   });
 
