@@ -25,6 +25,7 @@ export type Page = {
   props: Record<string, any> | null;
   schema: Column[] | null;
   views?: View[] | null;
+  template?: number;
   created_at: number;
   updated_at: number;
   gen?: string;
@@ -61,7 +62,7 @@ export const api = {
   tree: () => req<TreeItem[]>('GET', '/api/tree'),
   page: (id: string) => req<Page>('GET', `/api/pages/${id}`),
   backlinks: (id: string) => req<{ id: string; title: string; kind: string }[]>('GET', `/api/pages/${id}/backlinks`),
-  create: (b: { parentId?: string | null; title?: string; kind?: 'page' | 'database'; props?: any }) => req<Page>('POST', '/api/pages', b),
+  create: (b: { parentId?: string | null; title?: string; kind?: 'page' | 'database'; props?: any; template?: boolean }) => req<Page>('POST', '/api/pages', b),
   save: (id: string, b: { baseRev: number; title?: string; content?: any[]; props?: any; clientId: string }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PUT', `/api/pages/${id}`, b, { keepalive }),
   patch: (id: string, b: { title?: string; props?: any; icon?: string | null; cover?: string | null }, keepalive = false) =>
@@ -69,6 +70,9 @@ export const api = {
   move: (id: string, parentId: string | null, position?: number) => req('POST', `/api/pages/${id}/move`, { parentId, position }),
   /** Put a page under parentId, just above `before` (null = at the end). */
   place: (id: string, parentId: string | null, before: string | null) => req('POST', `/api/pages/${id}/move`, { parentId, before }),
+  duplicate: (id: string, opts: { asTemplate?: boolean; parentId?: string | null } = {}) => req<Page>('POST', `/api/pages/${id}/duplicate`, opts),
+  templates: () => req<{ id: string; title: string; icon: string | null; updated_at: number }[]>('GET', '/api/templates'),
+  applyTemplate: (id: string, templateId: string) => req('POST', `/api/pages/${id}/apply-template`, { templateId }),
   favorite: (id: string, on: boolean) => req('POST', `/api/pages/${id}/favorite`, { on }),
   trash: (id: string) => req('DELETE', `/api/pages/${id}`),
   restore: (id: string) => req('POST', `/api/pages/${id}/restore`),
@@ -143,10 +147,15 @@ export const pending = {
 export type SaveState = 'saved' | 'saving' | 'local' | 'offline' | 'conflict' | 'error';
 
 /** Saves a page title (or other small fields). Kept in browser storage until the server confirms. */
+const metaSavers = new Map<string, MetaSaver>();
+/** Send any title, icon or cover change still waiting, e.g. before copying a page. */
+export const flushMeta = () => Promise.all([...metaSavers.values()].map((m) => m.flush()));
+
 export class MetaSaver {
   private timer: number | null = null;
   private latest: { title?: string; icon?: string | null; cover?: string | null } | null = null;
   constructor(public pageId: string, private onSaved: () => void, private onFail: () => void) {
+    metaSavers.set(pageId, this);
     const left = localStorage.getItem('oyn:meta:' + pageId);
     if (left) {
       this.latest = JSON.parse(left);

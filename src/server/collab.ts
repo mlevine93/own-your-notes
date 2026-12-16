@@ -98,6 +98,12 @@ export class Collab {
     this.saveState(pageId, doc, rev);
   }
 
+  /** Write one open document to storage now, so a copy or download has the latest words. */
+  flush(pageId: string) {
+    const loaded = this.hocuspocus.documents.get(pageId);
+    if (loaded) this.persist(pageId, loaded);
+  }
+
   /** After a change made outside live editing (restore, import, old clients), update open documents. */
   async refresh(pageId: string) {
     const loaded = this.hocuspocus.documents.get(pageId);

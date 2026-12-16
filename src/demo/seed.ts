@@ -27,8 +27,11 @@ export function seed(store: Store) {
       todo('Hover the title to add an icon or a cover to any page'),
       todo('Pick Dark at the bottom of the sidebar'),
       todo('Type /callout for a highlighted note like the one above'),
+      todo('Type /equation for math. Click the one below to edit it'),
+      { type: 'equation', props: { latex: '\\text{Yield on cost} = \\frac{\\text{NOI}}{\\text{Total cost}}' }, children: [] } as Block,
       todo('Drag a page in the sidebar above or below another to reorder it, or onto it to put it inside'),
       todo('Tap Favorite at the top of a page to pin it to the top of the sidebar'),
+      todo('Make a new page and start it from the Meeting notes template'),
       todo('Tap Search in the sidebar (or press Ctrl+K) and look for "habits"'),
       todo('Move a page to Trash, then bring it back'),
       head('Not in this preview'),
@@ -90,5 +93,11 @@ export function seed(store: Store) {
       bullet('Write things down the day you learn them'),
       bullet('Small habits beat big plans'),
     ],
+  });
+  store.create({
+    title: 'Meeting notes',
+    icon: '📝',
+    template: true,
+    content: [head('Who'), bullet(''), head('Decisions'), bullet(''), head('Next steps'), todo('')],
   });
 }

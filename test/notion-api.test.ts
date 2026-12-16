@@ -24,7 +24,7 @@ describe('import from the Notion API (against a stand-in built from the SDK type
 
   it('reports what it brought over', () => {
     expect(report.phase).toBe('done');
-    expect(report).toMatchObject({ pages: 2, databases: 2, rows: 5, attachments: 2 });
+    expect(report).toMatchObject({ pages: 2, databases: 2, rows: 5, attachments: 3 });
     expect(notion.calls.filter((c) => c === 'POST /v1/search').length).toBeGreaterThan(1); // retried after the 429 and paginated
   });
 
@@ -68,6 +68,15 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     expect(c.some((b) => b.content?.[0]?.type === 'mention' && b.content[0].props.title === 'Onboarding')).toBe(true);
     const onb = store.get(byTitle(store, 'Onboarding')!.id).content as any[];
     expect(onb[1].content[0]).toMatchObject({ type: 'mention', props: { pageId: byTitle(store, 'Team wiki')!.id, title: 'Team wiki' } });
+    // equations stay math, block and inline
+    expect(onb[2]).toMatchObject({ type: 'equation', props: { latex: 'NOI = EGI - OpEx' } });
+    expect(onb[3].content[1]).toEqual({ type: 'math', props: { latex: '\\frac{NOI}{Price}' } });
+    expect(onb[4].type).toBe('toc');
+  });
+
+  it('keeps covers: links stay links, Notion-hosted pictures are downloaded', () => {
+    expect(store.get(byTitle(store, 'Team wiki')!.id).cover).toBe('https://images.example.com/wiki.jpg');
+    expect(store.get(byTitle(store, 'Onboarding')!.id).cover).toMatch(/^\/files\/[0-9a-f-]+\/cover$/);
   });
 
   it('turns databases into typed columns with relations to the other database', () => {

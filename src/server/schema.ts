@@ -81,6 +81,9 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE pages ADD COLUMN favorite REAL; -- place in the Favorites list, or NULL when not a favorite
   `,
   `
+  ALTER TABLE pages ADD COLUMN template INTEGER NOT NULL DEFAULT 0; -- 1 = kept in Templates, not in the sidebar
+  `,
+  `
   -- Access for other apps: personal API tokens and OAuth sign-ins (Claude, ChatGPT).
   -- Only a SHA-256 hash of each token is stored; the token itself is shown once.
   CREATE TABLE api_tokens (

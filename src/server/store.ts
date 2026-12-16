@@ -25,6 +25,7 @@ export type PageRow = {
   icon: string | null;
   cover: string | null;
   favorite: number | null;
+  template: number;
   position: number;
   head_rev: number;
   props: string | null;
@@ -100,7 +101,7 @@ export class Store extends EventEmitter {
         `SELECT p.id, p.parent_id, p.kind, p.title, p.icon, p.position, p.favorite, p.updated_at,
                 (parent.kind = 'database') AS is_row
          FROM pages p LEFT JOIN pages parent ON parent.id = p.parent_id
-         WHERE p.deleted_at IS NULL ORDER BY p.position, p.created_at`,
+         WHERE p.deleted_at IS NULL AND p.template = 0 ORDER BY p.position, p.created_at`,
       )
       .all()
       .map((r: any) => ({ ...r, is_row: !!r.is_row }));
@@ -144,6 +145,7 @@ export class Store extends EventEmitter {
     position?: number;
     source?: string;
     id?: string;
+    template?: boolean;
   }): Page {
     const id = input.id ?? crypto.randomUUID();
     const t = this.now();
@@ -165,8 +167,8 @@ export class Store extends EventEmitter {
     this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO pages (id, parent_id, kind, title, icon, cover, position, head_rev, props, schema, source_ref, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+          `INSERT INTO pages (id, parent_id, kind, title, icon, cover, position, head_rev, props, schema, source_ref, created_at, updated_at, template)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -181,6 +183,7 @@ export class Store extends EventEmitter {
           input.sourceRef ?? null,
           t,
           t,
+          input.template ? 1 : 0,
         );
       this.insertRevision(id, 1, title, content, input.props ?? null, input.source ?? 'create', null);
       this.index(id, title, content);
@@ -335,6 +338,55 @@ export class Store extends EventEmitter {
         .get(...(parentId ? [parentId] : [])) as { m: number | null }).m ?? 0) + 1;
     this.db.prepare('UPDATE pages SET parent_id = ?, position = ?, updated_at = ? WHERE id = ?').run(parentId, pos, now, id);
     this.changed();
+  }
+
+  /**
+   * Copy a page. Duplicate puts "<title> (copy)" right below the original; a database comes with its
+   * columns, views and rows. asTemplate saves a page into Templates; fromTemplate makes a new page from one.
+   */
+  duplicate(id: string, opts: { asTemplate?: boolean; parentId?: string | null; title?: string } = {}): Page {
+    const src = this.get(id);
+    if (src.deleted_at) throw new NotFound('Page not found');
+    if (opts.asTemplate && src.kind !== 'page') throw new BadRequest('Only pages can be saved as templates for now');
+    const fromTemplate = !!src.template;
+    const parentId = opts.asTemplate ? null : opts.parentId !== undefined ? opts.parentId : fromTemplate ? null : src.parent_id;
+    const title = opts.title ?? (opts.asTemplate || fromTemplate ? src.title : `${src.title || 'Untitled'} (copy)`);
+    let copy!: Page;
+    this.db.transaction(() => {
+      copy = this.create({
+        parentId,
+        title,
+        kind: src.kind,
+        content: src.content,
+        props: src.props,
+        schema: src.schema,
+        icon: src.icon,
+        cover: src.cover,
+        template: !!opts.asTemplate,
+        source: opts.asTemplate ? 'template' : fromTemplate ? 'from-template' : 'duplicate',
+      });
+      if (src.kind === 'database') {
+        this.db.prepare('UPDATE pages SET views = ? WHERE id = ?').run(JSON.stringify(src.views), copy.id);
+        for (const r of this.children(src.id)) {
+          const row = this.get(r.id);
+          this.create({ parentId: copy.id, title: row.title, content: row.content, props: row.props, icon: row.icon, cover: row.cover, source: 'duplicate' });
+        }
+      }
+      // A plain duplicate sits right below the original.
+      if (!opts.asTemplate && !fromTemplate && opts.parentId === undefined) {
+        const sibs = this.children(parentId).filter((s) => s.id !== copy.id);
+        const i = sibs.findIndex((s) => s.id === src.id);
+        this.move(copy.id, parentId, { before: sibs[i + 1]?.id ?? null });
+      }
+    })();
+    this.changed();
+    return this.get(copy.id);
+  }
+
+  templates() {
+    return this.db
+      .prepare('SELECT id, title, icon, updated_at FROM pages WHERE template = 1 AND deleted_at IS NULL ORDER BY title COLLATE NOCASE')
+      .all() as { id: string; title: string; icon: string | null; updated_at: number }[];
   }
 
   /** Add to or take off the Favorites list. New favorites go to the bottom. */

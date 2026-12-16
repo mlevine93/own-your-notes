@@ -1,14 +1,14 @@
 # Own Your Notes vs Notion: feature by feature
 
 Status key: **Have** = built and covered by an automated test. **Partial** = works but with a named gap. **Missing** = not built.
-Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fetched 2026-12-16 unless noted.
+Last updated: 2026-12-16, 17:30 UTC (after icons, dark mode, reorder, favorites, templates). Notion facts are from notion.com pages fetched 2026-12-16 unless noted.
 
 ## 1. Never losing notes
 
 | Feature | Notion | Own Your Notes | Status |
 |---|---|---|---|
 | Page history | 7 days Free, 30 Plus, 90 Business ([pricing](https://www.notion.com/pricing)) | Unlimited, every version kept, restore adds a new version | Have |
-| Edits from two devices at once | Real-time merge | Second save kept as a "conflict" version in History, never overwrites; no live merge yet | Partial |
+| Edits from two devices at once | Real-time merge | Live merge (Yjs); every merged state still saved in History | Have (browser test: two devices) |
 | Offline edits | Offline mode since Aug 2025; databases sync 50 rows, first view only ([source](https://saasprobe.pages.dev/insights/notion-2026-controversies/)) | Edits kept in the browser and sent when the server is back (tested by cutting the network). No offline reading of pages you haven't opened | Partial |
 | Trash | Has a trash (retention period not checked this session) | Kept until you empty it; empty requires typing DELETE and takes a backup first | Have |
 | Plain-file copy of your notes | Manual export only, can take up to 30 hours, link expires in 7 days ([help](https://www.notion.com/help/export-your-content)) | Live Markdown + CSV copy on disk, updated seconds after each change | Have |
@@ -25,10 +25,10 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 | Nested zip exports ("Part-1.zip") | n/a | Unpacked automatically | Have |
 | Keep sidebar order | n/a | Uses the export's index.html | Partial (untested on a large workspace) |
 | Import straight from a Notion account (API) | n/a | Paste a connection's API token: pages, blocks, databases (typed columns, relations, board view for status), files, emoji icons, page links. Tested against a stand-in built from Notion's official SDK types; not yet run on a real workspace | Partial |
-| Keep page icons and covers | n/a | Not imported | Missing |
-| Relations, rollups, formulas | n/a | Imported as text | Missing |
+| Keep page icons and covers | n/a | API import brings emoji icons and covers (not yet covered by a test). Zip import: not yet | Partial |
+| Relations, rollups, formulas | n/a | API import: relations become real relation columns; rollup and formula values come in as text. Zip import: text | Partial |
 | Comments | n/a | Not imported | Missing |
-| Math equations | n/a | Come across garbled (HTML export) | Missing |
+| Math equations | n/a | API import keeps the LaTeX as a code block; HTML export still garbled; no math display yet | Partial |
 
 ## 3. Writing and organizing
 
@@ -36,16 +36,17 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 |---|---|---|---|
 | Block editor, `/` menu, drag blocks | Yes | Yes (BlockNote) | Have |
 | Headings, lists, to-dos, toggles, quotes, code, tables, images, video, audio, files | Yes | Yes (editor built-ins) | Partial: text blocks tested; table and file blocks not yet covered by a test |
-| Callout block | Yes | No (imported as quote) | Missing |
+| Callout block | Yes | `/callout` with icon and color; Markdown copy is a quote with the icon; API import keeps callouts (zip import: quote) | Have (browser test) |
 | Pages inside pages | Yes | Yes | Have |
-| Move pages by drag in sidebar | Yes | Drag onto a page or to top level; no reordering between siblings yet | Partial |
-| Link to a page (`@` + name) | @-mention with live title | @-mention with live title; Markdown gets a relative link (tested) | Done |
-| Backlinks | Yes | "Linked from" list under each page (tested); refreshes when the page opens | Done |
+| Move and reorder pages in sidebar | Yes | Drag above, below or onto a page; Move up / Move down in the page menu for phones | Have (unit test incl. random move sequences + browser test) |
+| Link to a page (`@` + name) | @-mention with live title | @-mention with live title; Markdown gets a relative link | Have (browser test) |
+| Backlinks | Yes | "Linked from" list under each page; refreshes when the page opens | Have (browser test) |
 | Search | Yes | Full text, prefix match, Ctrl/Cmd+K | Have |
-| Templates | Gallery | None | Missing |
-| Favorites, recent | Yes | Recently edited on home only | Partial |
-| Page icons, covers | Yes | No | Missing |
-| Dark mode | Yes | No | Missing |
+| Templates | Your own + a public gallery | Save any page as a template, pick one on a new empty page, Templates screen. No public gallery | Have (unit + browser test) |
+| Duplicate a page | Yes | Copy lands right below; databases come with columns, views and rows | Have (unit + browser test) |
+| Favorites, recent | Yes | Favorites pinned at the top of the sidebar; recently edited on home | Have (browser test) |
+| Page icons, covers | Yes | Emoji icon; cover from a color, an upload or a link | Have (browser test) |
+| Dark mode | Yes | Light, Dark, or follow the device | Have (browser test) |
 | Synced blocks, columns layout | Yes | No | Missing |
 
 ## 4. Databases
@@ -93,8 +94,15 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 | Self-host | Not possible | Free |
 | Hosted | Free / $10 Plus / $20 Business per seat per month ([pricing](https://www.notion.com/pricing)) | Not built. Price not set |
 
-## Biggest gaps, in the order I'd close them
-1. Notion API importer (one click, keeps icons, relations, comments). Import Notion relations into the new relation type.
-2. Sibling reordering in the sidebar, page icons.
-3. Two-way relations, rollups, formulas.
-4. Multi-user + the hosted version.
+## Who is closing what (parallel work since 2026-12-16)
+- Databases (more views, property types, multi-rule filters, inline databases): "Match Notion's database features" thread.
+- Users, permissions, comments, publish to web: "Add teams, sharing and comments" thread.
+- Public API and a Claude/ChatGPT connector: "Build Claude and ChatGPT plugin" thread.
+- Phone and desktop apps, AI: "Build phone, desktop apps and AI" thread.
+- Editor, organizing, data safety, import quality, this file: the foundation thread.
+
+## Biggest editor gaps left, in order
+1. Math display (inline and block equations).
+2. Columns and synced blocks.
+3. Offline reading of pages you haven't opened on this device.
+4. Zip import: callouts, icons and covers.
