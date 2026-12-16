@@ -129,6 +129,10 @@ kbd { font: 12px var(--font); border: 1px solid var(--line); border-radius: 6px;
 .crumbs a { color: var(--ink-2); }
 .crumbs .sep { margin: 0 6px; color: var(--line); }
 .bar-actions { display: flex; gap: 4px; flex: none; }
+/* who's here: one flat round avatar per other person on the page */
+.here { display: flex; align-items: center; gap: 4px; list-style: none; margin: 0 6px 0 0; padding: 0; }
+.here-avatar { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--ink); display: grid; place-items: center; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: 0.02em; line-height: 1; flex: none; cursor: default; user-select: none; }
+.here-more { background: var(--surface); color: var(--ink); }
 .menu-wrap { position: relative; }
 .menu { position: absolute; right: 0; top: 40px; z-index: 20; background: var(--surface); border: 1px solid var(--ink); border-radius: 12px; padding: 6px; min-width: 220px; display: grid; }
 .menu a, .menu button { text-align: left; background: none; border: 0; padding: 10px 12px; border-radius: 8px; color: var(--ink); font-size: 15px; }
@@ -249,6 +253,9 @@ mark { background: var(--accent-tint); color: var(--ink); font-weight: 700; bord
   .nav-toggle { display: inline-flex; }
   .topbar { padding: 6px 16px; }
   .page-bar { padding: 8px 16px 0; }
+  .here { gap: 2px; margin-right: 2px; }
+  .bar-actions .btn-quiet { padding-inline: 6px; }
+  .here-avatar { width: 24px; height: 24px; font-size: 9px; }
   .doc { padding: 18px 4px 140px; }
   .title-input { padding-left: 18px; font-size: 30px; }
   .bn-editor { padding-inline: 18px !important; }
@@ -478,3 +485,6 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .menu.pub-panel > .btn-primary { background: var(--accent); color: var(--on-accent); }
 .menu.pub-panel > .btn-primary:hover { background: var(--accent-dark); }
 @media (max-width: 820px) { .menu.pub-panel { position: fixed; left: 12px; right: 12px; top: 60px; width: auto; } }
+
+/* remote cursors (BlockNote draws them; colors come from presence.ts) */
+.bn-editor .bn-collaboration-cursor__base[data-active] .bn-collaboration-cursor__label { font-family: var(--font); font-weight: 700; border-radius: 4px 4px 4px 0; }

@@ -744,4 +744,88 @@ test('publish panel fits a phone screen', async ({ browser }) => {
   expect(overflow).toBeLessThanOrEqual(0);
   await shot(page, '22-publish-phone.png');
   await ctx.close();
+
+test('presence: two devices see each other on a page, a remote cursor shows a name, closing one removes it', async ({ browser }) => {
+  const EDGE_WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
+  const ctxA = await browser.newContext(); // headless Chrome on Linux
+  const ctxB = await browser.newContext({ userAgent: EDGE_WIN }); // separate storage = separate device
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+  await a.goto('/');
+  await a.getByRole('button', { name: 'New page' }).first().click();
+  await a.getByLabel('Page title').fill('Here together');
+  await expect(editor(a)).toBeVisible();
+  await a.keyboard.press('Enter');
+  await a.keyboard.type('Shared notes');
+  await waitSaved(a);
+  // Nobody else yet.
+  await expect(a.locator('.here')).toHaveCount(0);
+
+  await b.goto(a.url());
+  await expect(editor(b)).toContainText('Shared notes');
+  const fromB = a.locator('.here-avatar[title="Edge on Windows"]');
+  await expect(fromB).toBeVisible({ timeout: 10_000 });
+  await expect(fromB).toHaveText('EW');
+  await expect(fromB).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(fromB).toHaveCSS('border-top-width', '1px');
+  const fromA = b.locator('.here-avatar[title="Chrome on Linux"]');
+  await expect(fromA).toHaveText('CL');
+  await expect(b.locator('.here-avatar')).toHaveCount(1);
+
+  // The same device in a second tab shows once, and does not show itself.
+  const b2 = await ctxB.newPage();
+  await b2.goto(a.url());
+  await expect(editor(b2)).toContainText('Shared notes');
+  await expect(b2.locator('.here-avatar')).toHaveCount(1);
+  await expect(b2.locator('.here-avatar[title="Chrome on Linux"]')).toBeVisible();
+  await expect(a.locator('.here-avatar')).toHaveCount(1);
+
+  // Typing on A shows A's cursor with its name, in A's color, on B.
+  await editor(a).getByText('Shared notes').click();
+  await a.keyboard.press('End');
+  await a.keyboard.type(' plus more');
+  await expect(editor(b)).toContainText('Shared notes plus more', { timeout: 10_000 });
+  const label = b.locator('.bn-collaboration-cursor__base[data-active] .bn-collaboration-cursor__label', { hasText: 'Chrome on Linux' });
+  await a.keyboard.type('!');
+  await expect(label).toBeVisible({ timeout: 5_000 });
+  await expect(label).toHaveCSS('color', 'rgb(255, 255, 255)');
+  const avatarColor = await fromA.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect(label).toHaveCSS('background-color', avatarColor);
+  await shot(b, '30-presence.png');
+
+  // Phone width in dark mode: the row fits without sideways scrolling, and "+N" appears past four people.
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark' });
+  const p = await phone.newPage();
+  await p.goto(a.url());
+  await expect(editor(p)).toContainText('Shared notes');
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(p.locator('.here-avatar')).toHaveCount(2);
+  const extra = await Promise.all([0, 1, 2].map(() => browser.newContext()));
+  for (const ctx of extra) {
+    const x = await ctx.newPage();
+    await x.goto(a.url());
+    await expect(editor(x)).toContainText('Shared notes');
+  }
+  // A sees B, the phone and three more: four avatars and "+1".
+  await expect(a.locator('.here-avatar')).toHaveCount(5, { timeout: 10_000 });
+  await expect(a.locator('.here-more')).toHaveText('+1');
+  // The phone sees A, B and three more: on a narrow screen three avatars and "+2", still no sideways scroll.
+  await expect(p.locator('.here-more')).toHaveText('+2', { timeout: 10_000 });
+  await expect(p.locator('.here-avatar')).toHaveCount(4);
+  expect(await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  // Every page button still fits on screen next to the avatars.
+  const more = await p.getByRole('button', { name: 'More' }).boundingBox();
+  expect(more!.x + more!.width).toBeLessThanOrEqual(382);
+  await shot(p, '31-presence-phone-dark.png');
+  for (const ctx of extra) await ctx.close();
+  await phone.close();
+  await expect(a.locator('.here-avatar')).toHaveCount(1, { timeout: 10_000 });
+
+  // Closing one of B's two tabs keeps B; closing the device removes it.
+  await b2.close();
+  await a.waitForTimeout(500);
+  await expect(fromB).toBeVisible();
+  await ctxB.close();
+  await expect(a.locator('.here-avatar')).toHaveCount(0, { timeout: 10_000 });
+  await ctxA.close();
 });

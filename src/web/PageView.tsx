@@ -17,6 +17,8 @@ import { schema, setTitles } from './mention';
 import { EmojiGrid } from './EmojiGrid';
 import { useTheme } from './theme';
 import { keepPage, keptPage, unreachable } from './offline';
+import { currentPresenceUser, getSessionMe, type PresenceUser } from './presence';
+import { WhosHere } from './WhosHere';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -27,6 +29,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
   const [showHistory, setShowHistory] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [typed, setTyped] = useState(false); // hides the template chooser once you start writing
+  const [provider, setProvider] = useState<HocuspocusProvider | null>(null);
   useEffect(() => setTitles(tree), [tree]);
 
   useEffect(() => {
@@ -81,6 +84,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           ))}
         </nav>
         <div className="bar-actions">
+          {provider && <WhosHere key={page.id} provider={provider} />}
           {!page.template && <FavButton id={page.id} tree={tree} onTreeChange={onTreeChange} />}
           {!page.template && <PublishButton page={page} />}
           <button className="btn-quiet" onClick={() => setShowHistory((v) => !v)}>History</button>
@@ -123,6 +127,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           if (s === 'conflict') setNotice(info ?? null);
         }}
         onReload={() => setReloadKey((k) => k + 1)}
+        onLive={setProvider}
       />
       {showHistory && (
         <HistoryPanel
@@ -402,18 +407,7 @@ function PageMenu({ page, tree, onTreeChange }: { page: Page; tree: TreeItem[]; 
   );
 }
 
-function deviceName() {
-  const ua = navigator.userAgent;
-  if (/iPhone/.test(ua)) return 'iPhone';
-  if (/iPad/.test(ua)) return 'iPad';
-  if (/Android/.test(ua)) return 'Android';
-  if (/Mac/.test(ua)) return 'Mac';
-  if (/Windows/.test(ua)) return 'Windows';
-  return 'Another device';
-}
-const COLORS = ['#006778', '#c4901c', '#157f3d', '#8a5a00', '#4a5361', '#b42318'];
-
-type Live = { doc: Y.Doc; provider: HocuspocusProvider; idb: IndexeddbPersistence };
+type Live = { doc: Y.Doc; provider: HocuspocusProvider; idb: IndexeddbPersistence; user: PresenceUser };
 
 /** Opens the shared live document for a page, with an offline copy in this browser. */
 function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => void) {
@@ -429,6 +423,9 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
       name: page.id,
       document: doc,
     });
+    // Who this browser is, for the "here now" avatars and the cursor label others see.
+    const user = currentPresenceUser(getSessionMe(), clientId);
+    provider.setAwarenessField('user', user);
     let done = false;
     const go = () => {
       if (!done) {
@@ -495,7 +492,7 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
     const on = () => void provider.connect();
     window.addEventListener('offline', off);
     window.addEventListener('online', on);
-    setLive({ doc, provider, idb });
+    setLive({ doc, provider, idb, user });
     return () => {
       window.removeEventListener('offline', off);
       window.removeEventListener('online', on);
@@ -511,12 +508,19 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
   return { live, ready, offlineEmpty };
 }
 
-function Editor({ page, tree, onTreeChange, onSaveState }: {
+function Editor({ page, tree, onTreeChange, onSaveState, onLive }: {
   page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void; onReload: () => void;
+  onLive: (p: HocuspocusProvider | null) => void;
 }) {
   // The preview has no server to sync through; DEMO is fixed at build time, so the hook order never changes.
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const { live, ready, offlineEmpty } = DEMO ? { live: null, ready: false, offlineEmpty: false } : useLiveDoc(page, onSaveState);
+  const provider = live?.provider ?? null;
+  useEffect(() => {
+    onLive(provider);
+    return () => onLive(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider]);
   const [title, setTitle] = useState(page.title);
   const [icon, setIcon] = useState(page.icon);
   const [cover, setCover] = useState(page.cover ?? null);
@@ -734,7 +738,7 @@ function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: Tree
       CollaborationExtension({
         fragment: live.doc.getXmlFragment(FRAGMENT),
         provider: live.provider as never,
-        user: { name: deviceName(), color: COLORS[Math.abs(hash(clientId)) % COLORS.length] },
+        user: live.user,
       }),
     ],
   });
@@ -890,12 +894,6 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tr
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
     </BlockNoteView>
   );
-}
-
-function hash(s: string) {
-  let h = 0;
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
-  return h;
 }
 
 /** Pages that link here (Notion's backlinks). Read when the page opens. */
