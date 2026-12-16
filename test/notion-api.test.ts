@@ -76,6 +76,23 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     expect(onb[4].type).toBe('toc');
   });
 
+  it('keeps synced blocks synced: original and duplicate point at one shared content page', () => {
+    const wiki = store.get(byTitle(store, 'Team wiki')!.id).content as any[];
+    const onb = store.get(byTitle(store, 'Onboarding')!.id).content as any[];
+    const a = wiki.find((b) => b.type === 'synced');
+    const b = onb.find((x) => x.type === 'synced');
+    expect(a.props.sourceId).toBeTruthy();
+    expect(b.props.sourceId).toBe(a.props.sourceId);
+    const src = store.get(a.props.sourceId);
+    expect(src.kind).toBe('synced');
+    expect(src.parent_id).toBeNull();
+    expect((src.content as any[])[0].content[0].text).toBe('Rent is due on the 1st');
+    expect(store.tree().some((t: { id: string }) => t.id === src.id)).toBe(false); // not in the sidebar
+    // the duplicate whose original can't be seen leaves nothing behind but a warning
+    expect(onb.filter((x) => x.type === 'synced')).toHaveLength(1);
+    expect(report.warnings.join('\n')).toContain("synced block whose original this connection can't see");
+  });
+
   it('keeps covers: links stay links, Notion-hosted pictures are downloaded', () => {
     expect(store.get(byTitle(store, 'Team wiki')!.id).cover).toBe('https://images.example.com/wiki.jpg');
     expect(store.get(byTitle(store, 'Onboarding')!.id).cover).toMatch(/^\/files\/[0-9a-f-]+\/cover$/);
