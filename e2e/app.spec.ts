@@ -261,6 +261,49 @@ test('@ links to a page; the link follows a rename and the target lists it under
     .toMatch(/\[Rent comps 2026\]\([^)]+\.md\)/);
 });
 
+test('page icon, cover and callout block; all kept after reload and in the Markdown file', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();
+  await expect(editor(page)).toContainText('Austin');
+  await page.getByRole('button', { name: 'Add icon' }).click();
+  await page.getByRole('button', { name: 'Use 🏢' }).click();
+  await expect(page.getByRole('button', { name: 'Change page icon' })).toHaveText('🏢');
+  await page.getByRole('button', { name: 'Add cover' }).click();
+  await page.getByRole('button', { name: 'Teal cover' }).click();
+  await expect(page.getByRole('group', { name: 'Page cover' })).toBeVisible();
+  // callout from the / menu
+  await editor(page).click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/callout');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Rent roll due Friday');
+  await expect(editor(page).locator('.callout')).toContainText('Rent roll due Friday');
+  await editor(page).getByRole('button', { name: 'Change callout icon' }).click();
+  await page.getByRole('button', { name: 'Use 🔥' }).click();
+  await expect(editor(page).getByRole('button', { name: 'Change callout icon' })).toHaveText('🔥');
+  await waitSaved(page);
+  await shot(page, '16-icon-cover-callout.png');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Change page icon' })).toHaveText('🏢');
+  await expect(page.getByRole('group', { name: 'Page cover' })).toBeVisible();
+  await expect(page.locator('ul.tree[role=tree] .node-icon').first()).toHaveText('🏢');
+  await expect(editor(page).locator('.callout')).toContainText('Rent roll due Friday');
+  await expect
+    .poll(() => {
+      const f = path.resolve('.data-e2e/markdown/Deal pipeline.md');
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+    }, { timeout: 10_000 })
+    .toContain('> 🔥 Rent roll due Friday');
+  // remove both again
+  await page.getByRole('group', { name: 'Page cover' }).hover();
+  await page.getByRole('button', { name: 'Remove cover' }).click();
+  await page.getByRole('button', { name: 'Change page icon' }).click();
+  await page.getByRole('button', { name: 'Remove icon' }).click();
+  await expect(page.getByRole('group', { name: 'Page cover' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Change page icon' })).toHaveCount(0);
+});
+
 test('database: add a number column, fill it, sort by it', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.side-new')).toBeVisible();

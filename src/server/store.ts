@@ -23,6 +23,7 @@ export type PageRow = {
   kind: 'page' | 'database';
   title: string;
   icon: string | null;
+  cover: string | null;
   position: number;
   head_rev: number;
   props: string | null;
@@ -47,6 +48,7 @@ export type SaveInput = {
   content?: Block[];
   props?: Record<string, PropValue> | null;
   icon?: string | null;
+  cover?: string | null;
   clientId?: string;
 };
 
@@ -136,6 +138,7 @@ export class Store extends EventEmitter {
     props?: Record<string, PropValue> | null;
     schema?: Column[] | null;
     icon?: string | null;
+    cover?: string | null;
     sourceRef?: string | null;
     position?: number;
     source?: string;
@@ -161,8 +164,8 @@ export class Store extends EventEmitter {
     this.db.transaction(() => {
       this.db
         .prepare(
-          `INSERT INTO pages (id, parent_id, kind, title, icon, position, head_rev, props, schema, source_ref, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
+          `INSERT INTO pages (id, parent_id, kind, title, icon, cover, position, head_rev, props, schema, source_ref, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -170,6 +173,7 @@ export class Store extends EventEmitter {
           kind,
           title,
           input.icon ?? null,
+          input.cover ?? null,
           position,
           input.props ? JSON.stringify(input.props) : null,
           schema ? JSON.stringify(schema) : null,
@@ -256,8 +260,8 @@ export class Store extends EventEmitter {
         this.insertRevision(id, rev, title, content, props, 'edit', input.clientId ?? null);
       }
       this.db
-        .prepare('UPDATE pages SET title = ?, props = ?, icon = ?, head_rev = ?, updated_at = ? WHERE id = ?')
-        .run(title, props ? JSON.stringify(props) : null, input.icon !== undefined ? input.icon : r.icon, rev, t, id);
+        .prepare('UPDATE pages SET title = ?, props = ?, icon = ?, cover = ?, head_rev = ?, updated_at = ? WHERE id = ?')
+        .run(title, props ? JSON.stringify(props) : null, input.icon !== undefined ? input.icon : r.icon, input.cover !== undefined ? input.cover : r.cover, rev, t, id);
       this.index(id, title, content);
       return { ok: true, rev };
     })();

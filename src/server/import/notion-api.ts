@@ -30,6 +30,7 @@ type Node = {
   kind: 'page' | 'database';
   title: string;
   icon: string | null;
+  cover?: string | null;
   content: Block[];
   props?: Record<string, PropValue> | null;
   schema?: Column[];
@@ -206,6 +207,7 @@ export class NotionApiImporter {
     const title = this.pageTitle(page);
     const node: Node = { id: this.idFor(notionId), parentId, kind: 'page', title, icon: iconOf(page.icon), content: [] };
     this.push(node);
+    node.cover = await this.coverOf(page.cover, notionId);
     node.content = await this.readBlocks(notionId, node);
     this.progress.pages++;
   }
@@ -303,6 +305,7 @@ export class NotionApiImporter {
     if (status) views.push({ id: 'board', name: 'Board', type: 'board', groupBy: colFor.get(status[0])!.id });
     const node: Node = { id: dbId, parentId, kind: 'database', title, icon: iconOf(db?.icon ?? ds.icon), content: [], schema, views };
     this.push(node);
+    node.cover = await this.coverOf(db?.cover ?? ds.cover, db?.id ?? dsId);
     this.progress.databases++;
 
     const rows = await this.all<Any>((start_cursor) => this.client.dataSources.query({ data_source_id: dsId, start_cursor, page_size: 100 }) as never);
@@ -400,6 +403,12 @@ export class NotionApiImporter {
       default:
         return simpleText(v) || null;
     }
+  }
+
+  private async coverOf(cover: Any, pageId: string): Promise<string | null> {
+    if (!cover) return null;
+    const url = await this.keepFile({ ...cover, name: cover.name || 'cover' }, pageId);
+    return url.startsWith('/files/') || url.startsWith('https://') ? url : null;
   }
 
   private async keepFile(f: Any, pageId: string): Promise<string> {
@@ -634,7 +643,7 @@ export class NotionApiImporter {
         walk(n.content);
         fillTitles(n.content);
         const parentId = n.id === this.progress.rootId ? null : n.parentId && this.created.has(n.parentId) ? n.parentId : this.progress.rootId;
-        this.store.create({ id: n.id, parentId, kind: n.kind, title: n.title, icon: n.icon, content: n.content, props: n.props ?? null, schema: n.schema ?? null, source: 'import', sourceRef: 'notion-api' });
+        this.store.create({ id: n.id, parentId, kind: n.kind, title: n.title, icon: n.icon, cover: n.cover ?? null, content: n.content, props: n.props ?? null, schema: n.schema ?? null, source: 'import', sourceRef: 'notion-api' });
         if (n.views && n.views.length > 1) this.store.setViews(n.id, n.views);
       }
     })();

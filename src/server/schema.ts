@@ -74,6 +74,9 @@ export const MIGRATIONS: string[] = [
   `
   ALTER TABLE pages ADD COLUMN views TEXT; -- JSON: saved views of a database (table, board, calendar)
   `,
+  `
+  ALTER TABLE pages ADD COLUMN cover TEXT; -- 'color:<name>', '/files/<id>/<name>' or an https image link
+  `,
 ];
 
 export function migrate(db: Migratable) {

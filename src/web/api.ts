@@ -18,6 +18,7 @@ export type Page = {
   kind: 'page' | 'database';
   title: string;
   icon: string | null;
+  cover?: string | null;
   head_rev: number;
   content: any[];
   props: Record<string, any> | null;
@@ -57,7 +58,7 @@ export const api = {
   create: (b: { parentId?: string | null; title?: string; kind?: 'page' | 'database'; props?: any }) => req<Page>('POST', '/api/pages', b),
   save: (id: string, b: { baseRev: number; title?: string; content?: any[]; props?: any; clientId: string }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PUT', `/api/pages/${id}`, b, { keepalive }),
-  patch: (id: string, b: { title?: string; props?: any; icon?: string | null }, keepalive = false) =>
+  patch: (id: string, b: { title?: string; props?: any; icon?: string | null; cover?: string | null }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PATCH', `/api/pages/${id}`, { ...b, clientId }, { keepalive }),
   move: (id: string, parentId: string | null, position?: number) => req('POST', `/api/pages/${id}/move`, { parentId, position }),
   trash: (id: string) => req('DELETE', `/api/pages/${id}`),
@@ -132,7 +133,7 @@ export type SaveState = 'saved' | 'saving' | 'local' | 'offline' | 'conflict' | 
 /** Saves a page title (or other small fields). Kept in browser storage until the server confirms. */
 export class MetaSaver {
   private timer: number | null = null;
-  private latest: { title?: string } | null = null;
+  private latest: { title?: string; icon?: string | null; cover?: string | null } | null = null;
   constructor(public pageId: string, private onSaved: () => void, private onFail: () => void) {
     const left = localStorage.getItem('oyn:meta:' + pageId);
     if (left) {
@@ -140,7 +141,7 @@ export class MetaSaver {
       void this.flush();
     }
   }
-  change(p: { title?: string }) {
+  change(p: { title?: string; icon?: string | null; cover?: string | null }) {
     this.latest = { ...this.latest, ...p };
     try { localStorage.setItem('oyn:meta:' + this.pageId, JSON.stringify(this.latest)); } catch { /* full */ }
     if (this.timer) clearTimeout(this.timer);

@@ -222,7 +222,7 @@ function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; curren
                 {isOpen ? '▾' : '▸'}
               </button>
               <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
-                {t.kind === 'database' && <span className="tag-db">DB</span>}
+                {t.icon ? <span className="node-icon" aria-hidden="true">{t.icon}</span> : t.kind === 'database' && <span className="tag-db">DB</span>}
                 <span className="node-title">{t.title || 'Untitled'}</span>
               </a>
               <button className="add-child" aria-label="Add a page inside" title="Add a page inside" onClick={() => onNewChild(t.id)}>+</button>

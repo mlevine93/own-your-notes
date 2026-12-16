@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
-import { filterSuggestionItems } from '@blocknote/core';
+import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
 import { CollaborationExtension } from '@blocknote/core/yjs';
 import * as Y from 'yjs';
 import { HocuspocusProvider } from '@hocuspocus/provider';
@@ -14,6 +14,7 @@ import { HistoryPanel } from './HistoryPanel';
 import { navigate } from './router';
 import { DEMO } from './demo';
 import { schema, setTitles } from './mention';
+import { EmojiGrid } from './EmojiGrid';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -260,6 +261,9 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
   // eslint-disable-next-line react-hooks/rules-of-hooks
   const { live, ready, offlineEmpty } = DEMO ? { live: null, ready: false, offlineEmpty: false } : useLiveDoc(page, onSaveState);
   const [title, setTitle] = useState(page.title);
+  const [icon, setIcon] = useState(page.icon);
+  const [cover, setCover] = useState(page.cover ?? null);
+  const [picker, setPicker] = useState<null | 'icon' | 'cover'>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
   const meta = useMemo(
     () => new MetaSaver(page.id, onTreeChange, () => onSaveState('offline', 'Title not saved yet. Kept in this browser and retrying.')),
@@ -306,6 +310,55 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
         }
       }}
     >
+      {cover && (
+        <div className="cover" style={coverStyle(cover)} role="group" aria-label="Page cover">
+          <div className="cover-actions">
+            <button type="button" className="btn-secondary btn-small" onClick={() => setPicker('cover')}>Change cover</button>
+            <button
+              type="button"
+              className="btn-secondary btn-small"
+              onClick={() => {
+                setCover(null);
+                meta.change({ cover: null });
+              }}
+            >
+              Remove cover
+            </button>
+          </div>
+        </div>
+      )}
+      <div className={`page-head ${cover ? 'has-cover' : ''}`}>
+        {icon && (
+          <button type="button" className="page-icon" aria-label="Change page icon" onClick={() => setPicker('icon')}>
+            {icon}
+          </button>
+        )}
+        <div className="head-actions">
+          {!icon && <button type="button" className="btn-quiet" onClick={() => setPicker('icon')}>Add icon</button>}
+          {!cover && <button type="button" className="btn-quiet" onClick={() => setPicker('cover')}>Add cover</button>}
+        </div>
+        {picker === 'icon' && (
+          <EmojiGrid
+            onClose={() => setPicker(null)}
+            onPick={(e) => {
+              setIcon(e || null);
+              meta.change({ icon: e || null });
+              setPicker(null);
+            }}
+          />
+        )}
+        {picker === 'cover' && (
+          <CoverPicker
+            pageId={page.id}
+            onClose={() => setPicker(null)}
+            onPick={(c) => {
+              setCover(c);
+              meta.change({ cover: c });
+              setPicker(null);
+            }}
+          />
+        )}
+      </div>
       <textarea
         ref={titleRef}
         className="title-input"
@@ -341,6 +394,77 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
   );
 }
 
+const COVER_COLORS: [string, string, string][] = [
+  ['teal', '#006778', 'Teal'],
+  ['coral', '#ff7849', 'Coral'],
+  ['gold', '#d7a22a', 'Gold'],
+  ['sand', '#e8e1d0', 'Sand'],
+  ['green', '#cfe8d6', 'Green'],
+  ['blue', '#d6e2f7', 'Blue'],
+  ['ink', '#101820', 'Ink'],
+];
+export function coverStyle(c: string): React.CSSProperties {
+  if (c.startsWith('color:')) return { background: COVER_COLORS.find(([k]) => k === c.slice(6))?.[1] ?? '#e8e1d0' };
+  return { backgroundImage: `url("${c.replace(/"/g, '%22')}")`, backgroundSize: 'cover', backgroundPosition: 'center' };
+}
+
+/** Flat colors from the palette, an uploaded picture, or a link to one. */
+function CoverPicker({ pageId, onPick, onClose }: { pageId: string; onPick: (c: string) => void; onClose: () => void }) {
+  const [link, setLink] = useState('');
+  const [err, setErr] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && onClose();
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [onClose]);
+  return (
+    <div className="emoji-pop cover-pop" ref={box} role="dialog" aria-label="Choose a cover">
+      <div className="swatches">
+        {COVER_COLORS.map(([k, hex, name]) => (
+          <button key={k} type="button" className="swatch" style={{ background: hex }} aria-label={`${name} cover`} onClick={() => onPick(`color:${k}`)} />
+        ))}
+      </div>
+      {!DEMO && (
+        <label className="btn-secondary upload-cover">
+          Upload a picture
+          <input
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (!f) return;
+              try {
+                onPick((await api.upload(f, pageId)).url);
+              } catch (x) {
+                setErr((x as Error).message);
+              }
+            }}
+          />
+        </label>
+      )}
+      <form
+        className="emoji-own"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (/^https:\/\/\S+$/.test(link.trim())) onPick(link.trim());
+          else setErr('Paste a link that starts with https://');
+        }}
+      >
+        <input className="field" aria-label="Picture link" placeholder="Or paste a picture link" value={link} onChange={(e) => setLink(e.target.value)} />
+        <button className="btn-secondary" type="submit" disabled={!link.trim()}>Use</button>
+      </form>
+      {err && <p className="bad small">{err}</p>}
+    </div>
+  );
+}
+
 function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: TreeItem[]; live: Live; onTreeChange: () => void }) {
   const editor = useCreateBlockNote({
     schema,
@@ -369,6 +493,14 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
   return async (query: string) => {
     const custom = [
       {
+        title: 'Callout',
+        subtext: 'A highlighted note with an icon',
+        aliases: ['callout', 'note', 'tip', 'highlight'],
+        group: 'Basic blocks',
+        icon: <span aria-hidden="true">💡</span>,
+        onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never),
+      },
+      {
         title: 'Page inside',
         subtext: 'Create a new page inside this one and link to it',
         aliases: ['page', 'subpage', 'new page'],
@@ -392,7 +524,11 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
           onItemClick: () => insertMention(editor, t),
         })),
     ];
-    return [...filterSuggestionItems([...getDefaultReactSlashMenuItems(editor)], query), ...custom.filter((c) => c.group === 'Link to page' || filterSuggestionItems([c as never], query).length)];
+    // Callout sits with the other basic blocks, as in Notion.
+    const defaults: any[] = [...getDefaultReactSlashMenuItems(editor)];
+    const at = defaults.map((d) => d.group).lastIndexOf('Basic blocks') + 1;
+    defaults.splice(at || defaults.length, 0, custom.shift());
+    return [...filterSuggestionItems(defaults, query), ...custom.filter((c) => c.group === 'Link to page' || filterSuggestionItems([c as never], query).length)];
   };
 }
 
@@ -503,7 +639,7 @@ function Inside({ tree, id }: { tree: TreeItem[]; id: string }) {
         {kids.map((k) => (
           <li key={k.id}>
             <a href={`/p/${k.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${k.id}`); }}>
-              {k.kind === 'database' && <span className="tag-db">DB</span>} {k.title || 'Untitled'}
+              {k.icon ? <span aria-hidden="true">{k.icon}</span> : k.kind === 'database' && <span className="tag-db">DB</span>} {k.title || 'Untitled'}
             </a>
           </li>
         ))}

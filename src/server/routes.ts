@@ -36,7 +36,8 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     const r = store.save(id, {
       baseRev: row.head_rev,
       ...(typeof b.title === 'string' ? { title: b.title } : {}),
-      ...(b.icon !== undefined ? { icon: b.icon } : {}),
+      ...(b.icon !== undefined ? { icon: checkIcon(b.icon) } : {}),
+      ...(b.cover !== undefined ? { cover: checkCover(b.cover) } : {}),
       ...(b.props && typeof b.props === 'object' ? { props: { ...(row.props ? JSON.parse(row.props) : {}), ...b.props } } : {}),
       clientId: typeof b.clientId === 'string' ? `meta:${b.clientId}` : undefined,
     });
@@ -46,6 +47,8 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     const b: any = await c.req.json();
     if (typeof b.baseRev !== 'number') throw new BadRequest('baseRev is required');
     if (b.content !== undefined && !Array.isArray(b.content)) throw new BadRequest('content must be a list of blocks');
+    if (b.icon !== undefined) b.icon = checkIcon(b.icon);
+    if (b.cover !== undefined) b.cover = checkCover(b.cover);
     const r = store.save(c.req.param('id'), b);
     if (r.ok) await hooks.refresh(c.req.param('id'));
     return c.json(r, r.ok ? 200 : 409);
@@ -97,3 +100,21 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
 }
 
 export { NotFound, BadRequest };
+
+/** An icon is a short piece of text: one emoji (which can be several code points). */
+export function checkIcon(v: unknown): string | null {
+  if (v === null || v === '') return null;
+  if (typeof v !== 'string' || [...v].length > 12 || /[<>"'\s]/.test(v)) throw new BadRequest('An icon is one emoji');
+  return v;
+}
+export const COVER_COLORS = ['teal', 'coral', 'gold', 'sand', 'green', 'blue', 'ink'];
+/** A cover is a flat color from the palette, an uploaded image, or an https image link. */
+export function checkCover(v: unknown): string | null {
+  if (v === null || v === '') return null;
+  if (typeof v === 'string' && v.length < 2000) {
+    if (v.startsWith('color:') && COVER_COLORS.includes(v.slice(6))) return v;
+    if (/^\/files\/[0-9a-f-]{36}\/[^/]+$/.test(v)) return v;
+    if (/^https:\/\/[^\s"'<>]+$/.test(v)) return v;
+  }
+  throw new BadRequest('A cover is a color, an uploaded image or an https image link');
+}
