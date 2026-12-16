@@ -12,6 +12,8 @@ export function CalendarView({ view, schema, rows, saveRow, addRow, onSettings, 
   const col = schema.find((c) => c.id === view.dateCol && c.type === 'date');
   const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [over, setOver] = useState<string | null>(null);
+  // Phones can't drag: tapping an entry opens this instead, to move it or open its page.
+  const [moving, setMoving] = useState<{ row: Row; day: string } | null>(null);
   if (!col) {
     return (
       <div className="empty-view">
@@ -80,7 +82,14 @@ export function CalendarView({ view, schema, rows, saveRow, addRow, onSettings, 
                   href={`/p/${r.id}`}
                   draggable
                   onDragStart={(e) => { e.dataTransfer.setData('text/x-oyn-row', r.id); e.dataTransfer.effectAllowed = 'move'; }}
-                  onClick={(e) => open(e, r.id)}
+                  onClick={(e) => {
+                    if (window.matchMedia('(hover: none)').matches) {
+                      // The page's own link handler would open the row, so stop the click here.
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setMoving({ row: r, day: key });
+                    } else open(e, r.id);
+                  }}
                 >
                   {r.title || 'Untitled'}
                 </a>
@@ -89,6 +98,31 @@ export function CalendarView({ view, schema, rows, saveRow, addRow, onSettings, 
           );
         })}
       </div>
+      {moving && (
+        <div className="modal-back" onClick={() => setMoving(null)}>
+          <form
+            className="modal"
+            role="dialog"
+            aria-label={`Move ${moving.row.title || 'Untitled'}`}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (/^\d{4}-\d{2}-\d{2}$/.test(moving.day)) setDay(moving.row.id, moving.day);
+              setMoving(null);
+            }}
+          >
+            <h3>{moving.row.title || 'Untitled'}</h3>
+            <label className="lbl">{col.name}
+              <input className="field" type="date" required value={moving.day} onChange={(e) => setMoving({ ...moving, day: e.target.value })} />
+            </label>
+            <div className="row-btns">
+              <a className="btn-secondary" href={`/p/${moving.row.id}`} onClick={(e) => { setMoving(null); open(e, moving.row.id); }}>Open page</a>
+              <button type="button" className="btn-quiet" onClick={() => setMoving(null)}>Cancel</button>
+              <button type="submit" className="btn-primary">Move</button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

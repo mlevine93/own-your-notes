@@ -12,7 +12,7 @@ import { Mirror } from '../src/server/mirror.js';
 import { Access } from '../src/server/access.js';
 import { databaseCsv } from '../src/server/render.js';
 import { createApp } from '../src/server/app.js';
-import { Computer, applyView, groupRows, type Column, type DbInfo } from '../src/shared/dbcore.js';
+import { Computer, applyView, groupRows, ME, type Column, type DbInfo } from '../src/shared/dbcore.js';
 
 const schema: Column[] = [
   { id: 'title', name: 'Task', type: 'title' },
@@ -39,6 +39,19 @@ describe('person values in the engine', () => {
     const g = groupRows(who, db.rows, comp);
     expect(g.find((x) => x.key === 'user:u1')).toMatchObject({ label: 'Ana Ruiz', value: ['user:u1'] });
     expect(g.find((x) => x.key === 'Pat')?.label).toBe('Pat');
+  });
+  it('"Me" shows each person their own rows', () => {
+    const me = { where: { mode: 'and' as const, rules: [{ col: 'who', op: 'contains' as const, value: ME }] } };
+    const notMe = { where: { mode: 'and' as const, rules: [{ col: 'who', op: 'not_contains' as const, value: ME }] } };
+    const asBen = new Computer([db], undefined, people);
+    asBen.me = 'u2';
+    expect(applyView(db, asBen, me).map((r) => r.id)).toEqual(['b']);
+    expect(applyView(db, asBen, notMe).map((r) => r.id)).toEqual(['a', 'c']);
+    const asAna = new Computer([db], undefined, people);
+    asAna.me = 'u1';
+    expect(applyView(db, asAna, me).map((r) => r.id)).toEqual(['a']);
+    // Nobody signed in: "Me" matches nothing rather than everything.
+    expect(applyView(db, new Computer([db], undefined, people), me)).toEqual([]);
   });
 });
 
