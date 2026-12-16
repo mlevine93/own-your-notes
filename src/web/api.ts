@@ -74,6 +74,8 @@ export const api = {
   status: () => req<any>('GET', '/api/status'),
   snapshot: () => req<{ name: string }>('POST', '/api/snapshots'),
   importNotion: (file: File) => req<any>('POST', '/api/import/notion', file),
+  importNotionApi: (token: string) => req<any>('POST', '/api/import/notion-api', { token }),
+  importNotionApiStatus: () => req<any>('GET', '/api/import/notion-api'),
   upload: async (file: File, pageId?: string) => {
     const fd = new FormData();
     fd.append('file', file);

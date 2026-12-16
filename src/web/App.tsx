@@ -360,6 +360,8 @@ function Import({ onDone }: { onDone: () => void }) {
   return (
     <div className="screen">
       <h1>Import from Notion</h1>
+      <NotionApiImport onDone={onDone} />
+      <h2 className="import-alt">Or upload Notion’s export</h2>
       <ol className="steps">
         <li className="card"><span className="step">1</span><div><strong>Export from Notion</strong><p className="muted">In Notion open Settings, then General, then Export all workspace content. Choose HTML or Markdown & CSV and include everything. If you see “Create folders for subpages”, leave it on so your page structure comes across.</p></div></li>
         <li className="card"><span className="step">2</span><div><strong>Download the .zip</strong><p className="muted">Notion emails you a link. Large workspaces can take a while. Don’t unzip it.</p></div></li>
@@ -409,6 +411,105 @@ function Import({ onDone }: { onDone: () => void }) {
         </div>
       )}
     </div>
+  );
+}
+
+function ImportReportCard({ report, title }: { report: any; title: string }) {
+  return (
+    <div className="card report">
+      <h3>{title}</h3>
+      <ul>
+        <li>{report.pages} pages</li>
+        <li>{report.databases} databases with {report.rows} rows</li>
+        <li>{report.attachments} images and files</li>
+      </ul>
+      {report.warnings?.length > 0 && (
+        <details>
+          <summary>{report.warnings.length} things to check</summary>
+          <ul className="small">{report.warnings.slice(0, 200).map((w: string, k: number) => <li key={k}>{w}</li>)}</ul>
+        </details>
+      )}
+      {report.phase === 'done' && report.rootId && <button className="btn-secondary" onClick={() => navigate(`/p/${report.rootId}`)}>Open imported pages</button>}
+    </div>
+  );
+}
+
+/** Straight from Notion: paste a connection's API token, watch progress. */
+function NotionApiImport({ onDone }: { onDone: () => void }) {
+  const [token, setToken] = useState('');
+  const [job, setJob] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const running = !!job && (job.phase === 'connecting' || job.phase === 'reading' || job.phase === 'saving');
+  const done = useRef(onDone);
+  done.current = onDone;
+  useEffect(() => {
+    api.importNotionApiStatus().then((j) => j.phase !== 'idle' && setJob(j)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!running) return;
+    const t = window.setInterval(async () => {
+      try {
+        const j = await api.importNotionApiStatus();
+        setJob(j);
+        if (j.phase === 'done') done.current();
+      } catch {
+        /* keep polling */
+      }
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [running]);
+  const phaseText: Record<string, string> = {
+    connecting: 'Connecting to Notion…',
+    reading: 'Reading your pages from Notion…',
+    saving: 'Saving…',
+    done: 'Import finished',
+    failed: 'Import stopped',
+  };
+  return (
+    <section className="card api-import" aria-label="Import straight from Notion">
+      <h2>Straight from your Notion account</h2>
+      <p className="muted">No export, no zip. Takes about a minute for every 150 pages, because Notion limits how fast apps can read.</p>
+      <ol className="small steps-plain">
+        <li>Open Notion’s <a href="https://app.notion.com/developers/connections" target="_blank" rel="noreferrer">developer portal</a>, choose <b>New connection</b>, name it “Own Your Notes”, pick <b>API token</b> and create it.</li>
+        <li>On its <b>Content access</b> tab, choose <b>Edit access</b> and tick your top-level pages (everything inside them comes too).</li>
+        <li>Copy the <b>API token</b> from its <b>Configuration</b> tab and paste it below. It’s used for this import only and never saved.</li>
+      </ol>
+      <div className="api-row">
+        <input
+          type="password"
+          aria-label="Notion API token"
+          placeholder="Paste the API token"
+          value={token}
+          autoComplete="off"
+          onChange={(e) => setToken(e.target.value)}
+        />
+        <button
+          className="btn-primary"
+          disabled={!token.trim() || running}
+          onClick={async () => {
+            setErr('');
+            try {
+              setJob(await api.importNotionApi(token.trim()));
+              setToken('');
+            } catch (e) {
+              setErr((e as Error).message);
+            }
+          }}
+        >
+          {running ? 'Importing…' : 'Import from Notion'}
+        </button>
+      </div>
+      {err && <div className="error-banner" role="alert">{err}</div>}
+      {job && (
+        <div aria-live="polite">
+          {job.phase === 'failed' ? (
+            <div className="error-banner" role="alert">{job.error}</div>
+          ) : (
+            <ImportReportCard report={job} title={phaseText[job.phase] ?? ''} />
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

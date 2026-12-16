@@ -11,9 +11,17 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome' },
     viewport: { width: 1280, height: 860 },
   },
-  webServer: {
-    command: `rm -rf .data-e2e && OYN_DATA_DIR=.data-e2e PORT=${port} node dist/server.js`,
-    url: `http://127.0.0.1:${port}/api/health`,
-    reuseExistingServer: false,
-  },
+  webServer: [
+    {
+      // stand-in for api.notion.com (test/fake-notion.ts)
+      command: `npx tsx test/fake-notion-server.ts ${port + 1}`,
+      url: `http://127.0.0.1:${port + 1}/health`,
+      reuseExistingServer: false,
+    },
+    {
+      command: `rm -rf .data-e2e && OYN_DATA_DIR=.data-e2e PORT=${port} OYN_NOTION_API_URL=http://127.0.0.1:${port + 1} node dist/server.js`,
+      url: `http://127.0.0.1:${port}/api/health`,
+      reuseExistingServer: false,
+    },
+  ],
 });

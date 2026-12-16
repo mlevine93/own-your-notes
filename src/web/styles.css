@@ -322,3 +322,12 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .doc a.mention::before { content: '↗'; font-size: 0.8em; margin-right: 2px; opacity: 0.7; }
 .doc a.mention:hover { background: var(--teal-tint, #e2f0f1); border-bottom-color: var(--teal); }
 .doc a.mention.mention-gone { color: var(--ink-2); text-decoration: line-through; }
+
+/* Import straight from Notion */
+.api-import { padding: 22px; margin-bottom: 28px; }
+.api-import h2 { margin: 0 0 6px; }
+.steps-plain { padding-left: 20px; margin: 12px 0 16px; display: grid; gap: 6px; }
+.api-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.api-row input { flex: 1 1 260px; min-height: 44px; padding: 0 12px; border: 1px solid var(--field, #8f8a7d); border-radius: 10px; font: inherit; background: var(--surface); }
+.import-alt { margin: 8px 0 14px; }
+@media (max-width: 640px) { .api-row .btn-primary { width: 100%; } }

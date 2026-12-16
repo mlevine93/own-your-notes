@@ -10,7 +10,8 @@
     "dev": "tsx watch src/server/index.ts",
     "typecheck": "tsc -p .",
     "e2e": "playwright test",
-    "build:demo": "vite build -c vite.demo.config.ts"
+    "build:demo": "vite build -c vite.demo.config.ts",
+    "check:slop": "node scripts/slop-check.mjs"
   },
   "keywords": [],
   "author": "",
@@ -26,6 +27,7 @@
     "@hocuspocus/server": "^4.11.0",
     "@hono/node-server": "^2.1.13",
     "@mantine/core": "^9.9.1",
+    "@notionhq/client": "^5.35.2",
     "better-sqlite3": "^13.2.0",
     "hono": "^5.0.3",
     "jsdom": "^29.1.1",

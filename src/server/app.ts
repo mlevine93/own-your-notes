@@ -14,6 +14,7 @@ import { Files } from './files.js';
 import { Mirror, Snapshots } from './mirror.js';
 import { extractNotionExport } from './import/unzip.js';
 import { importNotionFolder, type ImportReport } from './import/notion.js';
+import { NotionApiImporter, explain, type ApiImportProgress } from './import/notion-api.js';
 import { layout, pageMarkdown, databaseCsv } from './render.js';
 import { Collab } from './collab.js';
 import { pageRoutes } from './routes.js';
@@ -25,6 +26,8 @@ export type AppOptions = {
   mirrorDelayMs?: number;
   snapshotEveryMs?: number;
   collabDebounceMs?: number;
+  /** Tests only: talk to a stand-in for api.notion.com. */
+  notionApi?: { fetch?: typeof fetch; baseUrl?: string; retryDelayMs?: number };
 };
 
 export function createApp(opts: AppOptions) {
@@ -159,6 +162,31 @@ export function createApp(opts: AppOptions) {
       importing = false;
       fs.rmSync(work, { recursive: true, force: true });
     }
+  });
+
+  // Import straight from Notion's API. Runs in the background; the browser polls for progress.
+  // The key is used for this one run and never written anywhere.
+  let apiJob: ApiImportProgress | null = null;
+  app.get('/api/import/notion-api', (c) => c.json(apiJob ?? { phase: 'idle' }));
+  app.post('/api/import/notion-api', async (c) => {
+    if (importing) return c.json({ error: 'An import is already running' }, 409);
+    const body = (await c.req.json().catch(() => ({}))) as { token?: string };
+    const token = (body.token ?? '').trim();
+    if (!/^[\x21-\x7e]{20,300}$/.test(token)) throw new BadRequest('Paste the API token from your Notion connection’s Configuration tab.');
+    importing = true;
+    const job = new NotionApiImporter(store, files, token, opts.notionApi);
+    apiJob = job.progress;
+    snapshots.take(); // safety copy before a large change
+    job
+      .run()
+      .catch((e) => {
+        job.progress.phase = 'failed';
+        job.progress.error = explain(e);
+      })
+      .finally(() => {
+        importing = false;
+      });
+    return c.json(job.progress, 202);
   });
 
   // ----- export & safety status -----

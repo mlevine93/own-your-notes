@@ -1,0 +1,671 @@
+// Import straight from a Notion workspace through Notion's official API.
+// The person makes an internal connection in Notion's developer portal, shares their top pages
+// with it and pastes its API token here. The token is only held in memory while the import runs.
+//
+// Two passes: first read everything from Notion (file links expire after an hour, so files are
+// downloaded as they are seen), then write it all in one go with ids decided up front, so links
+// between pages, mentions and database relations all point at the right new pages.
+// Rule, as with the zip import: anything that can't be converted is kept as text, never dropped.
+import { Client, isFullBlock, isFullPage, isFullDataSource, APIResponseError } from '@notionhq/client';
+import type { Store, Column, PropValue, View } from '../store.js';
+import { Files } from '../files.js';
+import type { Block } from '../convert.js';
+
+export const NOTION_VERSION = '2025-09-03';
+
+export type ApiImportProgress = {
+  phase: 'connecting' | 'reading' | 'saving' | 'done' | 'failed';
+  pages: number;
+  databases: number;
+  rows: number;
+  attachments: number;
+  warnings: string[];
+  rootId: string | null;
+  error?: string;
+};
+
+type Node = {
+  id: string; // new id in Own Your Notes
+  parentId: string | null;
+  kind: 'page' | 'database';
+  title: string;
+  icon: string | null;
+  content: Block[];
+  props?: Record<string, PropValue> | null;
+  schema?: Column[];
+  views?: View[];
+  isRow?: boolean;
+};
+
+type Fetch = typeof fetch;
+type Any = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+
+const norm = (id: string) => id.replace(/-/g, '').toLowerCase();
+const plain = (rt: Any[] | undefined) => (rt ?? []).map((t) => t.plain_text ?? '').join('');
+const NOTION_ID_IN_URL = /(?:notion\.so|notion\.site)\/(?:[^?#]*?[-/])?([0-9a-f]{32})(?:[?#]|$)|^\/([0-9a-f]{32})(?:[?#]|$)/i;
+const COLORS = new Set(['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red']);
+
+function colorProps(color: string | undefined): Record<string, string> {
+  if (!color || color === 'default') return {};
+  if (color.endsWith('_background')) {
+    const c = color.slice(0, -'_background'.length);
+    return COLORS.has(c) ? { backgroundColor: c } : {};
+  }
+  return COLORS.has(color) ? { textColor: color } : {};
+}
+
+function codeLanguage(l: string | undefined) {
+  const x = (l ?? '').toLowerCase();
+  const map: Record<string, string> = { 'plain text': 'text', 'c++': 'cpp', 'c#': 'csharp', shell: 'bash', 'f#': 'fsharp', 'objective-c': 'objc', 'vb.net': 'vbnet' };
+  return map[x] ?? (x || 'text');
+}
+
+/** Short wall-clock form the date column uses: "2024-12-04" or "2024-12-04T08:45". */
+function shortDate(s: string | null | undefined): string | null {
+  if (!s) return null;
+  return s.length > 10 ? s.slice(0, 16) : s.slice(0, 10);
+}
+
+export class NotionApiImporter {
+  progress: ApiImportProgress = { phase: 'connecting', pages: 0, databases: 0, rows: 0, attachments: 0, warnings: [], rootId: null };
+  private client: Client;
+  private fetchFn: Fetch;
+  private nodes: Node[] = [];
+  private ids = new Map<string, string>(); // notion id (no dashes) -> new id
+  private created = new Set<string>(); // new ids that will exist
+  private seen = new Set<string>(); // notion ids already read
+  private shared = new Map<string, Any>(); // what search returned: notion id -> page or data source
+  private dsToDb = new Map<string, string>(); // data source id -> new database page id
+  private dsTitles = new Map<string, Map<string, string>>(); // data source -> row notion id -> title (for relation fallbacks)
+
+  constructor(
+    private store: Store,
+    private files: Files,
+    token: string,
+    opts: { fetch?: Fetch; baseUrl?: string; retryDelayMs?: number } = {},
+  ) {
+    this.fetchFn = opts.fetch ?? fetch;
+    this.client = new Client({
+      auth: token,
+      notionVersion: NOTION_VERSION,
+      fetch: this.fetchFn as never,
+      baseUrl: opts.baseUrl,
+      retry: { maxRetries: 6, initialRetryDelayMs: opts.retryDelayMs ?? 1000 },
+      // This always runs on the server (Node). The SDK's browser check is fooled by the DOM
+      // the server-side editor puts in place for HTML/Markdown conversion, so tell it.
+      ...(typeof process !== 'undefined' && process.versions?.node ? { dangerouslyAllowBrowser: true } : {}),
+    });
+  }
+
+  private warn(w: string) {
+    if (this.progress.warnings.length < 200) this.progress.warnings.push(w);
+  }
+
+  private idFor(notionId: string) {
+    const k = norm(notionId);
+    let id = this.ids.get(k);
+    if (!id) {
+      id = crypto.randomUUID();
+      this.ids.set(k, id);
+    }
+    return id;
+  }
+
+  // ---------- reading ----------
+
+  private async all<T>(call: (cursor?: string) => Promise<{ results: T[]; has_more: boolean; next_cursor: string | null }>): Promise<T[]> {
+    const out: T[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 10_000; i++) {
+      const r = await call(cursor);
+      out.push(...r.results);
+      if (!r.has_more || !r.next_cursor) break;
+      cursor = r.next_cursor;
+    }
+    return out;
+  }
+
+  private children(blockId: string) {
+    return this.all<Any>((start_cursor) => this.client.blocks.children.list({ block_id: blockId, start_cursor, page_size: 100 }) as never);
+  }
+
+  async run(opts: { parentId?: string | null } = {}): Promise<ApiImportProgress> {
+    try {
+      await this.client.users.me({});
+    } catch (e) {
+      throw new Error(explain(e));
+    }
+    this.progress.phase = 'reading';
+
+    const found = await this.all<Any>((start_cursor) => this.client.search({ start_cursor, page_size: 100 }) as never);
+    for (const r of found) {
+      if (r.in_trash || r.archived) continue;
+      if (r.object === 'page' && isFullPage(r) && (r.parent.type === 'data_source_id' || r.parent.type === 'database_id')) continue; // rows come with their database
+      this.shared.set(norm(r.id), r);
+    }
+    if (!this.shared.size) {
+      throw new Error(
+        'Notion shared no pages with this connection. In Notion, open each top-level page you want to bring over, click ••• then Connections, then + Add connection, and pick your connection. Then try again.',
+      );
+    }
+
+    // Under one page unless the workspace is empty, like the zip import.
+    let root = opts.parentId ?? null;
+    if (opts.parentId === undefined && this.store.stats().pages > 0) {
+      root = crypto.randomUUID();
+      this.push({ id: root, parentId: null, kind: 'page', title: `Imported from Notion (${new Date().toISOString().slice(0, 10)})`, icon: null, content: [] });
+    }
+    this.progress.rootId = root;
+
+    const parentOf = (r: Any): string | undefined => {
+      const p = r.object === 'data_source' ? r.database_parent : r.parent;
+      return p?.page_id ?? p?.database_id ?? p?.data_source_id ?? p?.block_id;
+    };
+    const parentShared = (r: Any) => {
+      const pid = parentOf(r);
+      return !!pid && this.shared.has(norm(pid));
+    };
+    // Tops first (their children are read on the way down), then anything still left over,
+    // e.g. pages inside blocks, or whose parent wasn't shared.
+    const items = [...this.shared.values()];
+    for (const r of items.filter((r) => !parentShared(r))) await this.readShared(r, root);
+    for (const r of items) {
+      const pid = parentOf(r);
+      const known = pid ? this.ids.get(norm(pid)) : undefined;
+      await this.readShared(r, known && this.created.has(known) ? known : root);
+    }
+
+    this.progress.phase = 'saving';
+    this.write();
+    this.progress.phase = 'done';
+    return this.progress;
+  }
+
+  private async readShared(r: Any, parentId: string | null) {
+    if (r.object === 'page') await this.readPage(r.id, parentId, r);
+    else if (r.object === 'data_source') await this.readDatabase(r.parent?.database_id ?? r.id, parentId, r.parent?.database_id ? undefined : r.id);
+  }
+
+  private push(n: Node) {
+    this.nodes.push(n);
+    this.created.add(n.id);
+  }
+
+  private async readPage(notionId: string, parentId: string | null, page?: Any) {
+    const k = norm(notionId);
+    if (this.seen.has(k)) return;
+    this.seen.add(k);
+    if (!page) {
+      try {
+        page = await this.client.pages.retrieve({ page_id: notionId });
+      } catch (e) {
+        this.warn(`Couldn't open a page (${explain(e)}).`);
+        return;
+      }
+    }
+    const title = this.pageTitle(page);
+    const node: Node = { id: this.idFor(notionId), parentId, kind: 'page', title, icon: iconOf(page.icon), content: [] };
+    this.push(node);
+    node.content = await this.readBlocks(notionId, node);
+    this.progress.pages++;
+  }
+
+  private pageTitle(page: Any): string {
+    for (const p of Object.values(page.properties ?? {}) as Any[]) if (p?.type === 'title') return plain(p.title);
+    return '';
+  }
+
+  private async readDatabase(databaseId: string, parentId: string | null, onlyDataSource?: string) {
+    const k = norm(databaseId);
+    if (this.seen.has(k)) return;
+    this.seen.add(k);
+    let sources: { id: string; name?: string }[] = [];
+    let db: Any = null;
+    if (onlyDataSource) sources = [{ id: onlyDataSource }];
+    else {
+      try {
+        db = await this.client.databases.retrieve({ database_id: databaseId });
+        sources = db.data_sources ?? [];
+      } catch (e) {
+        this.warn(`Couldn't open a database (${explain(e)}). Linked views of databases from elsewhere can't be read through Notion's API.`);
+        return;
+      }
+    }
+    for (const [i, s] of sources.entries()) {
+      // A database with one data source is one table here, under the database's own id,
+      // so links to the database land on it.
+      const newId = i === 0 ? this.idFor(databaseId) : this.idFor(s.id);
+      this.dsToDb.set(norm(s.id), newId);
+      this.seen.add(norm(s.id));
+    }
+    for (const s of sources) await this.readDataSource(s.id, parentId, db, sources.length > 1 ? s.name : undefined);
+  }
+
+  private async readDataSource(dsId: string, parentId: string | null, db: Any, sourceName?: string) {
+    let ds: Any;
+    try {
+      ds = await this.client.dataSources.retrieve({ data_source_id: dsId });
+    } catch (e) {
+      this.warn(`Couldn't open a database (${explain(e)}).`);
+      return;
+    }
+    if (!isFullDataSource(ds)) return;
+    const dbId = this.dsToDb.get(norm(dsId)) ?? this.idFor(dsId);
+    this.dsToDb.set(norm(dsId), dbId);
+    const title = plain(db?.title ?? ds.title) + (sourceName ? ` (${sourceName})` : '');
+    const schema: Column[] = [];
+    const colFor = new Map<string, Column>(); // notion property name -> column
+    let n = 0;
+    for (const [name, p] of Object.entries(ds.properties) as [string, Any][]) {
+      let col: Column;
+      switch (p.type) {
+        case 'title':
+          col = { id: 'title', name, type: 'title' };
+          break;
+        case 'number':
+          col = { id: `c${++n}`, name, type: 'number' };
+          break;
+        case 'checkbox':
+          col = { id: `c${++n}`, name, type: 'checkbox' };
+          break;
+        case 'date':
+        case 'created_time':
+        case 'last_edited_time':
+          col = { id: `c${++n}`, name, type: 'date' };
+          break;
+        case 'url':
+          col = { id: `c${++n}`, name, type: 'url' };
+          break;
+        case 'select':
+        case 'status':
+          col = { id: `c${++n}`, name, type: 'select', options: (p[p.type]?.options ?? []).map((o: Any) => o.name) };
+          break;
+        case 'multi_select':
+          col = { id: `c${++n}`, name, type: 'multi_select', options: (p.multi_select?.options ?? []).map((o: Any) => o.name) };
+          break;
+        case 'relation': {
+          const target = p.relation?.data_source_id ?? p.relation?.database_id;
+          col = { id: `c${++n}`, name, type: 'relation', relation: target ? `notion:${norm(target)}` : undefined };
+          break;
+        }
+        case 'button':
+          continue; // nothing to keep
+        default:
+          // text, email, phone, people, files, formula, rollup, unique id, created by...: kept as text
+          col = { id: `c${++n}`, name, type: 'text' };
+      }
+      schema.push(col);
+      colFor.set(name, col);
+    }
+    if (!schema.some((c) => c.type === 'title')) schema.unshift({ id: 'title', name: 'Name', type: 'title' });
+    const status = Object.entries(ds.properties).find(([, p]) => (p as Any).type === 'status');
+    const views: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
+    if (status) views.push({ id: 'board', name: 'Board', type: 'board', groupBy: colFor.get(status[0])!.id });
+    const node: Node = { id: dbId, parentId, kind: 'database', title, icon: iconOf(db?.icon ?? ds.icon), content: [], schema, views };
+    this.push(node);
+    this.progress.databases++;
+
+    const rows = await this.all<Any>((start_cursor) => this.client.dataSources.query({ data_source_id: dsId, start_cursor, page_size: 100 }) as never);
+    const titles = new Map<string, string>();
+    this.dsTitles.set(norm(dsId), titles);
+    for (const row of rows) {
+      if (!isFullPage(row) || row.in_trash) continue;
+      const k = norm(row.id);
+      if (this.seen.has(k)) continue;
+      this.seen.add(k);
+      const rowNode: Node = { id: this.idFor(row.id), parentId: dbId, kind: 'page', title: this.pageTitle(row), icon: iconOf(row.icon), content: [], props: {}, isRow: true };
+      titles.set(k, rowNode.title);
+      this.push(rowNode);
+      const extra: Block[] = [];
+      for (const [name, v] of Object.entries(row.properties) as [string, Any][]) {
+        const col = colFor.get(name);
+        if (!col || col.type === 'title') continue;
+        rowNode.props![col.id] = await this.value(row.id, v, col, extra);
+      }
+      rowNode.content = [...extra, ...(await this.readBlocks(row.id, rowNode))];
+      this.progress.rows++;
+    }
+  }
+
+  private async value(pageId: string, v: Any, col: Column, extra: Block[]): Promise<PropValue> {
+    switch (v.type) {
+      case 'number':
+        return v.number;
+      case 'checkbox':
+        return !!v.checkbox;
+      case 'date':
+        return shortDate(v.date?.start);
+      case 'created_time':
+        return shortDate(v.created_time);
+      case 'last_edited_time':
+        return shortDate(v.last_edited_time);
+      case 'url':
+        return v.url ?? null;
+      case 'select':
+        return v.select?.name ?? null;
+      case 'status':
+        return v.status?.name ?? null;
+      case 'multi_select':
+        return (v.multi_select ?? []).map((o: Any) => o.name);
+      case 'relation': {
+        let rel: Any[] = v.relation ?? [];
+        if (v.has_more) {
+          // Notion sends at most 25 related pages inline; fetch the full list.
+          rel = [];
+          let cursor: string | undefined;
+          for (let i = 0; i < 1000; i++) {
+            const r: Any = await this.client.pages.properties.retrieve({ page_id: pageId, property_id: v.id, start_cursor: cursor });
+            for (const item of r.results ?? []) if (item.relation) rel.push(item.relation);
+            if (!r.has_more || !r.next_cursor) break;
+            cursor = r.next_cursor;
+          }
+        }
+        return rel.map((x) => x.id as string); // turned into new ids when saving
+      }
+      case 'rich_text':
+        return plain(v.rich_text) || null;
+      case 'email':
+        return v.email ?? null;
+      case 'phone_number':
+        return v.phone_number ?? null;
+      case 'people':
+        return (v.people ?? []).map((p: Any) => p.name ?? 'Someone').join(', ') || null;
+      case 'created_by':
+      case 'last_edited_by':
+        return v[v.type]?.name ?? null;
+      case 'unique_id':
+        return v.unique_id?.number == null ? null : `${v.unique_id.prefix ? v.unique_id.prefix + '-' : ''}${v.unique_id.number}`;
+      case 'files': {
+        // Files can't live in a cell here; they go at the top of the row's page so nothing is lost.
+        const names: string[] = [];
+        for (const f of v.files ?? []) {
+          const url = await this.keepFile(f, pageId);
+          names.push(f.name);
+          extra.push({ type: 'file', props: { url, name: f.name, caption: col.name }, children: [] } as Block);
+        }
+        return names.join(', ') || null;
+      }
+      case 'formula': {
+        const f = v.formula ?? {};
+        const x = f[f.type];
+        return x == null ? null : f.type === 'date' ? shortDate(x.start) : String(x);
+      }
+      case 'rollup': {
+        const r = v.rollup ?? {};
+        if (r.type === 'number') return r.number == null ? null : String(r.number);
+        if (r.type === 'date') return shortDate(r.date?.start);
+        if (r.type === 'array') return (r.array ?? []).map((x: Any) => simpleText(x)).filter(Boolean).join(', ') || null;
+        return null;
+      }
+      default:
+        return simpleText(v) || null;
+    }
+  }
+
+  private async keepFile(f: Any, pageId: string): Promise<string> {
+    if (f.type === 'external') return f.external?.url ?? '';
+    const url: string | undefined = f.file?.url;
+    if (!url) return '';
+    try {
+      const res = await this.fetchFn(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const bytes = Buffer.from(await res.arrayBuffer());
+      let name = f.name || decodeURIComponent(new URL(url).pathname.split('/').pop() || 'file');
+      name = name.replace(/[\\/]/g, '-');
+      const row = this.files.put(bytes, name, this.idFor(pageId), res.headers.get('content-type') || undefined);
+      this.progress.attachments++;
+      return Files.url(row);
+    } catch (e) {
+      this.warn(`A file couldn't be downloaded (${(e as Error).message}); kept Notion's link, which stops working after an hour.`);
+      return url;
+    }
+  }
+
+  // ---------- blocks ----------
+
+  private async readBlocks(blockId: string, page: Node, depth = 0): Promise<Block[]> {
+    if (depth > 40) return [];
+    let list: Any[];
+    try {
+      list = await this.children(blockId);
+    } catch (e) {
+      this.warn(`Couldn't read part of "${page.title || 'Untitled'}" (${explain(e)}).`);
+      return [];
+    }
+    const out: Block[] = [];
+    for (const b of list) {
+      if (!isFullBlock(b) || b.in_trash) continue;
+      out.push(...(await this.block(b, page, depth)));
+    }
+    return out;
+  }
+
+  private async kids(b: Any, page: Node, depth: number) {
+    return b.has_children ? this.readBlocks(b.id, page, depth + 1) : [];
+  }
+
+  private async block(b: Any, page: Node, depth: number): Promise<Block[]> {
+    const d = b[b.type] ?? {};
+    const text = (type: string, props: Record<string, unknown> = {}) => async (): Promise<Block[]> => [
+      { type, props: { ...colorProps(d.color), ...props }, content: this.rich(d.rich_text) as never, children: await this.kids(b, page, depth) } as Block,
+    ];
+    const media = async (type: string): Promise<Block[]> => {
+      const url = await this.keepFile(d, page.id);
+      const name = d.name || (d.type === 'external' ? '' : decodeURIComponent((url.split('/').pop() || '').split('?')[0]));
+      return [{ type, props: { url, name, caption: plain(d.caption) }, children: [] } as Block];
+    };
+    const linkLine = (url: string, label?: string): Block[] =>
+      url ? [{ type: 'paragraph', content: [{ type: 'link', href: url, content: [{ type: 'text', text: label || url, styles: {} }] }] as never, children: [] }] : [];
+    const mentionLine = (notionId: string, title: string): Block[] => [
+      { type: 'paragraph', content: [{ type: 'mention', props: { pageId: this.idFor(notionId), title } }] as never, children: [] },
+    ];
+
+    switch (b.type) {
+      case 'paragraph':
+        return text('paragraph')();
+      case 'heading_1':
+      case 'heading_2':
+      case 'heading_3':
+      case 'heading_4':
+        return text('heading', { level: Math.min(3, Number(b.type.slice(-1))), ...(d.is_toggleable ? { isToggleable: true } : {}) })();
+      case 'bulleted_list_item':
+        return text('bulletListItem')();
+      case 'numbered_list_item':
+        return text('numberedListItem')();
+      case 'to_do':
+        return text('checkListItem', { checked: !!d.checked })();
+      case 'toggle':
+        return text('toggleListItem')();
+      case 'quote':
+        return text('quote')();
+      case 'callout': {
+        const icon = iconOf(d.icon);
+        const bg = colorProps(d.color).backgroundColor ?? 'gray';
+        return [
+          {
+            type: 'paragraph',
+            props: { backgroundColor: bg },
+            content: [...(icon && !icon.startsWith('/') && !icon.startsWith('http') ? [{ type: 'text', text: icon + ' ', styles: {} }] : []), ...this.rich(d.rich_text)] as never,
+            children: await this.kids(b, page, depth),
+          },
+        ];
+      }
+      case 'code':
+        return [{ type: 'codeBlock', props: { language: codeLanguage(d.language) }, content: [{ type: 'text', text: plain(d.rich_text), styles: {} }] as never, children: [] }];
+      case 'equation':
+        return [{ type: 'codeBlock', props: { language: 'latex' }, content: [{ type: 'text', text: d.expression ?? '', styles: {} }] as never, children: [] }];
+      case 'divider':
+        return [{ type: 'divider', children: [] } as Block];
+      case 'image':
+        return media('image');
+      case 'video':
+        return media('video');
+      case 'audio':
+        return media('audio');
+      case 'pdf':
+      case 'file':
+        return media('file');
+      case 'bookmark':
+      case 'embed':
+      case 'link_preview':
+        return linkLine(d.url, plain(d.caption));
+      case 'child_page':
+        await this.readPage(b.id, page.id);
+        return mentionLine(b.id, d.title ?? '');
+      case 'child_database':
+        await this.readDatabase(b.id, page.id);
+        return this.seen.has(norm(b.id)) && this.created.has(this.idFor(b.id)) ? mentionLine(b.id, d.title ?? '') : [{ type: 'paragraph', content: [{ type: 'text', text: `Linked view of a database: ${d.title ?? ''} (not imported)`, styles: { italic: true } }] as never, children: [] }];
+      case 'link_to_page': {
+        const target = d.page_id ?? d.database_id ?? d.comment_id;
+        return target ? mentionLine(target, '') : [];
+      }
+      case 'table': {
+        const rows = (await this.children(b.id)).filter((r: Any) => r.type === 'table_row');
+        const cells = (r: Any) => (r.table_row?.cells ?? []).map((c: Any[]) => ({ type: 'tableCell', content: this.rich(c), props: { colspan: 1, rowspan: 1, backgroundColor: 'default', textColor: 'default', textAlignment: 'left' } }));
+        return [
+          {
+            type: 'table',
+            content: { type: 'tableContent', columnWidths: Array(d.table_width ?? 0).fill(null), headerRows: d.has_column_header ? 1 : undefined, rows: rows.map((r: Any) => ({ cells: cells(r) })) } as never,
+            children: [],
+          },
+        ];
+      }
+      case 'column_list':
+      case 'column':
+      case 'synced_block':
+      case 'tab':
+      case 'template':
+      case 'meeting_notes':
+      case 'transcription':
+        // Layout wrappers: keep what's inside, in order.
+        return this.kids(b, page, depth);
+      case 'table_of_contents':
+      case 'breadcrumb':
+        return [];
+      default: {
+        const kind = String(d.block_type ?? b.type).replace(/_/g, ' ');
+        this.warn(`"${page.title || 'Untitled'}" has a ${kind} block Notion's API doesn't share; left a note in its place.`);
+        return [{ type: 'paragraph', content: [{ type: 'text', text: `[A Notion ${kind} block that Notion's API doesn't share]`, styles: { italic: true } }] as never, children: [] }];
+      }
+    }
+  }
+
+  private rich(rt: Any[] | undefined): unknown[] {
+    const out: unknown[] = [];
+    for (const t of rt ?? []) {
+      const a = t.annotations ?? {};
+      const styles: Record<string, unknown> = {};
+      if (a.bold) styles.bold = true;
+      if (a.italic) styles.italic = true;
+      if (a.strikethrough) styles.strike = true;
+      if (a.underline) styles.underline = true;
+      if (a.code) styles.code = true;
+      const c = colorProps(a.color);
+      if (c.textColor) styles.textColor = c.textColor;
+      if (c.backgroundColor) styles.backgroundColor = c.backgroundColor;
+      if (t.type === 'mention' && (t.mention?.type === 'page' || t.mention?.type === 'database')) {
+        const id = t.mention.page?.id ?? t.mention.database?.id;
+        out.push({ type: 'mention', props: { pageId: this.idFor(id), title: t.plain_text ?? '' } });
+        continue;
+      }
+      if (t.type === 'equation') styles.code = true;
+      const piece = { type: 'text', text: t.plain_text ?? '', styles };
+      const href: string | undefined = t.href ?? t.text?.link?.url;
+      if (href) {
+        const m = href.match(NOTION_ID_IN_URL);
+        const nid = m ? m[1] ?? m[2] : null;
+        if (nid && t.type === 'text') out.push({ type: 'mention', props: { pageId: this.idFor(nid), title: t.plain_text ?? '' } });
+        else out.push({ type: 'link', href, content: [piece] });
+      } else out.push(piece);
+    }
+    return out;
+  }
+
+  // ---------- writing ----------
+
+  private write() {
+    // Relations: point columns at the imported database, values at the imported rows.
+    for (const n of this.nodes) {
+      if (n.kind !== 'database' || !n.schema) continue;
+      for (const col of n.schema) {
+        if (col.type !== 'relation') continue;
+        const target = col.relation?.startsWith('notion:') ? this.dsToDb.get(col.relation.slice(7)) ?? this.ids.get(col.relation.slice(7)) : undefined;
+        if (target && this.created.has(target)) col.relation = target;
+        else {
+          col.type = 'text';
+          delete col.relation;
+          this.warn(`The "${col.name}" relation in "${n.title}" points at a database that wasn't shared with the import, so it was kept as text.`);
+        }
+      }
+    }
+    const colsOf = new Map(this.nodes.filter((n) => n.schema).map((n) => [n.id, n.schema!]));
+    for (const n of this.nodes) {
+      if (!n.isRow || !n.props || !n.parentId) continue;
+      for (const col of colsOf.get(n.parentId) ?? []) {
+        const v = n.props[col.id];
+        if (!Array.isArray(v) || col.type === 'multi_select') continue;
+        if (col.type === 'relation') n.props[col.id] = v.map((x) => this.ids.get(norm(x))).filter((x): x is string => !!x && this.created.has(x));
+        else n.props[col.id] = `${v.length} linked page${v.length === 1 ? '' : 's'}`;
+      }
+    }
+    // Mentions of pages that weren't imported become links back to Notion.
+    const fixMentions = (c: unknown): unknown => {
+      if (Array.isArray(c)) return c.map(fixMentions);
+      if (!c || typeof c !== 'object') return c;
+      const o = c as Any;
+      if (o.type === 'mention' && !this.created.has(o.props?.pageId)) {
+        const nid = [...this.ids].find(([, v]) => v === o.props.pageId)?.[0] ?? '';
+        return { type: 'link', href: `https://www.notion.so/${nid}`, content: [{ type: 'text', text: o.props.title || 'Notion page', styles: {} }] };
+      }
+      if (o.type === 'tableContent') o.rows = o.rows.map((r: Any) => ({ ...r, cells: r.cells.map((cell: Any) => ({ ...cell, content: fixMentions(cell.content) })) }));
+      else if (Array.isArray(o.content)) o.content = fixMentions(o.content);
+      return o;
+    };
+    const walk = (bs: Block[]) => bs.forEach((b) => { b.content = fixMentions(b.content) as never; if (b.children?.length) walk(b.children); });
+    const titleOf = new Map(this.nodes.map((n) => [n.id, n.title]));
+    const fillTitles = (bs: Block[]) =>
+      bs.forEach((b) => {
+        if (Array.isArray(b.content)) for (const x of b.content as Any[]) if (x?.type === 'mention' && !x.props.title) x.props.title = titleOf.get(x.props.pageId) ?? '';
+        if (b.children?.length) fillTitles(b.children);
+      });
+
+    this.store.db.transaction(() => {
+      for (const n of this.nodes) {
+        walk(n.content);
+        fillTitles(n.content);
+        const parentId = n.id === this.progress.rootId ? null : n.parentId && this.created.has(n.parentId) ? n.parentId : this.progress.rootId;
+        this.store.create({ id: n.id, parentId, kind: n.kind, title: n.title, icon: n.icon, content: n.content, props: n.props ?? null, schema: n.schema ?? null, source: 'import', sourceRef: 'notion-api' });
+        if (n.views && n.views.length > 1) this.store.setViews(n.id, n.views);
+      }
+    })();
+  }
+}
+
+function iconOf(icon: Any): string | null {
+  if (!icon) return null;
+  if (icon.type === 'emoji') return icon.emoji ?? null;
+  return null; // picture icons aren't shown yet
+}
+
+function simpleText(v: Any): string {
+  if (v == null) return '';
+  if (typeof v !== 'object') return String(v);
+  const x = v[v.type];
+  if (v.type === 'title' || v.type === 'rich_text') return plain(x);
+  if (x == null) return '';
+  if (typeof x !== 'object') return String(x);
+  if (Array.isArray(x)) return x.map((y) => y?.name ?? y?.plain_text ?? '').join(', ');
+  return x.name ?? x.start ?? '';
+}
+
+export function explain(e: unknown): string {
+  if (APIResponseError.isAPIResponseError(e)) {
+    if (e.code === 'unauthorized') return 'Notion did not accept that API token. Copy it again from your connection’s Configuration tab in Notion’s developer portal.';
+    if (e.code === 'restricted_resource' || e.code === 'object_not_found') return 'that page is not shared with your integration';
+    if (e.code === 'rate_limited') return 'Notion asked us to slow down and kept refusing; try again in a few minutes';
+    return `Notion said: ${e.message}`;
+  }
+  const m = (e as Error)?.message ?? String(e);
+  if (/fetch failed|ENOTFOUND|ECONNREFUSED|ETIMEDOUT/i.test(m)) return 'This server could not reach api.notion.com. Check its internet connection.';
+  return m;
+}

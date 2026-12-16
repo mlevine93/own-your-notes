@@ -24,7 +24,7 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 | Import Notion HTML export | n/a | Pages, to-dos, toggles, callouts (as quotes), code, images and files | Have for pages (tested on a real export). HTML databases: Partial, code written, not yet tested on a real file |
 | Nested zip exports ("Part-1.zip") | n/a | Unpacked automatically | Have |
 | Keep sidebar order | n/a | Uses the export's index.html | Partial (untested on a large workspace) |
-| One-click import via Notion API | n/a | Not built | Missing |
+| Import straight from a Notion account (API) | n/a | Paste a connection's API token: pages, blocks, databases (typed columns, relations, board view for status), files, emoji icons, page links. Tested against a stand-in built from Notion's official SDK types; not yet run on a real workspace | Partial |
 | Keep page icons and covers | n/a | Not imported | Missing |
 | Relations, rollups, formulas | n/a | Imported as text | Missing |
 | Comments | n/a | Not imported | Missing |

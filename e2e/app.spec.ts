@@ -17,6 +17,7 @@ test('write a page; it survives a reload and appears as a Markdown file', async 
   await shot(page, '01-empty-home.png');
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Deal pipeline');
+  await expect(editor(page)).toBeVisible();
   await page.keyboard.press('Enter');
   await page.keyboard.type('Austin 240 units, call broker Tuesday');
   await page.keyboard.press('Enter');
@@ -112,7 +113,7 @@ test('restore an older version from History', async ({ page }) => {
 test('import a real Notion export and edit its database', async ({ page }) => {
   await page.goto('/import');
   await page.locator('input[type=file]').setInputFiles(path.resolve('test/fixtures/notion-markdown-export.zip'));
-  await page.getByRole('button', { name: 'Import' }).click();
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.locator('.report')).toContainText('8 pages', { timeout: 30_000 });
   await expect(page.locator('.report')).toContainText('1 databases with 270 rows');
   await shot(page, '06-import-done.png');
@@ -130,6 +131,29 @@ test('import a real Notion export and edit its database', async ({ page }) => {
   await page.reload();
   await page.getByLabel('Filter rows').fill('May 2, 2025');
   await expect(page.locator('.db-table tbody tr').first().getByLabel('Meditated')).toBeChecked();
+});
+
+test('import straight from Notion with an API token (against a stand-in for Notion)', async ({ page }) => {
+  await page.goto('/import');
+  await page.getByLabel('Notion API token').fill('ntn_wrong_wrong_wrong_wrong_wrong');
+  await page.getByRole('button', { name: 'Import from Notion' }).click();
+  await expect(page.getByRole('alert')).toContainText('did not accept that API token', { timeout: 15_000 });
+  await page.getByLabel('Notion API token').fill('ntn_e2etoken_e2etoken_e2etoken');
+  await page.getByRole('button', { name: 'Import from Notion' }).click();
+  await expect(page.locator('.api-import .report h3')).toHaveText('Import finished', { timeout: 30_000 });
+  await expect(page.locator('.api-import .report')).toContainText('5 rows');
+  await shot(page, '15-notion-api-import.png');
+  await page.getByRole('button', { name: 'Open imported pages' }).click();
+  await page.locator('.inside a', { hasText: 'Team wiki' }).click();
+  await expect(editor(page)).toContainText('Tuesdays 2pm');
+  await expect(editor(page).locator('img[src^="/files/"]')).toHaveCount(1);
+  await editor(page).locator('a.mention', { hasText: 'Projects' }).first().click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Projects');
+  await expect(page.locator('.view-tabs')).toContainText('Board');
+  const values = () => page.locator('table').locator('input, select').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
+  await expect.poll(values).toContain('Launch site');
+  await expect.poll(values).toContain('In progress');
+  await expect(page.locator('table')).toContainText('Write copy'); // relation to the other imported database
 });
 
 test('search finds pages by their words', async ({ page }) => {
