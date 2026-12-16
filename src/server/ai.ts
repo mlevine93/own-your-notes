@@ -170,8 +170,18 @@ export class Ai {
   get store() {
     return this.deps.store;
   }
-  notes() {
-    return new Notes({ store: this.deps.store, refresh: this.deps.refresh, flush: this.deps.flush }, '', {
+  /**
+   * Notes as the asking person sees them: `can` says which pages they may open, so the child pages,
+   * database rows and links listed inside a note leave out the ones they can't (not only the note itself).
+   */
+  notes(can?: (pageId: string, need: 'view' | 'edit') => boolean) {
+    const access = can && {
+      role: (_user: string, id: string) => (can(id, 'edit') ? ('edit' as const) : can(id, 'view') ? ('view' as const) : null),
+      pickWorkspace: () => { throw new Error('AI notes never create top-level pages'); },
+      placeNewPage: () => { throw new Error('AI notes never create top-level pages'); },
+      accountsOn: () => true,
+    };
+    return new Notes({ store: this.deps.store, refresh: this.deps.refresh, flush: this.deps.flush, access: access || undefined }, '', {
       userId: 'ai', // AI routes check the asking person's access themselves
       tokenId: 'ai',
       name: 'AI',
@@ -305,7 +315,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     const question = typeof b.question === 'string' ? b.question.trim() : '';
     if (!question || question.length > 4000) throw new BadRequest('Ask a question (up to 4,000 characters).');
     const { client, base } = ai.session(caller(c));
-    const notes = ai.notes();
+    const notes = ai.notes((id, need) => can(c, id, need));
     const pageId = typeof b.pageId === 'string' ? b.pageId : null;
     const history = Array.isArray(b.history)
       ? (b.history as { q?: unknown; a?: unknown }[]).slice(-6).filter((h) => typeof h.q === 'string' && typeof h.a === 'string')
@@ -433,7 +443,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     const instruction = typeof b.instruction === 'string' ? b.instruction.trim().slice(0, 2000) : '';
     if (!instruction) throw new BadRequest('Say what AI should put in this column, for example “One-line summary of the page”.');
     const { client, base } = ai.session(caller(c));
-    const notes = ai.notes();
+    const notes = ai.notes((id, need) => can(c, id, need));
     const onlyEmpty = b.onlyEmpty !== false;
     const wanted = Array.isArray(b.rowIds) ? new Set(b.rowIds.filter((x): x is string => typeof x === 'string')) : null;
     const all = ai.store.database(dbId).rows as { id: string; title: string; props: Record<string, unknown> }[];

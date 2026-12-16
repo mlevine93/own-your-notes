@@ -22,6 +22,7 @@ import { Ai, aiRoutes } from './ai.js';
 import { teamRoutes } from './team-routes.js';
 import { Access, Forbidden, atLeast } from './access.js';
 import { Comments } from './comments.js';
+import { Throttle } from './throttle.js';
 import { createMailer } from './mail.js';
 import { Oidc, type OidcConfig } from './oidc.js';
 import { PasswordResets, RESET_HOURS, Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
@@ -153,18 +154,32 @@ export function createApp(opts: AppOptions) {
       workspaces: userId ? access.workspacesOf(userId) : [],
     });
   });
+  // Password guessing: 10 wrong tries for one email from one address, then wait 15 minutes.
+  const throttle = new Throttle();
+  const ipOf = (c: Context) => String((c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress ?? '');
   app.post('/api/login', async (c) => {
     const b: any = await c.req.json().catch(() => ({}));
+    const email = access.accountsOn() && typeof b.email === 'string' ? b.email : '(server password)';
+    const wait = throttle.wait(email, ipOf(c));
+    if (wait) return c.json({ error: `Too many wrong passwords. Try again in ${wait} minute${wait === 1 ? '' : 's'}, or ask the server admin for a reset link.` }, 429);
     if (access.accountsOn()) {
       const u = typeof b.email === 'string' ? access.userByEmail(b.email) : undefined;
-      if (!u || u.disabled_at || !verifyPassword(String(b.password ?? ''), u.password)) return c.json({ error: 'Wrong email or password' }, 401);
+      if (!u || u.disabled_at || !verifyPassword(String(b.password ?? ''), u.password)) {
+        throttle.failed(email, ipOf(c));
+        return c.json({ error: 'Wrong email or password' }, 401);
+      }
+      throttle.succeeded(email, ipOf(c));
       startSession(c, u.id);
       return c.json({ ok: true });
     }
     if (!opts.password) return c.json({ ok: true });
     const a = Buffer.from(String(b.password ?? ''));
     const pw = Buffer.from(opts.password);
-    if (a.length !== pw.length || !timingSafeEqual(a, pw)) return c.json({ error: 'Wrong password' }, 401);
+    if (a.length !== pw.length || !timingSafeEqual(a, pw)) {
+      throttle.failed(email, ipOf(c));
+      return c.json({ error: 'Wrong password' }, 401);
+    }
+    throttle.succeeded(email, ipOf(c));
     setCookie(c, 'oyn', sign(`u:${Date.now()}`), { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 60 * 60 * 24 * 90 });
     return c.json({ ok: true });
   });
@@ -410,6 +425,8 @@ export function createApp(opts: AppOptions) {
   mcpRoutes(app, apiDeps);
   oauthRoutes(app, { ...apiDeps, password: opts.password, signedInUser: (c: Context) => whoFromCookies(c.req.header('cookie')),
     passwordSignIn: () => !!opts.password && !access.accountsOn(),
+    passwordWait: (c: Context) => throttle.wait('(server password)', ipOf(c)),
+    passwordFailed: (c: Context) => throttle.failed('(server password)', ipOf(c)),
   });
 
   app.get('/api/pages/:id/markdown', async (c) => {
