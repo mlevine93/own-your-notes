@@ -96,8 +96,8 @@ export type FilterOp =
 export type FilterRule = { col: string; op: FilterOp; value?: string | number | null };
 export type FilterGroup = { mode: 'and' | 'or'; rules: (FilterRule | FilterGroup)[] };
 export type SortRule = { col: string; dir: 1 | -1 };
-export type ViewType = 'table' | 'board' | 'calendar' | 'list' | 'gallery' | 'timeline' | 'chart';
-export const VIEW_TYPES: ViewType[] = ['table', 'board', 'calendar', 'list', 'gallery', 'timeline', 'chart'];
+export type ViewType = 'table' | 'board' | 'calendar' | 'list' | 'gallery' | 'timeline' | 'chart' | 'map';
+export const VIEW_TYPES: ViewType[] = ['table', 'board', 'calendar', 'list', 'gallery', 'timeline', 'chart', 'map'];
 
 export type View = {
   id: string;
@@ -128,6 +128,8 @@ export type View = {
   chart?: { kind: 'bar' | 'hbar' | 'line' | 'donut'; x: string; y?: string; agg?: 'count' | 'sum' | 'average' | 'min' | 'max' };
   /** timeline zoom */
   scale?: 'day' | 'week' | 'month';
+  /** map: the Place column whose points it shows */
+  placeCol?: string;
 };
 
 export type DbRow = {

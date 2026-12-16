@@ -92,3 +92,14 @@
 .more-rows { display: block; margin: 8px 0; padding: 6px 10px; font-weight: 700; color: var(--ink); }
 .tg-more td { padding: 0 8px; }
 .gallery .more-rows { grid-column: 1 / -1; }
+
+/* ---------- map ---------- */
+.map-view { display: flex; flex-direction: column; gap: 8px; }
+.map-box { height: min(60vh, 560px); min-height: 280px; border: 1px solid var(--line, #e5e1d8); border-radius: 8px; z-index: 0; background: var(--accent-tint, #fff1ea); }
+.map-box.picking, .map-box.picking .leaflet-interactive { cursor: crosshair; }
+.map-pin span { display: block; width: 22px; height: 22px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent, #ff7849); border: 2px solid #101820; box-sizing: border-box; }
+.map-pop a { font-weight: 600; color: inherit; }
+.map-picking { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 6px; background: var(--accent-tint, #fff1ea); }
+.map-unplaced ul { list-style: none; margin: 0; padding: 0; }
+.map-unplaced li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--line, #e5e1d8); }
+.map-unplaced h4 { margin: 4px 0; }

@@ -62,6 +62,11 @@ Not done / gaps:
 - Fixed: History crashed the whole app when a version held our own blocks (mentions, databases, columns); the preview now uses the editor's schema and a bad version shows a note instead.
 - Gaps: no SAML/SCIM; teamspace icons are settable through the API only; access requests aren't emailed (no email anywhere unless SMTP is set, and these don't use it yet).
 
+## Database features thread, part 7 — 2026-12-16
+- Map view (ViewType 'map', View.placeCol): src/web/db/views/Map.tsx with Leaflet 1.9.4 (BSD-2-Clause), loaded only when a map opens. Pins = rows whose Place value has lat/lon (shared/map.ts pointOf); popup links to the row; pins drag to move (address kept); "Not on the map" list with "Put on map" then a click. Up to 1000 pins drawn.
+- Tiles: default https://tile.openstreetmap.org (free, attribution required, no bulk/offline use per the OSMF tile policy; the service worker never touches other origins). OYN_MAP_TILES (https URL with {z}/{x}/{y}, a /path, or "off") + OYN_MAP_ATTRIBUTION; sent to the browser in /api/session `map`. No geocoding anywhere.
+- Not tested against the real OpenStreetMap servers (blocked in this sandbox); the browser test serves a stand-in tile. The claude.ai preview may block outside images, so its map can show pins without streets.
+
 ## Database features thread, part 6 — 2026-12-16
 - Rows added offline: the browser picks the row's id (crypto.randomUUID), keeps it in localStorage `oyn:rowadd:<id>` (rowqueue.ts) and shows it at once; when the connection is back it POSTs /api/pages with that `id`. The server accepts a client id only for a database row; sending it again returns the same row (200) when the same person made it there, else 400. Values edited before it was sent go with it.
 - New property types: `verification` (value {by, at, until}; dbcore verificationState gives Verified / Expired, filters and grouping use that; cell dialog "Verify for" no end / 1 week / 1 month / 3 months / 1 year, Remove verification) and `place` (value {address, lat?, lon?}; Map link to OpenStreetMap, the point when known, else an address search; no geocoding, so addresses never leave the server). API/MCP can create both column types; values: true / {until} / false and an address or {address, lat, lon}; filters and search read the state and address.

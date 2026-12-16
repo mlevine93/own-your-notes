@@ -145,6 +145,8 @@ button. Nothing reloads by itself, so an edit in progress is never cut off.
 | `OYN_HOST` | `0.0.0.0` in Docker | Address to listen on |
 | `OYN_PUBLIC_URL` | none | Your public https address, e.g. `https://notes.example.com`. Needed to connect Claude or ChatGPT (see [API.md](API.md)) |
 | `OYN_SMTP_URL` | none | Optional. An SMTP server for "forgot password" emails, e.g. `smtps://user:password@smtp.example.com:465`. Also needs `OYN_PUBLIC_URL`. Without it, the server admin makes reset links in People and sends them however they like |
+| `OYN_MAP_TILES` | OpenStreetMap | The background map in database Map views. The default is OpenStreetMap's free tile server, which asks heavy users to run their own or use a paid one ([tile policy](https://operations.osmfoundation.org/policies/tiles/)). Set another tile server as an https address with `{z}`, `{x}` and `{y}` (plus `OYN_MAP_ATTRIBUTION`, the credit it requires), or `off` for pins with no background map. Opening a Map view loads tiles from that server; nothing else does, and addresses are never sent anywhere |
+| `OYN_MAP_ATTRIBUTION` | `© OpenStreetMap contributors` | The credit shown on the map. Required with your own `OYN_MAP_TILES` |
 | `OYN_MAIL_FROM` | `Own Your Notes <notes@localhost>` | The From address on those emails |
 | `OYN_OIDC_ISSUER` | none | Optional sign-in with Google or another OpenID Connect provider. Google is `https://accounts.google.com`. Also needs `OYN_PUBLIC_URL` and accounts turned on |
 | `OYN_OIDC_CLIENT_ID` / `OYN_OIDC_CLIENT_SECRET` | none | The client you made on the provider's side (see below) |

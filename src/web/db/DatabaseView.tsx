@@ -12,6 +12,7 @@ import { BoardView } from './views/Board';
 import { CalendarView } from './views/Calendar';
 import { ListView } from './views/List';
 import { GalleryView } from './views/Gallery';
+import { MapView } from './views/Map';
 import { TimelineView } from './views/Timeline';
 import { ChartView } from './views/Chart';
 import { FilterBar, FilterChips, countRules } from './FilterBar';
@@ -25,7 +26,7 @@ import { queueRowEdit, sendRowEdit, waitingRows, dropRowEdit, queueRowAdd, waiti
 const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 /** Views offered in "+ Add view", in menu order. */
-const ADDABLE: ViewType[] = ['table', 'board', 'calendar', 'list', 'gallery', 'timeline', 'chart'];
+const ADDABLE: ViewType[] = ['table', 'board', 'calendar', 'list', 'gallery', 'timeline', 'chart', 'map'];
 
 /** inline: shown inside another page (an inline database or linked view block). */
 export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: string; tree: TreeItem[]; onTreeChange: () => void; inline?: boolean }) {
@@ -246,6 +247,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
       v.dateCol = first('date');
       v.scale = 'week';
     }
+    if (type === 'map') v.placeCol = first('place');
     if (type === 'chart') v.chart = { kind: 'bar', x: first('status', 'select', 'multi_select', 'checkbox', 'person') ?? '', agg: 'count' };
     saveViews([...views, v]);
     setViewId(v.id);
@@ -389,6 +391,8 @@ function ViewBody(p: ViewProps) {
       return <TimelineView {...p} />;
     case 'chart':
       return <ChartView {...p} />;
+    case 'map':
+      return <MapView {...p} />;
     default:
       return <TableView {...p} />;
   }

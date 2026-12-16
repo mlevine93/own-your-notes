@@ -1,4 +1,5 @@
 // HTTP API + static web app.
+import { mapConfig, type MapConfig } from '../shared/map.js';
 import { Hono, type Context } from 'hono';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import fs from 'node:fs';
@@ -46,6 +47,8 @@ export type AppOptions = {
   publicUrl?: string;
   /** Optional SMTP server for password reset emails, e.g. smtps://user:pass@smtp.example.com:465 */
   smtpUrl?: string;
+  /** map view tiles; default from OYN_MAP_TILES / OYN_MAP_ATTRIBUTION, else OpenStreetMap */
+  map?: MapConfig;
   mailFrom?: string;
   /** Optional sign-in with Google or another OpenID Connect provider. Needs publicUrl. */
   oidc?: OidcConfig;
@@ -62,6 +65,7 @@ export type AppOptions = {
 };
 
 export function createApp(opts: AppOptions) {
+  const map = opts.map ?? mapConfig(process.env.OYN_MAP_TILES, process.env.OYN_MAP_ATTRIBUTION);
   const db = openDb(opts.dataDir);
   const store = new Store(db);
   const files = new Files(db, opts.dataDir);
@@ -156,6 +160,7 @@ export function createApp(opts: AppOptions) {
       mailResets,
       oidc: oidc && accounts ? { name: oidc.name } : null,
       workspaces: userId ? access.workspacesOf(userId) : [],
+      map,
     });
   });
   // Password guessing: 10 wrong tries for one email from one address, then wait 15 minutes.

@@ -39,7 +39,7 @@ async function seedDatabase(page: Page, title: string, cols: object[], rows: See
 const rowsOf = async (page: Page, id: string) => (await (await page.request.get(`/api/databases/${id}`)).json()).rows as { title: string; props: Record<string, any> }[];
 const valueOf = async (page: Page, id: string, title: string, col: string) => (await rowsOf(page, id)).find((r) => r.title === title)?.props[col];
 
-async function addView(page: Page, label: 'List' | 'Gallery' | 'Timeline' | 'Chart') {
+async function addView(page: Page, label: 'List' | 'Gallery' | 'Timeline' | 'Chart' | 'Map') {
   await page.getByRole('button', { name: '+ Add view' }).click();
   await page.getByRole('menuitem', { name: label, exact: true }).click();
   await expect(page.getByRole('tab', { name: label, exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -437,4 +437,65 @@ test('offline: a row added with no connection is made on the server once the con
   await expect.poll(waiting).toBe(0);
   await page.reload();
   await expect(page.locator('.db tbody tr')).toHaveCount(2);
+});
+
+test('map: rows with a map point are pins; put a row on the map with a click, drag a pin to move it', async ({ page }) => {
+  // The map tiles come from OpenStreetMap; here a blank tile stands in, so the test needs no internet.
+  const tiles: string[] = [];
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMB/akVjS0AAAAASUVORK5CYII=', 'base64');
+  await page.route('https://tile.openstreetmap.org/**', (r) => { tiles.push(r.request().url()); return r.fulfill({ contentType: 'image/png', body: png }); });
+  const id = await seedDatabase(page, 'Properties', [{ id: 'loc', name: 'Location', type: 'place' }], [
+    { title: 'Elm Street fourplex', props: { loc: { address: '12 Elm St, Austin, TX', lat: 30.2672, lon: -97.7431 } } },
+    { title: 'Oak Court duplex', props: { loc: { address: '4 Oak Ct, Austin, TX', lat: 30.2849, lon: -97.7341 } } },
+    { title: 'Pine lot', props: { loc: { address: 'Pine Rd, Austin, TX' } } },
+    { title: 'No address yet' },
+  ]);
+  await addView(page, 'Map');
+  const map = page.getByRole('region', { name: 'Map of Location' });
+  await expect(map).toHaveAttribute('data-pins', '2');
+  await expect(map.getByRole('button', { name: 'Elm Street fourplex' })).toBeVisible();
+  await expect(map.getByRole('button', { name: 'Oak Court duplex' })).toBeVisible();
+  // OpenStreetMap's credit is always on the map, and tiles were asked for.
+  await expect(map.locator('.leaflet-control-attribution')).toHaveText('© OpenStreetMap contributors');
+  expect(tiles.length).toBeGreaterThan(0);
+  expect(tiles.every((u) => /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(u))).toBeTruthy();
+
+  // A pin opens a card with the row and its address; the link opens the row.
+  await map.getByRole('button', { name: 'Elm Street fourplex' }).click();
+  await expect(map.locator('.map-pop')).toContainText('12 Elm St, Austin, TX');
+
+  // Rows without a point are listed; "Put on map" then a click on the map gives the row its point.
+  const list = page.getByRole('region', { name: 'Not on the map' });
+  await expect(list).toContainText('Not on the map (2)');
+  await list.getByRole('button', { name: 'Put Pine lot on the map' }).click();
+  await expect(page.locator('.map-picking')).toContainText('Click the map where “Pine lot” is.');
+  await map.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const b = (await map.boundingBox())!;
+  await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await expect(map).toHaveAttribute('data-pins', '3');
+  await expect(list).toContainText('Not on the map (1)');
+  await expect.poll(async () => {
+    const v = await valueOf(page, id, 'Pine lot', 'loc');
+    return [v?.address, typeof v?.lat, typeof v?.lon];
+  }).toEqual(['Pine Rd, Austin, TX', 'number', 'number']);
+
+  // Dragging a pin moves it.
+  const before = await valueOf(page, id, 'Oak Court duplex', 'loc');
+  await map.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const pin = (await map.getByRole('button', { name: 'Oak Court duplex' }).boundingBox())!;
+  await page.mouse.move(pin.x + pin.width / 2, pin.y + pin.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(pin.x + pin.width / 2 + 40, pin.y + pin.height / 2 + 30, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await valueOf(page, id, 'Oak Court duplex', 'loc'))?.lon).not.toBe(before.lon);
+  expect((await valueOf(page, id, 'Oak Court duplex', 'loc')).address).toBe('4 Oak Ct, Austin, TX');
+
+  // The view and its pins survive a reload; opening a pin's row works.
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Map', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Map', exact: true }).click();
+  await expect(map).toHaveAttribute('data-pins', '3');
+  await map.getByRole('button', { name: 'Elm Street fourplex' }).click();
+  await map.locator('.map-pop').getByRole('link', { name: 'Elm Street fourplex' }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Elm Street fourplex');
 });
