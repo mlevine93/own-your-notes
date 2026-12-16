@@ -1,0 +1,267 @@
+// Every database property type, end to end: number formats, formula (with live preview and errors),
+// status, person, email, files (upload and link), dates with an end and a time, created time, a
+// two-way relation with a rollup, the Markdown mirror CSV, and editing a row on its own page.
+import { test, expect, type Page, type Locator } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const DATA = `.data-e2e-${process.env.E2E_PORT || 3917}`;
+
+test.describe.configure({ mode: 'serial' });
+
+const newDatabase = async (page: Page, title: string) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New database' }).click();
+  await page.getByLabel('Page title').fill(title);
+  await page.getByLabel('Page title').press('Tab');
+  await expect(page.locator('.tree')).toContainText(title);
+  return page.url().split('/p/')[1];
+};
+const addColumn = async (page: Page, name: string, type: string, extra?: (p: Page) => Promise<unknown>) => {
+  await page.getByRole('button', { name: 'Add column' }).click();
+  await page.getByLabel('Name', { exact: true }).fill(name);
+  await page.getByLabel('Type').selectOption(type);
+  if (extra) await extra(page);
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.db-table thead')).toContainText(name);
+};
+const getDb = async (page: Page, id: string) => (await page.request.get('/api/databases/' + id)).json();
+const colId = (d: any, name: string) => d.page.schema.find((c: any) => c.name === name).id;
+const rowOf = (d: any, title: string) => d.rows.find((r: any) => r.title === title);
+const rows = (page: Page) => page.locator('.db-table tbody tr');
+const ro = (scope: Page | Locator, col: string) => scope.locator(`.cell.ro[data-col="${col}"]`);
+
+const newRow = async (page: Page, title: string) => {
+  const n = await rows(page).count();
+  await page.getByRole('button', { name: 'New row' }).click();
+  await expect(rows(page)).toHaveCount(n + 1);
+  const row = rows(page).last();
+  await row.locator('input').first().fill(title);
+  await row.locator('input').first().press('Enter');
+  return row;
+};
+
+let sheetId = '';
+let clientsId = '';
+
+test('every property type: fill values, formula updates live, survives a reload', async ({ page }) => {
+  sheetId = await newDatabase(page, 'Timesheet');
+  await addColumn(page, 'Hours', 'number');
+  await addColumn(page, 'Rate', 'number', (p) => p.getByLabel('Number format').selectOption('dollar'));
+
+  const r1 = await newRow(page, 'Design review');
+  await r1.getByLabel('Hours', { exact: true }).fill('3');
+  await r1.getByLabel('Hours', { exact: true }).press('Enter');
+  // A formatted number shows its format until clicked.
+  await r1.getByRole('button', { name: /^Rate:/ }).click();
+  await r1.getByLabel('Rate', { exact: true }).fill('150');
+  await r1.getByLabel('Rate', { exact: true }).press('Enter');
+  await expect(r1.getByRole('button', { name: 'Rate: $150.00' })).toHaveText('$150.00');
+
+  // Formula: errors show while typing, property names insert prop("…"), preview uses the first row.
+  await page.getByRole('button', { name: 'Add column' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Cost');
+  await page.getByLabel('Type').selectOption('formula');
+  const box = page.getByLabel('Formula', { exact: true });
+  await box.fill('prop("Hours") *');
+  await expect(page.locator('.formula-error')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await box.fill('prop("Hourz")');
+  await expect(page.locator('.formula-error')).toHaveText('No property named "Hourz"');
+  await box.fill('');
+  const props = page.getByRole('group', { name: 'Insert a property' });
+  await props.getByRole('button', { name: 'Hours', exact: true }).click();
+  await box.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' * ');
+  await props.getByRole('button', { name: 'Rate', exact: true }).click();
+  await expect(box).toHaveValue('prop("Hours") * prop("Rate")');
+  await page.getByLabel('Number format').selectOption('dollar');
+  await expect(page.locator('.formula-preview')).toContainText('Design review');
+  await expect(page.locator('.formula-preview')).toContainText('$450.00');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.db-table thead')).toContainText('Cost');
+  await expect(ro(r1, 'Cost')).toHaveText('$450.00');
+
+  // Live: changing Hours changes Cost without a reload.
+  await r1.getByLabel('Hours', { exact: true }).fill('4');
+  await r1.getByLabel('Hours', { exact: true }).press('Enter');
+  await expect(ro(r1, 'Cost')).toHaveText('$600.00');
+
+  await addColumn(page, 'Due', 'date');
+  await addColumn(page, 'Status', 'status', (p) => p.getByLabel('In progress options').fill('In progress\nBlocked'));
+  await addColumn(page, 'Owner', 'person');
+  await addColumn(page, 'Email', 'email');
+  await addColumn(page, 'Docs', 'files');
+  await addColumn(page, 'Created', 'created_time');
+
+  // Date with an end date, then with a time.
+  await r1.getByRole('button', { name: /^Due:/ }).click();
+  let dlg = page.getByRole('dialog', { name: 'Due' });
+  await dlg.getByLabel('Date', { exact: true }).fill('2026-12-20');
+  await dlg.getByLabel('End date').check();
+  await dlg.getByLabel('End', { exact: true }).fill('2026-12-22');
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await expect(r1.getByRole('button', { name: /^Due:/ })).toHaveText('2026-12-20 → 2026-12-22');
+  await r1.getByRole('button', { name: /^Due:/ }).click();
+  dlg = page.getByRole('dialog', { name: 'Due' });
+  await dlg.getByLabel('Include time').check();
+  await dlg.getByLabel('Start', { exact: true }).fill('2026-12-20T09:30');
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await expect(r1.getByRole('button', { name: /^Due:/ })).toHaveText('2026-12-20 09:30 → 2026-12-22 00:00');
+
+  // Status: grouped picker, coloured by group.
+  await r1.getByRole('button', { name: /^Status:/ }).click();
+  dlg = page.getByRole('dialog', { name: 'Status' });
+  await expect(dlg.getByRole('group', { name: 'In progress' }).getByRole('button')).toHaveText(['In progress', 'Blocked']);
+  await expect(dlg.getByRole('group', { name: 'Complete' }).getByRole('button')).toHaveText(['Done']);
+  await dlg.getByRole('button', { name: 'In progress', exact: true }).click();
+  await expect(r1.locator('.pill.status-doing')).toHaveText('In progress');
+
+  // Person.
+  await r1.getByRole('button', { name: /^Owner:/ }).click();
+  dlg = page.getByRole('dialog', { name: 'Owner' });
+  await dlg.getByLabel('Find or add a person').fill('Ana Ruiz');
+  await dlg.getByLabel('Find or add a person').press('Enter');
+  await expect(dlg.getByLabel('Ana Ruiz')).toBeChecked();
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await expect(r1.locator('.person-pill')).toContainText('Ana Ruiz');
+
+  // Email becomes a mailto link.
+  await r1.getByLabel('Email', { exact: true }).fill('ana@example.com');
+  await r1.getByLabel('Email', { exact: true }).press('Enter');
+  await expect(r1.getByRole('link', { name: 'Email' })).toHaveAttribute('href', 'mailto:ana@example.com');
+
+  // Files: upload one, add a link, remove the link.
+  await r1.getByRole('button', { name: 'Edit Docs' }).click();
+  dlg = page.getByRole('dialog', { name: 'Docs' });
+  await dlg.getByLabel('Upload a file').setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('timesheet notes') });
+  await expect(dlg.getByRole('link', { name: 'notes.txt' })).toBeVisible();
+  await dlg.getByLabel('Paste a link').fill('notaurl');
+  await dlg.getByRole('button', { name: 'Add link' }).click();
+  await expect(dlg.getByRole('alert')).toContainText('https://');
+  await dlg.getByLabel('Paste a link').fill('https://example.com/docs/spec.pdf');
+  await dlg.getByRole('button', { name: 'Add link' }).click();
+  await expect(dlg.getByRole('link', { name: 'spec.pdf' })).toHaveAttribute('href', 'https://example.com/docs/spec.pdf');
+  await dlg.getByRole('button', { name: 'Remove spec.pdf' }).click();
+  await expect(dlg.getByRole('link', { name: 'spec.pdf' })).toHaveCount(0);
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await expect(r1.locator('.file-link')).toHaveText(['notes.txt']);
+  const href = await r1.locator('.file-link').getAttribute('href');
+  expect(await (await page.request.get(href!)).text()).toBe('timesheet notes');
+
+  await expect(ro(r1, 'Created')).toHaveText(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+
+  // Second row: the person picker suggests names already used in the column.
+  const r2 = await newRow(page, 'Copy edits');
+  await r2.getByLabel('Hours', { exact: true }).fill('2');
+  await r2.getByLabel('Hours', { exact: true }).press('Enter');
+  await r2.getByRole('button', { name: /^Rate:/ }).click();
+  await r2.getByLabel('Rate', { exact: true }).fill('80');
+  await r2.getByLabel('Rate', { exact: true }).press('Enter');
+  await expect(ro(r2, 'Cost')).toHaveText('$160.00');
+  await r2.getByRole('button', { name: /^Owner:/ }).click();
+  dlg = page.getByRole('dialog', { name: 'Owner' });
+  await dlg.getByLabel('Ana Ruiz').check();
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await expect(r2.locator('.person-pill')).toContainText('Ana Ruiz');
+
+  await expect
+    .poll(async () => {
+      const d = await getDb(page, sheetId);
+      const r = rowOf(d, 'Copy edits');
+      return r?.props[colId(d, 'Owner')];
+    }, { timeout: 10_000 })
+    .toEqual(['Ana Ruiz']);
+  const d = await getDb(page, sheetId);
+  const p1 = rowOf(d, 'Design review').props;
+  expect(p1[colId(d, 'Hours')]).toBe(4);
+  expect(p1[colId(d, 'Rate')]).toBe(150);
+  expect(p1[colId(d, 'Due')]).toBe('2026-12-20T09:30/2026-12-22T00:00');
+  expect(p1[colId(d, 'Status')]).toBe('In progress');
+  expect(p1[colId(d, 'Email')]).toBe('ana@example.com');
+  expect(p1[colId(d, 'Docs')]).toEqual([{ name: 'notes.txt', url: href }]);
+  expect(colId(d, 'Cost') in p1).toBe(false); // computed, never stored
+
+  await page.reload();
+  const a = rows(page).first();
+  await expect(ro(a, 'Cost')).toHaveText('$600.00');
+  await expect(a.getByRole('button', { name: /^Rate:/ })).toHaveText('$150.00');
+  await expect(a.locator('.pill.status-doing')).toHaveText('In progress');
+  await expect(a.locator('.file-link')).toHaveText(['notes.txt']);
+  await expect(a.getByRole('button', { name: /^Due:/ })).toHaveText('2026-12-20 09:30 → 2026-12-22 00:00');
+});
+
+test('two-way relation and a rollup of the formula; the other side shows the back link; the CSV has computed values', async ({ page }) => {
+  clientsId = await newDatabase(page, 'Clients');
+  await addColumn(page, 'Timesheets', 'relation', async (p) => {
+    await p.getByLabel('Link to rows of').selectOption({ label: 'Timesheet' });
+    await p.getByLabel('Also show on Timesheet').check();
+  });
+  await page.reload();
+  await expect(page.locator('.db-table thead')).toContainText('Timesheets');
+  await addColumn(page, 'Billed', 'rollup', async (p) => {
+    await p.getByLabel('Relation', { exact: true }).selectOption({ label: 'Timesheets' });
+    await p.getByLabel('Property', { exact: true }).selectOption({ label: 'Cost' });
+    await p.getByLabel('Calculate', { exact: true }).selectOption({ label: 'Sum' });
+    await p.getByLabel('Number format').selectOption('dollar');
+  });
+
+  const row = await newRow(page, 'Acme');
+  await row.getByRole('button', { name: 'Edit Timesheets' }).click();
+  const dlg = page.getByRole('dialog', { name: 'Timesheets' });
+  await dlg.getByLabel('Design review').check();
+  await dlg.getByLabel('Copy edits').check();
+  await dlg.getByRole('button', { name: 'Done' }).click();
+  await expect(row.locator('.link-pill')).toHaveText(['Design review', 'Copy edits']);
+  await expect(ro(row, 'Billed')).toHaveText('$760.00');
+
+  await expect.poll(async () => {
+    const d = await getDb(page, sheetId);
+    const back = colId(d, 'Related to Clients');
+    return d.rows.map((r: any) => (r.props[back] ?? []).length);
+  }, { timeout: 10_000 }).toEqual([1, 1]);
+
+  await page.reload();
+  await expect(ro(rows(page).first(), 'Billed')).toHaveText('$760.00');
+
+  // The other database shows the back link.
+  await page.goto('/p/' + sheetId);
+  await expect(page.locator('.db-table thead')).toContainText('Related to Clients');
+  await expect(rows(page).first().locator('.link-pill')).toHaveText('Acme');
+  await expect(rows(page).nth(1).locator('.link-pill')).toHaveText('Acme');
+
+  // The Markdown mirror's CSV files have the computed values.
+  const read = (f: string) => {
+    const p = path.resolve(DATA, 'markdown', f);
+    return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
+  };
+  await expect.poll(() => read('Clients.csv'), { timeout: 15_000 }).toContain('Acme,"Design review, Copy edits",$760.00');
+  await expect.poll(() => read('Timesheet.csv'), { timeout: 15_000 }).toContain(
+    'Design review,4,$150.00,$600.00,2026-12-20 09:30 → 2026-12-22 00:00,In progress,Ana Ruiz,ana@example.com,notes.txt,',
+  );
+  expect(read('Timesheet.csv')).toMatch(/Copy edits,2,\$80\.00,\$160\.00,,,Ana Ruiz,,,\d{4}-\d{2}-\d{2} \d{2}:\d{2},Acme/);
+  expect(read('Timesheet.csv').split(/\r?\n/)[0]).toBe('﻿Name,Hours,Rate,Cost,Due,Status,Owner,Email,Docs,Created,Related to Clients');
+});
+
+test('a row page shows its properties and edits a status there', async ({ page }) => {
+  await page.goto('/p/' + sheetId);
+  await rows(page).first().getByRole('link', { name: 'Open' }).click();
+  await expect(page.getByLabel('Page title')).toHaveValue('Design review');
+  const props = page.getByRole('region', { name: 'Properties' });
+  await expect(ro(props, 'Cost')).toHaveText('$600.00');
+  await expect(props.locator('.link-pill')).toHaveText('Acme');
+  await props.getByRole('button', { name: /^Status:/ }).click();
+  await page.getByRole('dialog', { name: 'Status' }).getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(props.locator('.pill.status-done')).toHaveText('Done');
+  const rowId = page.url().split('/p/')[1];
+  await expect.poll(async () => {
+    const d = await getDb(page, sheetId);
+    return d.rows.find((r: any) => r.id === rowId).props[colId(d, 'Status')];
+  }, { timeout: 10_000 }).toBe('Done');
+  await page.reload();
+  await expect(page.getByRole('region', { name: 'Properties' }).locator('.pill.status-done')).toHaveText('Done');
+  await page.goto('/p/' + sheetId);
+  await expect(rows(page).first().locator('.pill.status-done')).toHaveText('Done');
+});

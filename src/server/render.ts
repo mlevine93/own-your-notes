@@ -2,7 +2,9 @@
 // Used by the live Markdown mirror and by "Export everything".
 import path from 'node:path';
 import type { Store, PageRow, Column, PropValue } from './store.js';
+import { Computer, cellText } from '../shared/dbcore.js';
 import { blocksToMarkdown, rewriteUrls, mentionsToLinks, type Block } from './convert.js';
+import { MD_COLUMNS, MD_ROWS } from '../shared/dbblock.js';
 
 export function safeName(title: string): string {
   let s = (title || 'Untitled')
@@ -72,29 +74,103 @@ function yamlStr(v: string) {
 
 export function propToText(v: PropValue | undefined): string {
   if (v === null || v === undefined) return '';
-  if (Array.isArray(v)) return v.join(', ');
+  if (Array.isArray(v)) return v.map((x) => (typeof x === 'string' ? x : x.name)).join(', ');
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   return String(v);
 }
 
-/** Text for one database value; relations show the linked rows' titles. */
-export function colText(store: Store, col: Column, v: PropValue | undefined): string {
-  if (col.type === 'relation' && Array.isArray(v)) return v.map((id) => store.row(id)?.title ?? '').filter(Boolean).join(', ');
-  return propToText(v);
+/** Text for one database value: relations show linked titles, computed columns show their result. */
+export function colText(store: Store, col: Column, v: unknown, comp?: Computer): string {
+  if (col.type === 'relation' && Array.isArray(v)) return v.map((id) => store.row(id as string)?.title ?? '').filter(Boolean).join(', ');
+  if (col.type === 'files' && Array.isArray(v)) return v.map((f: any) => (typeof f === 'string' ? f : f.url?.startsWith('/files/') ? f.name : `${f.name} (${f.url})`)).join(', ');
+  return cellText(col, v);
 }
 
 function csvCell(s: string) {
   return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
 }
 
+/** The engine with every database a database's relations reach. */
+export function computerFor(store: Store, dbId: string): Computer {
+  return new Computer(store.dbBundle(dbId));
+}
+
 export function databaseCsv(store: Store, dbId: string): string {
   const { page, rows } = store.database(dbId);
   const cols = page.schema as Column[];
+  const comp = computerFor(store, dbId);
   const lines = [cols.map((c) => csvCell(c.name)).join(',')];
   for (const r of rows) {
-    lines.push(cols.map((c) => csvCell(c.type === 'title' ? r.title : colText(store, c, r.props[c.id]))).join(','));
+    lines.push(cols.map((c) => csvCell(c.type === 'title' ? r.title : colText(store, c, comp.value(r.id, c), comp))).join(','));
   }
-  return '﻿' + lines.join('\r\n') + '\r\n';
+  return '\ufeff' + lines.join('\r\n') + '\r\n';
+}
+
+/** Databases shown in a page through inline database / linked view blocks (for the mirror's change check). */
+export function embeddedDatabases(blocks: Block[], out = new Set<string>()): Set<string> {
+  for (const b of blocks) {
+    if (b.type === 'database' && typeof b.props?.dbId === 'string' && b.props.dbId) out.add(b.props.dbId);
+    if (b.children?.length) embeddedDatabases(b.children, out);
+  }
+  return out;
+}
+
+const txt = (text: string) => ({ type: 'text', text, styles: {} });
+const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, ' ');
+
+/**
+ * Inline database / linked view blocks, for the Markdown copy: each becomes a link to the database's
+ * CSV (relative to the page, titled with the database title) followed by a table of its rows
+ * (title + up to MD_COLUMNS columns, values as the engine computes them). A database in the trash
+ * or gone becomes a plain line saying so.
+ */
+export function inlineDatabases(store: Store, blocks: Block[], paths: Map<string, string>, fromDir: string): void {
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b.children?.length) inlineDatabases(store, b.children, paths, fromDir);
+    if (b.type !== 'database') continue;
+    const dbId = String(b.props?.dbId ?? '');
+    const row = dbId ? store.row(dbId) : undefined;
+    const children = b.children ?? [];
+    if (!row || row.deleted_at || row.kind !== 'database' || !paths.has(dbId)) {
+      const what = row ? `Database “${row.title || 'Untitled'}” is in the trash.` : 'This database no longer exists.';
+      blocks[i] = { type: 'paragraph', props: {}, content: [{ ...txt(what), styles: { italic: true } }], children };
+      continue;
+    }
+    const { page, rows } = store.database(dbId);
+    const allCols = (page.schema ?? []) as Column[];
+    const title = allCols.find((c) => c.type === 'title');
+    const cols = allCols.filter((c) => c.type !== 'title').slice(0, MD_COLUMNS);
+    const comp = computerFor(store, dbId);
+    const href = encodeURI(path.posix.relative(fromDir, paths.get(dbId)! + '.csv'));
+    const link: Block = {
+      type: 'paragraph',
+      props: {},
+      content: [{ type: 'link', href, content: [txt(page.title || 'Untitled')] }],
+      children,
+    };
+    const shown = rows.slice(0, MD_ROWS);
+    const cell = (s: string) => [txt(oneLine(s))];
+    const table: Block = {
+      type: 'table',
+      props: {},
+      content: {
+        type: 'tableContent',
+        headerRows: 1,
+        columnWidths: [undefined, ...cols.map(() => undefined)],
+        rows: [
+          { cells: [cell(title?.name || 'Name'), ...cols.map((c) => cell(c.name))] },
+          ...shown.map((r) => ({ cells: [cell(r.title || 'Untitled'), ...cols.map((c) => cell(colText(store, c, comp.value(r.id, c), comp)))] })),
+        ],
+      },
+      children: [],
+    };
+    const more: Block[] = rows.length > shown.length
+      ? [{ type: 'paragraph', props: {}, content: [txt(`${rows.length - shown.length} more rows in the CSV.`)], children: [] }]
+      : [];
+    blocks.splice(i, 1, link, table, ...more);
+    i += 1 + more.length;
+  }
 }
 
 /**
@@ -111,6 +187,7 @@ export async function pageMarkdown(
   const myPath = paths.get(id)!;
   const fromDir = path.posix.dirname(myPath);
   const content = expandSynced(store, structuredClone(page.content) as Block[]);
+  inlineDatabases(store, content, paths, fromDir);
   mentionsToLinks(content, (pid) => {
     const r = store.row(pid);
     return r && !r.deleted_at ? r.title : undefined;
@@ -134,8 +211,9 @@ export async function pageMarkdown(
   if (parent?.kind === 'database' && page.props) {
     const cols = (JSON.parse(parent.schema || '[]') as Column[]).filter((c) => c.type !== 'title');
     if (cols.length) {
+      const comp = computerFor(store, parent.id);
       fm.push('properties:');
-      for (const c of cols) fm.push(`  ${yamlStr(c.name)}: ${yamlStr(colText(store, c, page.props[c.id]))}`);
+      for (const c of cols) fm.push(`  ${yamlStr(c.name)}: ${yamlStr(colText(store, c, comp.value(page.id, c), comp))}`);
     }
   }
   fm.push('---', '');
