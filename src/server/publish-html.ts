@@ -51,7 +51,9 @@ export class PublicPages {
         if (!allowedFiles.has(id)) allowedFiles.set(id, this.publisher.fileAllowed(pub, id, ids));
         return allowedFiles.get(id) ? `${base}/files/${id}/${encodeURIComponent(name)}` : undefined;
       },
+      // Current titles only for published pages; a mention of any other page keeps the words it was written with.
       title: (id: string) => {
+        if (!ids.has(id)) return undefined;
         const row = this.store.row(id);
         return row && !row.deleted_at ? row.title : undefined;
       },

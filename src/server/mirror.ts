@@ -62,6 +62,12 @@ export class Mirror {
     this.timer = setTimeout(() => void this.sync(), this.delayMs);
   }
 
+  /** Drop a pending run (before the database closes). Call sync() first if it should still happen. */
+  cancel() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
   /** Bring data/markdown in line with the database. Safe to call any time. */
   async sync(): Promise<void> {
     if (this.running) {

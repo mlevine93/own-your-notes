@@ -27,6 +27,11 @@ if (!password && !loopback && process.env.OYN_ALLOW_NO_PASSWORD !== '1') {
   process.exit(1);
 }
 
+if (process.env.OYN_HOSTED_DOMAIN) {
+  // Hosted mode: many customers, one folder each. See src/server/hosted/ and docs/HOSTED.md.
+  const { runHosted } = await import('./hosted/run.js');
+  await runHosted(process.argv.slice(2), { webDir, port, host: process.env.OYN_HOST || '127.0.0.1' });
+} else {
 // A damaged or missing database: say what happened and how to restore it, without a stack trace.
 const onStartupError = (e: unknown) => {
   console.error(e instanceof StartupError ? e.message : e);
@@ -74,4 +79,5 @@ if (cmd === 'import') {
   // Desktop app: it holds our stdin open and closes it to quit (Windows has no SIGTERM). If the
   // app crashes, stdin closes too, so the server flushes and exits instead of being orphaned.
   if (process.env.OYN_EXIT_WITH_STDIN === '1') process.stdin.on('end', stop).on('error', stop).resume();
+}
 }

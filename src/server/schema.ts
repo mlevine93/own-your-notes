@@ -320,6 +320,15 @@ export const MIGRATIONS: string[] = [
   );
   `,
   `
+  -- Extra AI credit a person bought (hosted plan top-up). Used only after the monthly allowance runs out; doesn't expire.
+  CREATE TABLE ai_credits (
+    id         TEXT PRIMARY KEY,                    -- the payment's id (Stripe Checkout session), so a payment counts once
+    who        TEXT NOT NULL,
+    micro      INTEGER NOT NULL,                    -- millionths of a US dollar of Claude use
+    created_at INTEGER NOT NULL
+  );
+  `,
+  `
   -- Who saved a page last, for a database's "Edited by" property (created_by already says who made it).
   ALTER TABLE pages ADD COLUMN edited_by TEXT;
   UPDATE pages SET edited_by = created_by;

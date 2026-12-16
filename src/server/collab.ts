@@ -149,7 +149,18 @@ export class Collab {
   }
 
   attach(server: Server) {
-    server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => this.upgrade(req, socket, head));
+  }
+
+  /** Live connections right now (the hosted server closes a customer's notes only when this is 0). */
+  connections() {
+    let n = 0;
+    for (const [, doc] of this.hocuspocus.documents) n += doc.connections.size;
+    return n;
+  }
+
+  /** Takes a WebSocket upgrade for /collab; ignores any other path. */
+  upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
       const url = new URL(req.url ?? '/', 'http://localhost');
       if (url.pathname !== '/collab') return;
       const who = this.who(req.headers.cookie);
@@ -172,7 +183,6 @@ export class Collab {
         ws.on('pong', () => conn.touch());
         ws.on('error', () => undefined);
       });
-    });
   }
 
   /**

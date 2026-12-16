@@ -40,7 +40,22 @@ export function AiSettingsPage() {
       <div className="screen ai-settings">
         <h1>AI</h1>
         <p className="muted">AI is included with your plan. Ask questions about your notes, rewrite and summarize text, and fill database columns. There’s no key to set up.</p>
-        <UsageCard s={s} setS={setS} run={run} busy={busy} />
+        {s.source === 'yours' && <p role="note">Your AI requests use your own key, so they don’t count toward your plan’s allowance.</p>}
+        {s.source !== 'yours' && <UsageCard s={s} setS={setS} run={run} busy={busy} />}
+        {s.accounts && (
+          <KeyCard
+            title="Use your own Claude key (optional)"
+            label="Your Claude API key"
+            hint={s.mine?.keyHint ?? null}
+            broken={s.mine?.broken}
+            busy={busy}
+            note="For heavy use. Only your requests use it, and you pay Anthropic directly. Remove it to go back to the AI included with your plan."
+            onSave={(k) => run(async () => (setS(await aiApi.saveMine({ apiKey: k })), setMsg({ ok: true, text: 'Your key is saved.' })))}
+            onRemove={() => run(async () => setS(await aiApi.saveMine({ apiKey: null })))}
+            removeLabel="Remove my key"
+            onTest={s.mine ? testKey : undefined}
+          />
+        )}
         <Privacy />
         {msg && <p className={msg.ok ? 'good' : 'bad'} role="status">{msg.text}</p>}
       </div>
@@ -556,6 +571,24 @@ function UsageCard({ s, setS, run, busy }: { s: AiSettings; setS: (s: AiSettings
         </>
       ) : (
         <p>{u.calls ? `$${u.spentUsd.toFixed(2)} of Claude use so far (${u.calls} ${u.calls === 1 ? 'request' : 'requests'}), at Anthropic’s list prices.` : 'No AI use yet this month.'}</p>
+      )}
+      {!!u.creditUsd && <p>Extra AI credit left: ${u.creditUsd.toFixed(2)}. It’s used after the monthly allowance and doesn’t expire.</p>}
+      {s.topup && (
+        <p className="small muted">
+          {u.limitUsd != null && u.spentUsd >= u.limitUsd && !u.creditUsd ? 'Need more this month? ' : 'Running low? '}
+          <button
+            className="btn-secondary"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                window.location.href = (await aiApi.topup()).url;
+              })
+            }
+          >
+            Add AI credit ({s.topup.price})
+          </button>{' '}
+          Adds ${s.topup.addsUsd.toFixed(2)} of AI use. Or add your own Claude key below.
+        </p>
       )}
       {canSet && (
         <form

@@ -21,4 +21,7 @@ export type OAuthDeps = ApiDeps & {
   signedInUser: (c: Context) => string | null;
   /** True while the app password (not accounts) is how the owner signs in, so the consent page may ask for it. */
   passwordSignIn: () => boolean;
+  /** Wrong-password limit shared with the app's sign-in (minutes to wait, 0 = go ahead). */
+  passwordWait?: (c: Context) => number;
+  passwordFailed?: (c: Context) => void;
 };

@@ -107,6 +107,7 @@ export class Publisher {
     let cur = this.store.row(subPageId);
     for (let guard = 0; cur && guard < 1000; guard++) {
       if (cur.deleted_at) return null;
+      if (cur.restricted && cur.id !== root.id) return null; // a restricted page inside stays private
       trail.unshift(cur);
       if (cur.id === root.id) return { pub, root, page: trail[trail.length - 1], trail };
       cur = cur.parent_id ? this.store.row(cur.parent_id) : undefined;
@@ -114,7 +115,7 @@ export class Publisher {
     return null;
   }
 
-  /** Ids of every page a public link shows: the published page and, with subpages on, every live page under it. */
+  /** The pages a public link shows. A restricted page inside (and everything under it) stays private. */
   pageIds(pub: Published): Set<string> {
     if (!pub.subpages) {
       const r = this.store.row(pub.page_id);
@@ -124,7 +125,7 @@ export class Publisher {
       .prepare(
         `WITH RECURSIVE t(id) AS (
            SELECT id FROM pages WHERE id = ? AND deleted_at IS NULL
-           UNION ALL SELECT p.id FROM pages p JOIN t ON p.parent_id = t.id WHERE p.deleted_at IS NULL
+           UNION ALL SELECT p.id FROM pages p JOIN t ON p.parent_id = t.id WHERE p.deleted_at IS NULL AND p.restricted = 0
          ) SELECT id FROM t`,
       )
       .all(pub.page_id) as { id: string }[];

@@ -72,6 +72,8 @@ export type AiDeps = {
   canView?: (id: string) => boolean;
   /** Tests only: a stand-in for api.anthropic.com. */
   baseURL?: string;
+  /** Hosted plan: extra AI use for sale. `start` returns the checkout address for this person. */
+  topup?: AiTopup;
 };
 
 /** Server-wide AI settings (data/ai.json). `shared: false` = people without their own key can't use the server's. */
@@ -87,6 +89,13 @@ const checkModel = (m: unknown): string => {
   return m as string;
 };
 
+export type AiTopup = { price: string; addsUsd: number; start: (userId: string) => Promise<string> };
+
+/** Adds paid-for AI credit for a person. The payment id makes it count once, however often it's reported. */
+export function addAiCredit(db: Store['db'], paymentId: string, userId: string, usd: number): boolean {
+  return db.prepare('INSERT OR IGNORE INTO ai_credits (id, who, micro, created_at) VALUES (?, ?, ?, ?)').run(paymentId, userId, Math.round(usd * 1e6), Date.now()).changes === 1;
+}
+
 /** Who is asking: their user id (null before accounts), whether accounts are on, and whether they run the server. */
 export type AiCaller = { userId: string | null; accounts: boolean; admin: boolean };
 const NOBODY: AiCaller = { userId: null, accounts: false, admin: true };
@@ -97,6 +106,10 @@ export class Ai {
   constructor(private deps: AiDeps) {
     this.file = path.join(deps.dataDir, 'ai.json');
     this.keys = new AiKeys(deps.store, deps.dataDir);
+  }
+
+  get topupStart() {
+    return this.deps.topup?.start;
   }
 
   private read(): Settings {
@@ -135,17 +148,32 @@ export class Ai {
     const s = this.read().monthlyLimitUsd;
     return typeof s === 'number' && s >= 0 ? s : null;
   }
+  /**
+   * Extra credit left: what the person bought, minus what they used past each month's allowance.
+   * Months are counted against today's allowance, which is fixed in hosted mode.
+   */
+  creditMicro(who: AiCaller = NOBODY): number {
+    const limit = this.limitUsd();
+    if (limit === null) return 0;
+    const db = this.deps.store.db;
+    const id = who.userId ?? '';
+    const bought = (db.prepare('SELECT COALESCE(SUM(micro), 0) AS n FROM ai_credits WHERE who = ?').get(id) as { n: number }).n;
+    if (!bought) return 0;
+    const over = (db.prepare('SELECT COALESCE(SUM(MAX(cost_micro - ?, 0)), 0) AS n FROM ai_usage WHERE who = ?').get(Math.round(limit * 1e6), id) as { n: number }).n;
+    return Math.max(0, bought - over);
+  }
   /** What this person has used this month on the server's key. */
   usage(who: AiCaller = NOBODY) {
     const r = this.deps.store.db.prepare('SELECT calls, cost_micro FROM ai_usage WHERE month = ? AND who = ?').get(month(), who.userId ?? '') as { calls: number; cost_micro: number } | undefined;
     const limit = this.limitUsd();
     const spent = (r?.cost_micro ?? 0) / 1e6;
-    return { calls: r?.calls ?? 0, spentUsd: Math.round(spent * 10000) / 10000, limitUsd: limit, percent: limit ? Math.min(100, Math.round((spent / limit) * 100)) : null, resetsOn: nextMonth() };
+    const credit = this.creditMicro(who) / 1e6;
+    return { calls: r?.calls ?? 0, spentUsd: Math.round(spent * 10000) / 10000, limitUsd: limit, percent: limit ? Math.min(100, Math.round((spent / limit) * 100)) : null, resetsOn: nextMonth(), creditUsd: Math.round(credit * 100) / 100 };
   }
-  /** Throws once the person's allowance is used up. */
+  /** Throws once the person's allowance and any extra credit are used up. */
   allow(who: AiCaller = NOBODY) {
     const u = this.usage(who);
-    if (u.limitUsd !== null && u.spentUsd >= u.limitUsd) {
+    if (u.limitUsd !== null && u.spentUsd >= u.limitUsd && this.creditMicro(who) <= 0) {
       const when = new Date(u.resetsOn + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
       throw new LimitReached(`You’ve used this month’s AI allowance. It resets on ${when}. Your notes are fine and everything else keeps working.`);
     }
@@ -168,7 +196,8 @@ export class Ai {
 
   /** Which key and model a request from this person uses: their own key first, then the server's if it's shared. */
   pick(who: AiCaller = NOBODY): { apiKey: string; model: string; source: 'yours' | 'server' } | null {
-    const mine = who.accounts && who.userId && !managed() ? this.keys.get(who.userId) : null;
+    // On the hosted plan too: a heavy user can bring their own key instead of buying extra credit.
+    const mine = who.accounts && who.userId ? this.keys.get(who.userId) : null;
     if (mine) return { apiKey: mine.apiKey, model: MODELS.some((x) => x.id === mine.model) ? (mine.model as string) : this.model(), source: 'yours' };
     const server = this.key();
     if (server && (!who.accounts || who.admin || this.shared())) return { apiKey: server, model: this.model(), source: 'server' };
@@ -198,6 +227,8 @@ export class Ai {
       managed: managed(),
       limitFromHost: envLimit() !== null,
       usage: this.usage(who),
+      // Hosted plan: a person can buy extra AI use once their allowance runs out.
+      topup: this.deps.topup && who.userId && this.limitUsd() !== null ? { price: this.deps.topup.price, addsUsd: this.deps.topup.addsUsd } : null,
     };
   }
   /** Server settings: the admin's key, the default model, and whether others may use the key. */
@@ -224,7 +255,6 @@ export class Ai {
   }
   /** A person's own key and model. */
   saveMine(b: { apiKey?: unknown; model?: unknown }, who: AiCaller) {
-    if (managed()) throw new BadRequest('AI is included with your plan, so there’s no key to add.');
     if (!who.accounts || !who.userId) throw new BadRequest('Personal keys are for when accounts are on. Use the server key in AI settings.');
     if (b.apiKey !== undefined) {
       if (b.apiKey === null || b.apiKey === '') this.keys.remove(who.userId);
@@ -274,8 +304,19 @@ export class Ai {
   get store() {
     return this.deps.store;
   }
-  notes() {
-    return new Notes({ store: this.deps.store, refresh: this.deps.refresh, flush: this.deps.flush }, '', {
+  /**
+   * Notes as the asking person sees them: `can` says which pages they may open, so the child pages,
+   * database rows and links listed inside a note leave out the ones they can't (not only the note itself).
+   */
+  notes(can?: (pageId: string, need: 'view' | 'edit') => boolean, listed?: (pageId: string) => boolean) {
+    const access = can && {
+      role: (_user: string, id: string) => (can(id, 'edit') ? ('edit' as const) : can(id, 'view') ? ('view' as const) : null),
+      listed: (_user: string, id: string) => ((listed ?? ((x: string) => can(x, 'view')))(id) ? ('view' as const) : null),
+      pickWorkspace: () => { throw new Error('AI notes never create top-level pages'); },
+      placeNewPage: () => { throw new Error('AI notes never create top-level pages'); },
+      accountsOn: () => true,
+    };
+    return new Notes({ store: this.deps.store, refresh: this.deps.refresh, flush: this.deps.flush, access: access || undefined }, '', {
       userId: 'ai', // AI routes check the asking person's access themselves
       tokenId: 'ai',
       name: 'AI',
@@ -362,6 +403,8 @@ const TOTAL = 160_000; // characters of notes per question
  */
 export type AiAccess = {
   can: (c: Context, pageId: string, need: 'view' | 'edit') => boolean;
+  /** Pages that may turn up when AI looks for notes: no "anyone with the link" shares. */
+  listed?: (c: Context, pageId: string) => boolean;
   admin: (c: Context) => boolean;
   /** The signed-in person (their own key is used first), and whether accounts are on. */
   user?: (c: Context) => string | null;
@@ -370,6 +413,7 @@ export type AiAccess = {
 
 export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
   const can = (c: Context, id: string, need: 'view' | 'edit' = 'view') => ai.viewable(id) && (!access || access.can(c, id, need));
+  const canList = (c: Context, id: string) => can(c, id) && (!access?.listed || access.listed(c, id));
   const caller = (c: Context): AiCaller => {
     const accounts = !!access?.accounts?.();
     return { userId: access?.user?.(c) ?? null, accounts, admin: !access || access.admin(c) };
@@ -378,6 +422,12 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     if (access && !access.admin(c)) throw new Forbidden('Only the person who runs this server can change the server’s AI key. Add your own key instead.');
   };
   app.get('/api/ai/settings', (c) => c.json(ai.settings(caller(c))));
+  // Hosted plan: start paying for extra AI use (the host makes a Stripe checkout for this person).
+  app.post('/api/ai/topup', async (c) => {
+    const who = caller(c);
+    if (!ai.topupStart || !who.userId) throw new NotFound('Extra AI credit isn’t offered here.');
+    return c.json({ url: await ai.topupStart(who.userId) });
+  });
   app.put('/api/ai/settings', async (c) => (adminOnly(c), c.json(ai.save((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown; shared?: unknown; monthlyLimitUsd?: unknown }, caller(c)))));
   // Anyone signed in: their own key and model.
   app.put('/api/ai/my-key', async (c) => c.json(ai.saveMine((await c.req.json().catch(() => ({}))) as { apiKey?: unknown; model?: unknown }, caller(c))));
@@ -411,7 +461,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     const question = typeof b.question === 'string' ? b.question.trim() : '';
     if (!question || question.length > 4000) throw new BadRequest('Ask a question (up to 4,000 characters).');
     const { client, base, allow, record } = ai.session(caller(c));
-    const notes = ai.notes();
+    const notes = ai.notes((id, need) => can(c, id, need), (id) => canList(c, id));
     const pageId = typeof b.pageId === 'string' ? b.pageId : null;
     const history = Array.isArray(b.history)
       ? (b.history as { q?: unknown; a?: unknown }[]).slice(-6).filter((h) => typeof h.q === 'string' && typeof h.a === 'string')
@@ -441,7 +491,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
         return `<note n="${n}" title="${title.replace(/"/g, '“')}">\n${text}\n</note>`;
       };
 
-      const ids = [...(pageId ? [pageId] : []), ...retrieve(ai.store, question + ' ' + history.map((h) => h.q).join(' '), (id) => can(c, id))];
+      const ids = [...(pageId ? [pageId] : []), ...retrieve(ai.store, question + ' ' + history.map((h) => h.q).join(' '), (id) => canList(c, id))];
       const blocks: string[] = [];
       for (const id of [...new Set(ids)]) {
         if (budget <= 0) break;
@@ -488,7 +538,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
           if (block.type !== 'tool_use') continue;
           const q = String((block.input as { query?: unknown })?.query ?? '').slice(0, 200);
           send({ type: 'status', text: `Searching your notes for “${q}”` });
-          const found = retrieve(ai.store, q, (id) => can(c, id), 5);
+          const found = retrieve(ai.store, q, (id) => canList(c, id), 5);
           const parts: string[] = [];
           for (const id of found) {
             if (budget <= 0) break;
@@ -543,7 +593,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     const instruction = typeof b.instruction === 'string' ? b.instruction.trim().slice(0, 2000) : '';
     if (!instruction) throw new BadRequest('Say what AI should put in this column, for example “One-line summary of the page”.');
     const { client, base, allow, record } = ai.session(caller(c));
-    const notes = ai.notes();
+    const notes = ai.notes((id, need) => can(c, id, need), (id) => canList(c, id));
     const onlyEmpty = b.onlyEmpty !== false;
     const wanted = Array.isArray(b.rowIds) ? new Set(b.rowIds.filter((x): x is string => typeof x === 'string')) : null;
     const all = ai.store.database(dbId).rows as { id: string; title: string; props: Record<string, unknown> }[];

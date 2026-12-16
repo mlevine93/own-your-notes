@@ -517,7 +517,11 @@ ${needPassword ? '<label class="pw" for="pw">Your Own Your Notes password</label
       userId = 'owner'; // the app password belongs to the owner (only while accounts are off)
       const want = Buffer.from(deps.password ?? '');
       const got = Buffer.from(f.password ?? '');
-      if (!deps.password || want.length !== got.length || !timingSafeEqual(want, got)) return consentPage(c, client, req, true, 'Wrong password');
+      if (deps.passwordWait?.(c)) return consentPage(c, client, req, true, 'Too many wrong passwords. Try again in 15 minutes.');
+      if (!deps.password || want.length !== got.length || !timingSafeEqual(want, got)) {
+        deps.passwordFailed?.(c);
+        return consentPage(c, client, req, true, 'Wrong password');
+      }
     }
 
     const scopes: Scope[] = f.write === '1' ? ['read', 'write'] : ['read'];

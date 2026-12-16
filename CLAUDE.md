@@ -34,9 +34,12 @@ Run `.claude/skills/verify/SKILL.md` before every commit. Progress and next step
 - **Per-person Claude keys (src/server/aikeys.ts)**: once accounts are on, each person can save their own key; their requests use it first, then the server key if the admin shares it (ai.json `shared`, default on). Personal keys are AES-256-GCM encrypted in the ai_keys table with a secret kept outside the database (OYN_SECRET_KEY or data/ai-keys.secret, not data/secret.key, which signs cookies), so snapshots and exports never expose them.
 - **Offline reading is IndexedDB (src/web/offline.ts), not the service worker**: it also works on plain-http installs. The service worker (src/web/sw.ts) only keeps the app, assets and uploaded files, and handles Share to Notes; it never stores /api answers.
 - **Desktop app = Tauri shell + the same Node server as a sidecar** (desktop/): random per-launch password on 127.0.0.1, window signs itself in.
-- **License: AGPL-3.0, plus a commercial license** (Mack approved 2026-12-16). Needs a CLA before outside contributions.
+- **License: AGPL-3.0, plus a commercial license** (Mack approved 2026-12-16). Outside contributions come in under CLA.md (contributor license agreement).
 
 - **Accent color: coral #ff7849** (Mack approved 2026-12-16). Teal #006778 stays the brand color; ink text on coral passes contrast (6.85:1). Variables are --accent, --accent-dark, --accent-tint.
+
+- **Hosted mode = one process, one folder per customer** (src/server/hosted/, docs/HOSTED.md): measured ~0.5 MB per idle open customer vs ~190 MB per separate process. Customers open on first request and close after 10 idle minutes. Billing state never deletes notes: ended plans are read-only. Stripe: Checkout + Customer Portal, webhooks deduplicated by event id, older events can't undo newer ones; live keys refused unless OYN_STRIPE_ALLOW_LIVE=1. Tests use test/fake-stripe.ts and test/fake-s3.ts.
+- **Export reads Markdown files into memory before streaming**: the mirror can rename files mid-download, and a lazy file open that failed used to crash the whole process.
 
 ## Layout
 - src/server: db.ts (schema), store.ts (all writes), mirror.ts (Markdown mirror + snapshots), render.ts, convert.ts, files.ts, import/ (Notion), app.ts (HTTP API), index.ts (entry + `import` CLI)

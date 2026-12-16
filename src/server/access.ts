@@ -208,8 +208,12 @@ export class Access {
     return this.db.prepare('SELECT subject, role FROM page_perms WHERE page_id = ?').all(pageId) as any;
   }
 
-  /** This person's access to a page, counting everything shared on the pages above it. */
-  role(userId: string, pageId: string): Role | null {
+  /**
+   * This person's access to a page, counting everything shared on the pages above it.
+   * `links` false leaves out "anyone with the link" shares: use it when finding pages (search, lists, AI),
+   * so a link-shared page only opens for people who were given the link.
+   */
+  role(userId: string, pageId: string, links = true): Role | null {
     const row = this.store.row(pageId);
     if (!row) return null;
     const ws = this.memberRole(row.workspace_id, userId);
@@ -222,8 +226,8 @@ export class Access {
       for (const p of this.perms(cur)) {
         if (p.role === 'full') anyFull = true;
         // People outside the workspace only get in through an "anyone with the link" share.
-        if (!ws) best = p.subject === 'anylink' ? max(best, linkRole(p.role)) : best;
-        else best = max(best, this.grantFor(p, userId, ws, teams, true));
+        if (!ws) best = links && p.subject === 'anylink' ? max(best, linkRole(p.role)) : best;
+        else best = max(best, this.grantFor(p, userId, ws, teams, links));
       }
       const r = this.store.row(cur);
       // A restricted page ignores everything shared on the pages above it.
