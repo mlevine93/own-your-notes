@@ -30,6 +30,11 @@ export type Page = {
   gen?: string;
 };
 
+export type Scope = 'read' | 'write';
+export type PersonalToken = { id: string; name: string; hint: string; scopes: Scope[]; created_at: number; last_used_at: number | null; expires_at: number | null };
+export type ConnectedApp = { id: string; name: string; client_id: string; scopes: Scope[]; created_at: number; last_used_at: number | null };
+export type Connections = { personal: PersonalToken[]; apps: ConnectedApp[]; baseUrl: string; mcpUrl: string; publicUrlSet: boolean };
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body?: any) {
     super(message);
@@ -81,6 +86,9 @@ export const api = {
   importNotion: (file: File) => req<any>('POST', '/api/import/notion', file),
   importNotionApi: (token: string) => req<any>('POST', '/api/import/notion-api', { token }),
   importNotionApiStatus: () => req<any>('GET', '/api/import/notion-api'),
+  tokens: () => req<Connections>('GET', '/api/tokens'),
+  createToken: (b: { name: string; scopes: Scope[]; expiresInDays?: number }) => req<{ token: string; id: string; name: string; scopes: Scope[] }>('POST', '/api/tokens', b),
+  revokeToken: (id: string) => req<{ ok: true }>('DELETE', `/api/tokens/${encodeURIComponent(id)}`),
   upload: async (file: File, pageId?: string) => {
     const fd = new FormData();
     fd.append('file', file);
