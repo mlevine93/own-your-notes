@@ -5,6 +5,7 @@ import { getDocument } from '@blocknote/server-util/dom';
 import { mentionConfig } from '../shared/mention.js';
 import { calloutConfig } from '../shared/callout.js';
 import { equationConfig, inlineMathConfig } from '../shared/math.js';
+import { tocConfig } from '../shared/toc.js';
 
 const mention = createInlineContentSpec(mentionConfig, {
   render: (ic) => {
@@ -60,8 +61,13 @@ const math = createInlineContentSpec(inlineMathConfig, {
   },
 });
 
+// The table of contents is drawn by the app from the headings; the Markdown copy leaves it out.
+const toc = createBlockSpec(tocConfig, {
+  render: () => ({ dom: getDocument().createElement('div') as unknown as HTMLElement }),
+});
+
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation() },
+  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention, math },
 });
 

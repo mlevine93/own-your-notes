@@ -343,6 +343,33 @@ test('math: block and inline equations, kept after reload and in the Markdown fi
     .toMatch(/Cap rate is \$`\\frac\{NOI\}\{P\}`\$[\s\S]*```math\nNOI = EGI - OpEx - CapEx\n```/);
 });
 
+test('table of contents lists the headings, follows edits, and jumps to a heading', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Investment memo');
+  await page.getByLabel('Page title').press('Enter');
+  await page.keyboard.type('/table of contents');
+  await page.getByRole('option', { name: /^Table of contents/ }).click();
+  const toc = editor(page).getByRole('navigation', { name: 'Table of contents' });
+  await expect(toc).toContainText('Add headings');
+  await editor(page).locator('.toc').click({ position: { x: 5, y: 5 } }).catch(() => undefined);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.type('# Market');
+  await page.keyboard.press('Enter');
+  for (let i = 0; i < 30; i++) {
+    await page.keyboard.type(`Line ${i}`);
+    await page.keyboard.press('Enter');
+  }
+  await page.keyboard.type('## Returns');
+  await expect(toc.getByRole('link')).toHaveText(['Market', 'Returns']);
+  await waitSaved(page);
+  await page.reload();
+  await expect(toc.getByRole('link')).toHaveText(['Market', 'Returns']);
+  await toc.getByRole('link', { name: 'Returns' }).click();
+  await expect(editor(page).getByRole('heading', { name: 'Returns' })).toBeInViewport();
+});
+
 test('dark mode: pick it, it stays after reload, Auto follows the device', async ({ page }) => {
   await page.goto('/');
   await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();

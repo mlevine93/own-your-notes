@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@blocknote/core';
 import { callout } from './callout';
 import { equation, math } from './math';
+import { toc } from './toc';
 import { createReactInlineContentSpec } from '@blocknote/react';
 import { mentionConfig } from '../shared/mention';
 import type { TreeItem } from './api';
@@ -37,6 +38,6 @@ export const mention = createReactInlineContentSpec(mentionConfig, {
 });
 
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation() },
+  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention, math },
 });

@@ -542,6 +542,7 @@ export class NotionApiImporter {
         // Layout wrappers: keep what's inside, in order.
         return this.kids(b, page, depth);
       case 'table_of_contents':
+        return [{ type: 'toc', props: {}, children: [] } as never];
       case 'breadcrumb':
         return [];
       default: {

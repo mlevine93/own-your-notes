@@ -71,6 +71,7 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     // equations stay math, block and inline
     expect(onb[2]).toMatchObject({ type: 'equation', props: { latex: 'NOI = EGI - OpEx' } });
     expect(onb[3].content[1]).toEqual({ type: 'math', props: { latex: '\\frac{NOI}{Price}' } });
+    expect(onb[4].type).toBe('toc');
   });
 
   it('keeps covers: links stay links, Notion-hosted pictures are downloaded', () => {

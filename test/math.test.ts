@@ -13,9 +13,11 @@ describe('math in the Markdown copy', () => {
         ],
         children: [],
       },
+      { type: 'toc', props: {}, children: [] },
       { type: 'equation', props: { latex: 'E = mc^2 \\\\ a_1 * b_2' }, children: [] },
     ] as never);
     expect(md).toContain('Cap rate $`\\frac{NOI}{P_{x}} * 100`$ done');
     expect(md).toContain('```math\nE = mc^2 \\\\ a_1 * b_2\n```');
+    expect(md).not.toMatch(/<div|toc/); // the table of contents leaves nothing behind
   });
 });

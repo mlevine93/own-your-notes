@@ -632,6 +632,14 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never),
       },
       {
+        title: 'Table of contents',
+        subtext: 'A list of this page’s headings that jumps to each one',
+        aliases: ['toc', 'table of contents', 'contents', 'outline'],
+        group: 'Advanced',
+        icon: <span aria-hidden="true">☰</span>,
+        onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'toc' } as never),
+      },
+      {
         title: 'Equation',
         subtext: 'Math on its own line, written in LaTeX',
         aliases: ['math', 'equation', 'latex', 'formula', 'tex'],

@@ -454,3 +454,9 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .math-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; width: 100%; resize: vertical; }
 .math-preview { overflow-x: auto; }
 .math-actions { display: flex; gap: 8px; }
+
+/* Table of contents */
+.toc { width: 100%; padding: 4px 0; }
+.toc ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.toc a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.toc a:hover { color: var(--ink); text-decoration-color: var(--ink-2); }

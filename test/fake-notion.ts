@@ -106,6 +106,7 @@ export function makeWorkspace(fileBase: string) {
     plain_text: '\\frac{NOI}{Price}',
     href: null,
   }));
+  blk(ID.onboarding, { type: 'table_of_contents', table_of_contents: { color: 'default' } });
 
   // ---- row bodies ----
   blk(ID.launch, para(rt('Ship by Friday.')));
