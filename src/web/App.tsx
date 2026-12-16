@@ -125,7 +125,7 @@ function Shell() {
       <div className="scrim" onClick={() => setNavOpen(false)} />
       <main className="main">
         <header className="topbar">
-          <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages">Pages</button>
+          <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages"><span className="logo" aria-hidden="true"><i /><i /><i /></span> Pages</button>
           <SaveBadge s={save.s} info={save.info} />
         </header>
         {main}
@@ -223,7 +223,7 @@ function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; curren
               </button>
               <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
                 {t.kind === 'database' && <span className="tag-db">DB</span>}
-                {t.title || 'Untitled'}
+                <span className="node-title">{t.title || 'Untitled'}</span>
               </a>
               <button className="add-child" aria-label="Add a page inside" title="Add a page inside" onClick={() => onNewChild(t.id)}>+</button>
             </div>
@@ -301,6 +301,7 @@ function Home({ tree, onNew }: { tree: TreeItem[]; onNew: () => void }) {
           <button className="btn-primary" onClick={onNew}>New page</button>
           {!DEMO && <button className="btn-secondary" onClick={() => navigate('/import')}>Import from Notion</button>}
         </div>
+        {!DEMO && <p className="trust">Every page is kept three ways: every saved version, a plain Markdown file in your data folder, and a daily snapshot.</p>}
       </div>
     );
   return (
@@ -393,23 +394,7 @@ function Import({ onDone }: { onDone: () => void }) {
         </button>
       </div>
       {err && <div className="error-banner" role="alert">{err}</div>}
-      {report && (
-        <div className="card report">
-          <h3>Import finished</h3>
-          <ul>
-            <li>{report.pages} pages</li>
-            <li>{report.databases} databases with {report.rows} rows</li>
-            <li>{report.attachments} images and files</li>
-          </ul>
-          {report.warnings.length > 0 && (
-            <details>
-              <summary>{report.warnings.length} things to check</summary>
-              <ul className="small">{report.warnings.slice(0, 200).map((w: string, k: number) => <li key={k}>{w}</li>)}</ul>
-            </details>
-          )}
-          {report.rootId && <button className="btn-secondary" onClick={() => navigate(`/p/${report.rootId}`)}>Open imported pages</button>}
-        </div>
-      )}
+      {report && <ImportReportCard report={{ ...report, phase: 'done' }} title="Import finished" />}
     </div>
   );
 }
@@ -425,7 +410,7 @@ function ImportReportCard({ report, title }: { report: any; title: string }) {
       </ul>
       {report.warnings?.length > 0 && (
         <details>
-          <summary>{report.warnings.length} things to check</summary>
+          <summary>{report.warnings.length === 1 ? '1 thing to check' : `${report.warnings.length} things to check`}</summary>
           <ul className="small">{report.warnings.slice(0, 200).map((w: string, k: number) => <li key={k}>{w}</li>)}</ul>
         </details>
       )}
