@@ -7,6 +7,7 @@ import { setTheme, useThemeChoice } from './theme';
 import { PageView } from './PageView';
 import { Inbox, useUnread } from './Inbox';
 import { when } from './HistoryPanel';
+import { ConnectApps } from './ConnectApps';
 import { keepAll, keepTree, keptTree, unreachable } from './offline';
 
 export function App() {
@@ -130,14 +131,22 @@ function Shell() {
 
   useEffect(() => setNavOpen(false), [path]);
 
+  // While a new page is being made, the old page is taken off screen so typing can't land in it.
+  const [creating, setCreating] = useState(false);
   const newPage = async (parentId: string | null = null, kind: 'page' | 'database' = 'page') => {
-    const p = await api.create({ parentId, kind, title: '' });
-    await refresh();
-    navigate(`/p/${p.id}`);
+    setCreating(true);
+    try {
+      const p = await api.create({ parentId, kind, title: '' });
+      navigate(`/p/${p.id}`);
+      void refresh();
+    } finally {
+      setCreating(false);
+    }
   };
 
   let main: React.ReactNode;
-  if (path.startsWith('/p/')) {
+  if (creating) main = <div className="loading">Making a new page…</div>;
+  else if (path.startsWith('/p/')) {
     const id = path.slice(3);
     main = <PageView key={id} id={id} tree={tree} onTreeChange={refresh} onSaveState={(s, info) => setSave({ s, info })} />;
   } else if (path === '/inbox') main = <Inbox />;
@@ -145,6 +154,7 @@ function Shell() {
   else if (path === '/templates') main = <Templates onChange={refresh} />;
   else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
   else if (path === '/safety' && !DEMO) main = <Safety />;
+  else if (path === '/connect' && !DEMO) main = <ConnectApps />;
   else main = <Home tree={tree} onNew={() => newPage()} />;
 
   return (
@@ -167,6 +177,7 @@ function Shell() {
           <SideLink to="/templates">Templates</SideLink>
           <SideLink to="/trash">Trash</SideLink>
           {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
+          {!DEMO && <SideLink to="/connect">Connect apps</SideLink>}
           <ThemePick />
           {DEMO && <DemoNote />}
         </nav>

@@ -94,6 +94,8 @@ export function makeWorkspace(fileBase: string) {
   blk(ID.wiki, { type: 'child_database', child_database: { title: 'Projects' } }, undefined, ID.projectsDb);
   blk(ID.wiki, { type: 'bookmark', bookmark: { url: 'https://notion.com/help', caption: [] } });
   blk(ID.wiki, { type: 'unsupported', unsupported: { block_type: 'form' } } as never);
+  // A synced block: the original lives here, a duplicate on Onboarding points at it.
+  const syncedOriginal = blk(ID.wiki, { type: 'synced_block', synced_block: { synced_from: null } }, [para(rt('Rent is due on the 1st'))]);
 
   // ---- Onboarding (child page) ----
   blk(ID.onboarding, para(rt('Day one: meet the team.')));
@@ -107,6 +109,10 @@ export function makeWorkspace(fileBase: string) {
     href: null,
   }));
   blk(ID.onboarding, { type: 'table_of_contents', table_of_contents: { color: 'default' } });
+  // Notion returns the original's content as a duplicate's children.
+  blk(ID.onboarding, { type: 'synced_block', synced_block: { synced_from: { type: 'block_id', block_id: syncedOriginal.id } } }, [para(rt('Rent is due on the 1st'))]);
+  // A duplicate whose original this connection can't see: no children come back.
+  blk(ID.onboarding, { type: 'synced_block', synced_block: { synced_from: { type: 'block_id', block_id: dash('dddddddddddddddddddddddddddddddd') } } });
 
   // ---- row bodies ----
   blk(ID.launch, para(rt('Ship by Friday.')));

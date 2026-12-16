@@ -58,8 +58,10 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     const table = c.find((b) => b.type === 'table');
     expect(table.content.headerRows).toBe(1);
     expect(table.content.rows[1].cells[1].content[0]).toMatchObject({ text: 'Dana', styles: { italic: true } });
-    expect(json(c)).toContain('Left column');
-    expect(json(c)).toContain('Right column');
+    const row = c.find((b) => b.type === 'columns');
+    expect(row.children.map((col: any) => [col.type, col.props.width])).toEqual([['column', 0.5], ['column', 0.5]]);
+    expect(row.children[0].children[0].content[0].text).toBe('Left column');
+    expect(row.children[1].children[0].content[0].text).toBe('Right column');
     // a mention of a page that wasn't shared becomes a link back to Notion
     expect(json(c)).toContain('https://www.notion.so/99999999999999999999999999999999');
     expect(json(c)).toContain('A Notion form block');
@@ -72,6 +74,23 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     expect(onb[2]).toMatchObject({ type: 'equation', props: { latex: 'NOI = EGI - OpEx' } });
     expect(onb[3].content[1]).toEqual({ type: 'math', props: { latex: '\\frac{NOI}{Price}' } });
     expect(onb[4].type).toBe('toc');
+  });
+
+  it('keeps synced blocks synced: original and duplicate point at one shared content page', () => {
+    const wiki = store.get(byTitle(store, 'Team wiki')!.id).content as any[];
+    const onb = store.get(byTitle(store, 'Onboarding')!.id).content as any[];
+    const a = wiki.find((b) => b.type === 'synced');
+    const b = onb.find((x) => x.type === 'synced');
+    expect(a.props.sourceId).toBeTruthy();
+    expect(b.props.sourceId).toBe(a.props.sourceId);
+    const src = store.get(a.props.sourceId);
+    expect(src.kind).toBe('synced');
+    expect(src.parent_id).toBeNull();
+    expect((src.content as any[])[0].content[0].text).toBe('Rent is due on the 1st');
+    expect(store.tree().some((t: { id: string }) => t.id === src.id)).toBe(false); // not in the sidebar
+    // the duplicate whose original can't be seen leaves nothing behind but a warning
+    expect(onb.filter((x) => x.type === 'synced')).toHaveLength(1);
+    expect(report.warnings.join('\n')).toContain("synced block whose original this connection can't see");
   });
 
   it('keeps covers: links stay links, Notion-hosted pictures are downloaded', () => {

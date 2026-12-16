@@ -84,6 +84,34 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE pages ADD COLUMN template INTEGER NOT NULL DEFAULT 0; -- 1 = kept in Templates, not in the sidebar
   `,
   `
+  -- Access for other apps: personal API tokens and OAuth sign-ins (Claude, ChatGPT).
+  -- Only a SHA-256 hash of each token is stored; the token itself is shown once.
+  CREATE TABLE api_tokens (
+    id           TEXT PRIMARY KEY,
+    kind         TEXT NOT NULL,          -- 'personal' | 'access' | 'refresh'
+    name         TEXT NOT NULL,
+    hash         TEXT NOT NULL UNIQUE,
+    hint         TEXT NOT NULL,          -- last 4 characters, to tell tokens apart
+    scope        TEXT NOT NULL,          -- space separated: 'read' or 'read write'
+    grant_id     TEXT,                   -- OAuth: every token from one sign-in shares this
+    client_id    TEXT,
+    resource     TEXT,
+    created_at   INTEGER NOT NULL,
+    last_used_at INTEGER,
+    expires_at   INTEGER,
+    revoked_at   INTEGER
+  );
+  CREATE INDEX api_tokens_grant ON api_tokens(grant_id);
+
+  CREATE TABLE oauth_clients (
+    id            TEXT PRIMARY KEY,      -- random id (registered) or the https URL of a client metadata document
+    name          TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,         -- JSON array
+    metadata      TEXT NOT NULL,         -- JSON, as registered
+    created_at    INTEGER NOT NULL
+  );
+  `,
+  `
   -- Pages published to the web: /pub/<slug>. subpages = 1 also shows every page under it.
   CREATE TABLE published (
     page_id      TEXT PRIMARY KEY REFERENCES pages(id),

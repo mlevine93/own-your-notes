@@ -23,6 +23,10 @@ import { Access, Forbidden } from './access.js';
 import { Comments } from './comments.js';
 import { Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
 import { PublicPages, PUB_CSS, pubHeaders } from './publish-html.js';
+import { Tokens, parseScopes } from './api/tokens.js';
+import { apiV1 } from './api/v1.js';
+import { mcpRoutes } from './api/mcp.js';
+import { oauthRoutes } from './api/oauth.js';
 
 export type AppOptions = {
   dataDir: string;
@@ -31,6 +35,11 @@ export type AppOptions = {
   mirrorDelayMs?: number;
   snapshotEveryMs?: number;
   collabDebounceMs?: number;
+  /**
+   * The address people and apps use to reach this server from outside, e.g. https://notes.example.com.
+   * Needed for Claude / ChatGPT sign-in (OAuth). Without it the address is taken from each request.
+   */
+  publicUrl?: string;
   /** Tests only: talk to a stand-in for api.notion.com. */
   notionApi?: { fetch?: typeof fetch; baseUrl?: string; retryDelayMs?: number };
 };
@@ -79,6 +88,15 @@ export function createApp(opts: AppOptions) {
   );
 
   const app = new Hono();
+  const tokens = new Tokens(db);
+  /** Public address of this server, without a trailing slash. */
+  const baseUrl = (c: Context) => {
+    if (opts.publicUrl) return opts.publicUrl.replace(/\/+$/, '');
+    const u = new URL(c.req.url);
+    const proto = c.req.header('x-forwarded-proto')?.split(',')[0].trim() || u.protocol.replace(':', '');
+    const host = c.req.header('x-forwarded-host')?.split(',')[0].trim() || c.req.header('host') || u.host;
+    return `${proto}://${host}`;
+  };
 
   app.onError((err, c) => {
     if (err instanceof NotFound) return c.json({ error: err.message }, 404);
@@ -174,6 +192,8 @@ export function createApp(opts: AppOptions) {
   const open = new Set(['/api/session', '/api/login', '/api/logout', '/api/health']);
   app.use('/api/*', async (c, next) => {
     if (open.has(c.req.path) || c.req.path.startsWith('/api/invites/')) return next();
+    // The public API checks its own bearer tokens (see api/v1.ts).
+    if (c.req.path === '/api/v1' || c.req.path.startsWith('/api/v1/')) return next();
     return guard(c, next) as never;
   });
   app.use('/files/*', guard as never);
@@ -182,7 +202,8 @@ export function createApp(opts: AppOptions) {
     if (!access.user(who(c))?.is_admin) return c.json({ error: 'Only the person who runs this server can do that.' }, 403);
     await next();
   };
-  for (const p of ['/api/import/*', '/api/export', '/api/status', '/api/snapshots']) app.use(p, serverAdmin as never);
+  // API tokens and app connections can read every workspace (they don't carry a person yet), so they're server-admin only too.
+  for (const p of ['/api/import/*', '/api/export', '/api/status', '/api/snapshots', '/api/tokens', '/api/tokens/*']) app.use(p, serverAdmin as never);
 
   // Turn on accounts: the owner picks their email and password. From then on everyone signs in.
   app.post('/api/setup', async (c) => {
@@ -213,6 +234,19 @@ export function createApp(opts: AppOptions) {
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
+  // ----- access for other apps (Settings > Connect apps). Signed-in people only. -----
+  app.get('/api/tokens', (c) => c.json({ ...tokens.list(), baseUrl: baseUrl(c), mcpUrl: `${baseUrl(c)}/mcp`, publicUrlSet: !!opts.publicUrl }));
+  app.post('/api/tokens', async (c) => {
+    const b: any = await c.req.json().catch(() => ({}));
+    const days = Number(b.expiresInDays);
+    const expiresAt = Number.isFinite(days) && days > 0 ? Date.now() + days * 86400_000 : null;
+    return c.json(tokens.createPersonal(String(b.name ?? ''), parseScopes(Array.isArray(b.scopes) ? b.scopes.join(' ') : b.scopes, ['read']), expiresAt), 201);
+  });
+  app.delete('/api/tokens/:id', (c) => {
+    if (!tokens.revoke(c.req.param('id')) && !tokens.revokeGrant(c.req.param('id'))) throw new NotFound('Token not found');
+    return c.json({ ok: true });
+  });
+
   pageRoutes(app, store, {
     userId: who,
     gen: (id) => collab.gen(id),
@@ -221,6 +255,14 @@ export function createApp(opts: AppOptions) {
     beforeEmptyTrash: () => snapshots.take(),
   });
   teamRoutes(app, store, who);
+  const apiDeps = { store, tokens, baseUrl, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
+  apiV1(app, apiDeps);
+  mcpRoutes(app, apiDeps);
+  oauthRoutes(app, { ...apiDeps, password: opts.password, isSignedIn: (c: Context) => {
+    const id = whoFromCookies(c.req.header('cookie'));
+    return !!id && !!access.user(id)?.is_admin;
+  } });
+
   app.get('/api/pages/:id/markdown', async (c) => {
     const id = c.req.param('id');
     collab.flush(id);
@@ -428,5 +470,5 @@ export function createApp(opts: AppOptions) {
     snapshots.stop();
     db.close();
   };
-  return { app, store, files, mirror, snapshots, db, collab, close };
+  return { app, store, files, mirror, snapshots, db, collab, tokens, close };
 }

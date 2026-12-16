@@ -3,6 +3,8 @@ import { BlockNoteSchema, defaultBlockSpecs, defaultInlineContentSpecs } from '@
 import { callout } from './callout';
 import { equation, math } from './math';
 import { toc } from './toc';
+import { columns, column } from './columns';
+import { synced } from './synced';
 import { createReactInlineContentSpec } from '@blocknote/react';
 import { mentionConfig, personMentionConfig } from '../shared/mention';
 import { api, type PersonInfo, type TreeItem } from './api';
@@ -79,6 +81,6 @@ export const personMention = createReactInlineContentSpec(personMentionConfig, {
 });
 
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc() },
+  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention, person: personMention, math },
 });

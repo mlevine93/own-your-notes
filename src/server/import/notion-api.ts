@@ -27,7 +27,7 @@ export type ApiImportProgress = {
 type Node = {
   id: string; // new id in Own Your Notes
   parentId: string | null;
-  kind: 'page' | 'database';
+  kind: 'page' | 'database' | 'synced';
   title: string;
   icon: string | null;
   cover?: string | null;
@@ -532,9 +532,33 @@ export class NotionApiImporter {
           },
         ];
       }
-      case 'column_list':
-      case 'column':
-      case 'synced_block':
+      case 'column_list': {
+        // Notion's columns become ours; a row with fewer than two columns just keeps its blocks.
+        const cols = (await this.kids(b, page, depth)) as Any[];
+        if (cols.length >= 2 && cols.every((c) => c.type === 'column')) return [{ type: 'columns', props: {}, children: cols } as never];
+        return cols.flatMap((c) => (c.type === 'column' ? c.children : [c]));
+      }
+      case 'column': {
+        const inside = await this.kids(b, page, depth);
+        const width = typeof d.width_ratio === 'number' && d.width_ratio > 0 ? d.width_ratio : 1;
+        return [{ type: 'column', props: { width }, children: inside.length ? inside : [{ type: 'paragraph', content: [], children: [] }] } as never];
+      }
+      case 'synced_block': {
+        // Notion's original holds the content; duplicates point at it (synced_from). Both become our
+        // synced block pointing at one shared content page, made the first time either is seen.
+        const origin = d.synced_from?.block_id ? norm(d.synced_from.block_id) : norm(b.id);
+        const id = this.idFor(`synced:${origin}`);
+        if (!this.created.has(id)) {
+          // A duplicate's children are the original's content, when this connection can see it.
+          const inside = await this.kids(b, page, depth);
+          if (!inside.length && d.synced_from) {
+            this.warn(`"${page.title || 'Untitled'}" shows a synced block whose original this connection can't see; share the page that holds it with the connection to bring it over.`);
+            return [];
+          }
+          this.push({ id, parentId: null, kind: 'synced', title: 'Synced block', icon: null, content: inside });
+        }
+        return [{ type: 'synced', props: { sourceId: id }, children: [] } as never];
+      }
       case 'tab':
       case 'template':
       case 'meeting_notes':
@@ -639,7 +663,7 @@ export class NotionApiImporter {
       for (const n of this.nodes) {
         walk(n.content);
         fillTitles(n.content);
-        const parentId = n.id === this.progress.rootId ? null : n.parentId && this.created.has(n.parentId) ? n.parentId : this.progress.rootId;
+        const parentId = n.id === this.progress.rootId || n.kind === 'synced' ? null : n.parentId && this.created.has(n.parentId) ? n.parentId : this.progress.rootId;
         this.store.create({ id: n.id, parentId, kind: n.kind, title: n.title, icon: n.icon, cover: n.cover ?? null, content: n.content, props: n.props ?? null, schema: n.schema ?? null, source: 'import', sourceRef: 'notion-api' });
         if (n.views && n.views.length > 1) this.store.setViews(n.id, n.views);
       }

@@ -80,17 +80,20 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
       parentId,
       template,
       title: typeof b.title === 'string' ? b.title : '',
-      kind: b.kind === 'database' && !template ? 'database' : 'page',
+      kind: template ? 'page' : b.kind === 'database' ? 'database' : b.kind === 'synced' ? 'synced' : 'page',
       props: b.props ?? null,
       content: Array.isArray(b.content) ? b.content : [],
       workspaceId: wsId,
       createdBy: userId,
     });
     // Top-level pages start private unless made in the Workspace section; templates are for everyone.
-    if (!parentId) access.placeNewPage(page.id, userId, template || b.section === 'workspace' ? 'workspace' : 'private');
+    // Synced blocks show up on other people's pages, so they're shared with the workspace too.
+    if (!parentId) access.placeNewPage(page.id, userId, template || b.kind === 'synced' || b.section === 'workspace' ? 'workspace' : 'private');
     return c.json(page, 201);
   });
-  app.get('/api/pages/:id', (c) => {
+  app.get('/api/pages/:id', async (c) => {
+    // ?fresh=1 writes any live-edited words to storage first.
+    if (c.req.query('fresh')) await hooks.flush?.(c.req.param('id'));
     const page = { ...store.get(c.req.param('id')), role: c.get('role' as never) as Role };
     // ?copy=1 is the background copy for offline reading: it doesn't open a live document.
     if (c.req.query('copy')) return c.json(page);
@@ -175,6 +178,10 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
   app.get('/api/templates', (c) => {
     const vis = visible(c);
     return c.json(store.templates().filter((t) => vis.has(t.id)));
+  });
+  app.get('/api/synced', (c) => {
+    const vis = visible(c);
+    return c.json((store.syncedList() as { id: string }[]).filter((t) => vis.has(t.id)));
   });
   // Fill a page from a template. The page's earlier state stays in its History.
   app.post('/api/pages/:id/apply-template', async (c) => {
