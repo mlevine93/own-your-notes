@@ -155,7 +155,8 @@ test('import straight from Notion with an API token (against a stand-in for Noti
   await expect(page.locator('.view-tabs')).toContainText('Board');
   const values = () => page.locator('table').locator('input, select').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
   await expect.poll(values).toContain('Launch site');
-  await expect.poll(values).toContain('In progress');
+  // Status is a real status column now (a pill), not a text box, so check the cell text.
+  await expect(page.locator('table')).toContainText('In progress');
   await expect(page.locator('table')).toContainText('Write copy'); // relation to the other imported database
 });
 

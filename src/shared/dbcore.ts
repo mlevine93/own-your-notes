@@ -55,6 +55,8 @@ export type View = {
   type: ViewType;
   /** board lanes; table/list/gallery groups */
   groupBy?: string;
+  /** keys of groups folded shut in this view (Group.key) */
+  collapsed?: string[];
   /** calendar day / timeline start */
   dateCol?: string;
   /** timeline end (optional; a date range in dateCol also works) */
@@ -297,7 +299,11 @@ export class Computer {
     const tcol = cfg.target === 'title' ? target.schema.find((c) => c.type === 'title') : target.schema.find((c) => c.id === cfg.target);
     if (!tcol) return null;
     const ids: string[] = (Array.isArray(r.props[rel.id]) ? r.props[rel.id] : []).filter((id: string) => this.rowById.has(id));
-    const vals = ids.map((id) => this.value(id, tcol));
+    // Linked rows' own relations show as titles, never as ids.
+    const vals = ids.map((id) => {
+      const v = this.value(id, tcol);
+      return tcol.type === 'relation' && Array.isArray(v) ? v.map((x) => this.rowById.get(String(x))?.title ?? '').filter(Boolean) : v;
+    });
     return aggregate(cfg.fn, vals, kindOf(tcol, this, target));
   }
 }

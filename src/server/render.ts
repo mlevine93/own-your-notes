@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Store, PageRow, Column, PropValue } from './store.js';
 import { Computer, cellText } from '../shared/dbcore.js';
 import { blocksToMarkdown, rewriteUrls, mentionsToLinks, type Block } from './convert.js';
+import { MD_COLUMNS, MD_ROWS } from '../shared/dbblock.js';
 
 export function safeName(title: string): string {
   let s = (title || 'Untitled')
@@ -82,6 +83,73 @@ export function databaseCsv(store: Store, dbId: string): string {
   return '\ufeff' + lines.join('\r\n') + '\r\n';
 }
 
+/** Databases shown in a page through inline database / linked view blocks (for the mirror's change check). */
+export function embeddedDatabases(blocks: Block[], out = new Set<string>()): Set<string> {
+  for (const b of blocks) {
+    if (b.type === 'database' && typeof b.props?.dbId === 'string' && b.props.dbId) out.add(b.props.dbId);
+    if (b.children?.length) embeddedDatabases(b.children, out);
+  }
+  return out;
+}
+
+const txt = (text: string) => ({ type: 'text', text, styles: {} });
+const oneLine = (s: string) => s.replace(/\s*[\r\n]+\s*/g, ' ');
+
+/**
+ * Inline database / linked view blocks, for the Markdown copy: each becomes a link to the database's
+ * CSV (relative to the page, titled with the database title) followed by a table of its rows
+ * (title + up to MD_COLUMNS columns, values as the engine computes them). A database in the trash
+ * or gone becomes a plain line saying so.
+ */
+export function inlineDatabases(store: Store, blocks: Block[], paths: Map<string, string>, fromDir: string): void {
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b.children?.length) inlineDatabases(store, b.children, paths, fromDir);
+    if (b.type !== 'database') continue;
+    const dbId = String(b.props?.dbId ?? '');
+    const row = dbId ? store.row(dbId) : undefined;
+    const children = b.children ?? [];
+    if (!row || row.deleted_at || row.kind !== 'database' || !paths.has(dbId)) {
+      const what = row ? `Database “${row.title || 'Untitled'}” is in the trash.` : 'This database no longer exists.';
+      blocks[i] = { type: 'paragraph', props: {}, content: [{ ...txt(what), styles: { italic: true } }], children };
+      continue;
+    }
+    const { page, rows } = store.database(dbId);
+    const allCols = (page.schema ?? []) as Column[];
+    const title = allCols.find((c) => c.type === 'title');
+    const cols = allCols.filter((c) => c.type !== 'title').slice(0, MD_COLUMNS);
+    const comp = computerFor(store, dbId);
+    const href = encodeURI(path.posix.relative(fromDir, paths.get(dbId)! + '.csv'));
+    const link: Block = {
+      type: 'paragraph',
+      props: {},
+      content: [{ type: 'link', href, content: [txt(page.title || 'Untitled')] }],
+      children,
+    };
+    const shown = rows.slice(0, MD_ROWS);
+    const cell = (s: string) => [txt(oneLine(s))];
+    const table: Block = {
+      type: 'table',
+      props: {},
+      content: {
+        type: 'tableContent',
+        headerRows: 1,
+        columnWidths: [undefined, ...cols.map(() => undefined)],
+        rows: [
+          { cells: [cell(title?.name || 'Name'), ...cols.map((c) => cell(c.name))] },
+          ...shown.map((r) => ({ cells: [cell(r.title || 'Untitled'), ...cols.map((c) => cell(colText(store, c, comp.value(r.id, c), comp)))] })),
+        ],
+      },
+      children: [],
+    };
+    const more: Block[] = rows.length > shown.length
+      ? [{ type: 'paragraph', props: {}, content: [txt(`${rows.length - shown.length} more rows in the CSV.`)], children: [] }]
+      : [];
+    blocks.splice(i, 1, link, table, ...more);
+    i += 1 + more.length;
+  }
+}
+
 /**
  * Render one page to Markdown with YAML front matter.
  * fileHref maps a file id to a path relative to this page's folder.
@@ -96,6 +164,7 @@ export async function pageMarkdown(
   const myPath = paths.get(id)!;
   const fromDir = path.posix.dirname(myPath);
   const content = structuredClone(page.content) as Block[];
+  inlineDatabases(store, content, paths, fromDir);
   mentionsToLinks(content, (pid) => {
     const r = store.row(pid);
     return r && !r.deleted_at ? r.title : undefined;

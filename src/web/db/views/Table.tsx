@@ -1,54 +1,147 @@
-import { open, type ViewProps } from '../shared';
+import { Fragment, useMemo } from 'react';
+import { ROLLUP_FNS, aggregate, groupRows, groupable, isComputed, kindOf, NO_VALUE, type Column, type Kind, type RollupFn } from '../../../shared/dbcore';
+import { open, shownCols, type Row, type ViewProps } from '../shared';
 import { Cell, CellInput } from '../cells';
+import { calcFns, calcText } from '../FilterBar';
+import '../toolbar.css';
 
 /* ---------- table ---------- */
 
-export function TableView({ schema, rows, view, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp }: ViewProps) {
-  const sort = view.sorts?.[0] ?? view.sort ?? null;
+export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp }: ViewProps) {
+  const allValues = (colId: string) => db.rows.map((x) => x.props[colId]);
+  const sorts = view.sorts?.length ? view.sorts : view.sort ? [view.sort] : [];
   const onSort = (col: string) => {
-    const s = sort;
+    const s = sorts.length === 1 ? sorts[0] : sorts.find((x) => x.col === col) ?? null;
     const next = s?.col === col ? (s.dir === 1 ? { col, dir: -1 as const } : null) : { col, dir: 1 as const };
     patchView({ sort: null, sorts: next ? [next] : [] });
   };
+  const cols = shownCols(schema, view);
+  const kinds = useMemo(() => new Map(schema.map((c) => [c.id, kindOf(c, comp, db)])), [schema, comp, db]);
+  const kindOfId = (c: Column): Kind => kinds.get(c.id) ?? 'text';
+  const calcs = view.calcs ?? {};
+  const hasCalcs = cols.some((c) => calcs[c.id]);
+  const setCalc = (colId: string, fn: RollupFn | '') => {
+    const next = { ...calcs };
+    if (fn) next[colId] = fn;
+    else delete next[colId];
+    patchView({ calcs: next });
+  };
+
+  const groupCol = view.groupBy ? schema.find((c) => c.id === view.groupBy && groupable(c, false)) : undefined;
+  const groups = useMemo(
+    () => (groupCol ? groupRows(groupCol, rows, comp).filter((g) => g.rows.length || g.key !== NO_VALUE) : null),
+    [groupCol, rows, comp],
+  );
+  const collapsed = new Set(view.collapsed ?? []);
+  const toggle = (key: string) => patchView({ collapsed: collapsed.has(key) ? [...collapsed].filter((k) => k !== key) : [...collapsed, key] });
+
+  const rowEl = (r: Row) => (
+    <tr key={r.id}>
+      {cols.map((c) => (
+        <td key={c.id} className={c.type === 'number' ? 'num' : ''}>
+          {c.type === 'title' ? (
+            <div className="title-cell">
+              <CellInput value={r.title} onCommit={(v) => saveRow(r.id, { title: v })} placeholder="Untitled" />
+              <a className="open" href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>Open</a>
+            </div>
+          ) : (
+            <Cell col={c} value={comp.value(r.id, c)} onCommit={(v) => saveRow(r.id, { props: { [c.id]: v } })} tree={tree} onAddOption={onAddOption} rowId={r.id} comp={comp} allValues={allValues(c.id)} />
+          )}
+        </td>
+      ))}
+    </tr>
+  );
+  const calcValue = (c: Column, rs: Row[], fn: RollupFn) => calcText(fn, aggregate(fn, rs.map((r) => comp.value(r.id, c)), kindOfId(c)), c);
+  const fnLabel = (fn: RollupFn) => ROLLUP_FNS.find((f) => f.v === fn)?.label ?? fn;
+
   return (
     <>
       <div className="table-scroll">
         <table className="db-table">
           <thead>
             <tr>
-              {schema.map((c) => (
-                <th key={c.id} scope="col">
-                  <button className="th-btn" onClick={() => onSort(c.id)} title="Sort">
-                    {c.name}
-                    {sort?.col === c.id ? (sort.dir === 1 ? ' ↑' : ' ↓') : ''}
-                  </button>
-                  <button className="th-edit" aria-label={`Edit column ${c.name}`} onClick={() => onEditCol(c)}>⋯</button>
-                </th>
-              ))}
+              {cols.map((c) => {
+                const si = sorts.findIndex((s) => s.col === c.id);
+                const s = sorts[si];
+                return (
+                  <th key={c.id} scope="col">
+                    <button className="th-btn" onClick={() => onSort(c.id)} title="Sort">
+                      {c.name}
+                      {s ? (s.dir === 1 ? ' ↑' : ' ↓') : ''}
+                      {s && sorts.length > 1 ? <sup className="th-sortn">{si + 1}</sup> : null}
+                    </button>
+                    <button className="th-edit" aria-label={`Edit column ${c.name}`} onClick={() => onEditCol(c)}>⋯</button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.id}>
-                {schema.map((c) => (
-                  <td key={c.id} className={c.type === 'number' ? 'num' : ''}>
-                    {c.type === 'title' ? (
-                      <div className="title-cell">
-                        <CellInput value={r.title} onCommit={(v) => saveRow(r.id, { title: v })} placeholder="Untitled" />
-                        <a className="open" href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>Open</a>
-                      </div>
-                    ) : (
-                      <Cell col={c} value={comp.value(r.id, c)} onCommit={(v) => saveRow(r.id, { props: { [c.id]: v } })} tree={tree} onAddOption={onAddOption} />
-                    )}
+          {groups && groupCol ? (
+            groups.map((g) => {
+              const shut = collapsed.has(g.key);
+              const value = g.key === NO_VALUE || isComputed(groupCol) ? null : g.value;
+              return (
+                <tbody key={g.key} className="tg-body" data-group={g.label}>
+                  <tr className="tg-head">
+                    <th colSpan={cols.length} scope="rowgroup">
+                      <button className="tg-toggle" aria-expanded={!shut} onClick={() => toggle(g.key)}>
+                        <span className="tg-caret" aria-hidden="true">{shut ? '▸' : '▾'}</span>
+                        <span className="tg-name">{g.label || `No ${groupCol.name}`}</span>
+                        <span className="tg-count">{g.rows.length}</span>
+                      </button>
+                    </th>
+                  </tr>
+                  {!shut && g.rows.map(rowEl)}
+                  {!shut && hasCalcs && (
+                    <tr className="tg-calc">
+                      {cols.map((c) => (
+                        <td key={c.id} className={c.type === 'number' ? 'num' : ''}>
+                          {calcs[c.id] ? <span className="tf-val"><span className="tf-fn">{fnLabel(calcs[c.id])}</span> {calcValue(c, g.rows, calcs[c.id])}</span> : null}
+                        </td>
+                      ))}
+                    </tr>
+                  )}
+                  {!shut && (
+                    <tr className="tg-new">
+                      <td colSpan={cols.length}>
+                        <button
+                          className="btn-quiet"
+                          aria-label={`New row in ${g.label || `No ${groupCol.name}`}`}
+                          onClick={() => void addRow(value === null || value === undefined ? {} : { [groupCol.id]: value })}
+                        >
+                          + New
+                        </button>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              );
+            })
+          ) : (
+            <tbody>{rows.map(rowEl)}</tbody>
+          )}
+          <tfoot>
+            <tr className="tf-row">
+              {cols.map((c) => {
+                const fn = calcs[c.id];
+                const opts = calcFns(kindOfId(c));
+                return (
+                  <td key={c.id} className={fn ? 'tf-cell set' : 'tf-cell'}>
+                    <span className="tf-val" aria-hidden="true">
+                      {fn ? <><span className="tf-fn">{fnLabel(fn)}</span> {calcValue(c, rows, fn)}</> : <span className="tf-hint">Calculate</span>}
+                    </span>
+                    <select className="tf-pick" aria-label={`Calculate ${c.name}`} value={fn ?? ''} onChange={(e) => setCalc(c.id, e.target.value as RollupFn | '')}>
+                      <option value="">None</option>
+                      {opts.map((f) => <option key={f.v} value={f.v}>{f.label}</option>)}
+                    </select>
                   </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
+                );
+              })}
+            </tr>
+          </tfoot>
         </table>
       </div>
       <button className="btn-secondary add-row" onClick={() => void addRow()}>New row</button>
     </>
   );
 }
-

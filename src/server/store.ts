@@ -326,9 +326,17 @@ export class Store extends EventEmitter {
       for (const c of schema) {
         if (c.type !== 'relation') {
           delete c.twoWay;
+          // A two-way relation turned into another type: the other side becomes one-way.
+          const was = old.find((o) => o.id === c.id);
+          if (was?.type === 'relation' && was.backCol) {
+            this.editSchema(was.relation!, id, schema, (cols) => cols.map((o) => (o.id === was.backCol ? { ...o, backCol: undefined } : o)));
+            delete c.backCol;
+          }
           continue;
         }
         const was = old.find((o) => o.id === c.id);
+        // A client that hasn't seen the pairing yet asks again: keep the existing pair, don't make a second one.
+        if (c.twoWay && !c.backCol && was?.backCol && was.relation === c.relation) c.backCol = was.backCol;
         // Two-way switched off or pointed elsewhere: the other side becomes a plain one-way relation.
         if (was?.backCol && (c.relation !== was.relation || (!c.twoWay && !c.backCol))) {
           this.editSchema(was.relation!, id, schema, (cols) => cols.map((o) => (o.id === was.backCol ? { ...o, backCol: undefined } : o)));

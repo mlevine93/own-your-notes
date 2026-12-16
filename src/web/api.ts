@@ -80,7 +80,7 @@ export const api = {
   search: (q: string) => req<{ id: string; title: string; kind: string; snippet: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}`),
   database: (id: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[] }>('GET', `/api/databases/${id}`),
   setSchema: (id: string, schema: Column[]) => req('PUT', `/api/databases/${id}/schema`, { schema }),
-  setViews: (id: string, views: View[]) => req('PUT', `/api/databases/${id}/views`, { views }),
+  setViews: (id: string, views: View[], keepalive = false) => req('PUT', `/api/databases/${id}/views`, { views }, { keepalive }),
   status: () => req<any>('GET', '/api/status'),
   snapshot: () => req<{ name: string }>('POST', '/api/snapshots'),
   importNotion: (file: File) => req<any>('POST', '/api/import/notion', file),

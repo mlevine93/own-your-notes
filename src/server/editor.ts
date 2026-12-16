@@ -6,6 +6,7 @@ import { mentionConfig } from '../shared/mention.js';
 import { calloutConfig } from '../shared/callout.js';
 import { equationConfig, inlineMathConfig } from '../shared/math.js';
 import { tocConfig } from '../shared/toc.js';
+import { dbBlockConfig } from '../shared/dbblock.js';
 
 const mention = createInlineContentSpec(mentionConfig, {
   render: (ic) => {
@@ -66,8 +67,23 @@ const toc = createBlockSpec(tocConfig, {
   render: () => ({ dom: getDocument().createElement('div') as unknown as HTMLElement }),
 });
 
+// An inline database / linked view. The Markdown copy (render.ts pageMarkdown) replaces it with a link
+// to the database's CSV and a table of its rows; anywhere else it is a link to the database.
+const database = createBlockSpec(dbBlockConfig, {
+  render: (block) => {
+    const doc = getDocument();
+    const p = doc.createElement('p');
+    const a = doc.createElement('a');
+    a.setAttribute('href', `/p/${block.props.dbId}`);
+    a.setAttribute('data-database', block.props.dbId);
+    a.textContent = 'Database';
+    p.appendChild(a);
+    return { dom: p as unknown as HTMLElement };
+  },
+});
+
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc() },
+  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), database: database() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention, math },
 });
 

@@ -8,11 +8,20 @@ import { ViewEditor } from './ViewEditor';
 import { TableView } from './views/Table';
 import { BoardView } from './views/Board';
 import { CalendarView } from './views/Calendar';
+import { ListView } from './views/List';
+import { GalleryView } from './views/Gallery';
+import { TimelineView } from './views/Timeline';
+import { ChartView } from './views/Chart';
+import { FilterBar, FilterChips, countRules } from './FilterBar';
+import { SortMenu } from './SortMenu';
+import { PropertiesMenu, GroupControl } from './PropertiesMenu';
+import { kindOf } from '../../shared/dbcore';
 
 /** Views offered in "+ Add view", in menu order. */
-const ADDABLE: ViewType[] = ['table', 'board', 'calendar'];
+const ADDABLE: ViewType[] = ['table', 'board', 'calendar', 'list', 'gallery', 'timeline', 'chart'];
 
-export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: TreeItem[]; onTreeChange: () => void }) {
+/** inline: shown inside another page (an inline database or linked view block). */
+export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: string; tree: TreeItem[]; onTreeChange: () => void; inline?: boolean }) {
   const [schema, setSchema] = useState<Column[]>([]);
   const [views, setViews] = useState<View[]>([]);
   const [viewId, setViewIdState] = useState<string>(() => localStorage.getItem(`oyn:view:${id}`) ?? '');
@@ -27,6 +36,9 @@ export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: Tre
   const [editCol, setEditCol] = useState<Column | null>(null);
   const [editView, setEditView] = useState<View | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  /** the toolbar panel that is open: filters, sorts or properties */
+  const [panel, setPanel] = useState<'filter' | 'sort' | 'props' | null>(null);
+  const togglePanel = (p: 'filter' | 'sort' | 'props') => setPanel((cur) => (cur === p ? null : p));
 
   const load = () =>
     api.database(id).then((d) => {
@@ -47,13 +59,32 @@ export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: Tre
 
   // Views save straight away, except filter typing, which waits for a pause.
   const viewTimer = useRef<number | undefined>(undefined);
+  const pendingViews = useRef<View[] | null>(null);
+  const sendViews = (next: View[], keepalive = false) => {
+    pendingViews.current = null;
+    api.setViews(id, next, keepalive).catch((e) => setErr((e as Error).message));
+  };
+  // Clicks save at once; typing in the search box waits for a pause. A waiting change is still sent
+  // if the tab closes or the person leaves this database first.
   const saveViews = (next: View[], wait = 0) => {
     setViews(next);
     window.clearTimeout(viewTimer.current);
-    viewTimer.current = window.setTimeout(() => {
-      api.setViews(id, next).catch((e) => setErr((e as Error).message));
-    }, wait);
+    if (!wait) return sendViews(next);
+    pendingViews.current = next;
+    viewTimer.current = window.setTimeout(() => sendViews(next), wait);
   };
+  useEffect(() => {
+    const flush = () => {
+      window.clearTimeout(viewTimer.current);
+      if (pendingViews.current) sendViews(pendingViews.current, true);
+    };
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id]);
   const patchView = (p: Partial<View>, wait = 0) => view && saveViews(views.map((v) => (v.id === view.id ? { ...v, ...p } : v)), wait);
 
   // Rows of linked databases that point back at this one see this database's live edits too.
@@ -111,6 +142,8 @@ export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: Tre
     setSchema(next);
     try {
       await api.setSchema(id, next);
+      // The server may have paired a two-way relation (new column ids on both sides); use its version.
+      if (next.some((c) => c.type === 'relation') || next.length !== schema.length) await load();
     } catch (e) {
       setErr((e as Error).message);
       void load();
@@ -121,8 +154,14 @@ export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: Tre
   const addView = (type: View['type']) => {
     setAddOpen(false);
     const v: View = { id: newId('v'), name: VIEW_LABEL[type], type };
-    if (type === 'board') v.groupBy = schema.find((c) => c.type === 'select')?.id ?? schema.find((c) => c.type === 'checkbox')?.id;
-    if (type === 'calendar') v.dateCol = schema.find((c) => c.type === 'date')?.id;
+    const first = (...types: Column['type'][]) => types.map((t) => schema.find((c) => c.type === t)?.id).find(Boolean);
+    if (type === 'board') v.groupBy = first('status', 'select', 'checkbox', 'person', 'multi_select');
+    if (type === 'calendar') v.dateCol = first('date');
+    if (type === 'timeline') {
+      v.dateCol = first('date');
+      v.scale = 'week';
+    }
+    if (type === 'chart') v.chart = { kind: 'bar', x: first('status', 'select', 'multi_select', 'checkbox', 'person') ?? '', agg: 'count' };
     saveViews([...views, v]);
     setViewId(v.id);
   };
@@ -144,7 +183,7 @@ export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: Tre
   });
 
   return (
-    <section className="db" aria-label="Database">
+    <section className={inline ? 'db inline' : 'db'} aria-label={inline ? `Database ${title || 'Untitled'}` : 'Database'}>
       <div className="view-tabs" role="tablist" aria-label="Views">
         {views.map((v) => (
           <button key={v.id} role="tab" aria-selected={v.id === view?.id} className={v.id === view?.id ? 'on' : ''} onClick={() => setViewId(v.id)} onDoubleClick={() => setEditView(v)}>
@@ -165,8 +204,34 @@ export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: Tre
       <div className="db-tools">
         <input className="field" placeholder="Filter rows" value={view?.filter ?? ''} onChange={(e) => patchView({ filter: e.target.value }, 600)} aria-label="Filter rows" />
         <span className="muted">{shown.length} of {rows.length} rows</span>
+        {view && (
+          <>
+            <button className={panel === 'filter' || countRules(view.where) ? 'btn-quiet tb-btn on' : 'btn-quiet tb-btn'} aria-expanded={panel === 'filter'} onClick={() => togglePanel('filter')}>
+              Filter{countRules(view.where) ? <span className="tb-count">{countRules(view.where)}</span> : null}
+            </button>
+            <button className={panel === 'sort' || view.sorts?.length || view.sort ? 'btn-quiet tb-btn on' : 'btn-quiet tb-btn'} aria-expanded={panel === 'sort'} onClick={() => togglePanel('sort')}>
+              Sort{view.sorts?.length || view.sort ? <span className="tb-count">{view.sorts?.length || 1}</span> : null}
+            </button>
+            {view.type === 'table' && <GroupControl schema={schema} value={view.groupBy} onChange={(g) => patchView({ groupBy: g, collapsed: [] })} />}
+            <button className={panel === 'props' || view.hidden?.length ? 'btn-quiet tb-btn on' : 'btn-quiet tb-btn'} aria-expanded={panel === 'props'} onClick={() => togglePanel('props')}>
+              Properties
+            </button>
+          </>
+        )}
         <button className="btn-secondary" onClick={() => setEditCol({ id: newId('c'), name: '', type: 'text' })}>Add column</button>
         {view && <button className="btn-quiet" onClick={() => setEditView(view)}>View settings</button>}
+        {view && panel !== 'filter' && (
+          <FilterChips where={view.where} schema={schema} kindOfCol={(c) => kindOf(c, comp, db)} onOpen={() => setPanel('filter')} />
+        )}
+        {view && panel === 'filter' && (
+          <FilterBar where={view.where} schema={schema} kindOfCol={(c) => kindOf(c, comp, db)} onChange={(w, wait) => patchView({ where: w }, wait)} onClose={() => setPanel(null)} />
+        )}
+        {view && panel === 'sort' && (
+          <SortMenu schema={schema} sorts={view.sorts?.length ? view.sorts : view.sort ? [view.sort] : []} onChange={(s) => patchView({ sorts: s, sort: null })} onClose={() => setPanel(null)} />
+        )}
+        {view && panel === 'props' && (
+          <PropertiesMenu schema={schema} hidden={view.hidden ?? []} onChange={(h) => patchView({ hidden: h })} onClose={() => setPanel(null)} />
+        )}
       </div>
       {err && <div className="error-banner" role="alert">{err} <button className="link" onClick={() => setErr(null)}>Dismiss</button></div>}
 
@@ -177,6 +242,8 @@ export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: Tre
           col={editCol}
           tree={tree}
           dbId={id}
+          db={db}
+          related={related}
           isNew={!schema.some((c) => c.id === editCol.id)}
           onClose={() => setEditCol(null)}
           onSave={(c) => {
@@ -194,6 +261,8 @@ export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: Tre
         <ViewEditor
           view={editView}
           schema={schema}
+          comp={comp}
+          db={db}
           canRemove={views.length > 1}
           onClose={() => setEditView(null)}
           onSave={(v) => {
@@ -219,6 +288,14 @@ function ViewBody(p: ViewProps) {
       return <BoardView {...p} />;
     case 'calendar':
       return <CalendarView {...p} />;
+    case 'list':
+      return <ListView {...p} />;
+    case 'gallery':
+      return <GalleryView {...p} />;
+    case 'timeline':
+      return <TimelineView {...p} />;
+    case 'chart':
+      return <ChartView {...p} />;
     default:
       return <TableView {...p} />;
   }

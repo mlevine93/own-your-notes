@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from './store.js';
 import type { Files } from './files.js';
-import { layout, pageMarkdown, databaseCsv } from './render.js';
+import { layout, pageMarkdown, databaseCsv, embeddedDatabases } from './render.js';
 
 export function atomicWrite(file: string, data: string | Buffer) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -103,7 +103,14 @@ export class Mirror {
     for (const [id, rel] of paths) {
       const row = this.store.row(id)!;
       const parent = row.parent_id ? this.store.row(row.parent_id) : undefined;
-      const dbSig = row.kind === 'database' ? sigOf(id) : parent?.kind === 'database' ? sigOf(parent.id) : '';
+      let dbSig = row.kind === 'database' ? sigOf(id) : parent?.kind === 'database' ? sigOf(parent.id) : '';
+      // Inline databases in a page are written into its Markdown as tables, so they count too.
+      if (row.kind === 'page') {
+        const head = db.prepare('SELECT content FROM revisions WHERE page_id = ? AND rev_no = ?').get(id, row.head_rev) as { content: string } | undefined;
+        if (head?.content.includes('"database"')) {
+          for (const e of embeddedDatabases(JSON.parse(head.content))) if (this.store.row(e)?.kind === 'database') dbSig += ':' + sigOf(e);
+        }
+      }
       const sig = `${row.updated_at}:${layoutSig}${dbSig ? ':' + dbSig : ''}`;
       const prev = known.get(id);
       const ext = row.kind === 'database' ? '.csv' : '.md';
