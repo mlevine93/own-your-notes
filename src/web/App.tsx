@@ -145,6 +145,8 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       // Search: Cmd/Ctrl+K, and Cmd/Ctrl+P like Notion (instead of printing).
+      // With text selected in a page, the editor's own Cmd/Ctrl+K (add a link, as in Notion) has already run.
+      if (key === 'k' && e.defaultPrevented) return;
       if ((key === 'k' || key === 'p') && !e.shiftKey) {
         e.preventDefault();
         setSearchOpen(true);

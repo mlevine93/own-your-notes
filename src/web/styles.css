@@ -760,3 +760,6 @@ button.rel-cell:hover { background: var(--accent-tint); }
   .bn-formatting-toolbar { max-width: calc(100vw - 16px); overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
   .bn-formatting-toolbar::-webkit-scrollbar { display: none; }
 }
+/* Touch screens have no keyboard shortcuts to show in the / menu, and the page tools stay one word per line. */
+@media (hover: none) { .bn-mt-suggestion-menu-item-section[data-position="right"] { display: none; } }
+@media (max-width: 640px) { .head-actions { flex-wrap: wrap; } .head-actions .btn-quiet { white-space: nowrap; } }
