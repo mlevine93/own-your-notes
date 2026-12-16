@@ -8,6 +8,7 @@ import type {
   DataSourceObjectResponse,
   DatabaseObjectResponse,
   RichTextItemResponse,
+  CommentObjectResponse,
 } from '@notionhq/client';
 
 type Common = 'parent' | 'object' | 'id' | 'created_time' | 'created_by' | 'last_edited_time' | 'last_edited_by' | 'has_children' | 'in_trash' | 'archived';
@@ -39,6 +40,7 @@ const T0 = '2026-11-01T10:00:00.000Z';
 const dana = { object: 'user' as const, id: user.id, type: 'person' as const, person: { email: 'dana@example.com' }, name: 'Dana', avatar_url: null };
 export const SAM_ID = dash('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'); // GET /v1/users/{id} answers with a name
 export const GHOST_ID = dash('cccccccccccccccccccccccccccccccc'); // GET /v1/users/{id} answers 404 (no user info capability / left)
+export const DANA_ID = dash('dddddddddddddddddddddddddddddddd'); // GET /v1/users/{id} answers with Dana's email
 export const LAUNCH_CREATED = '2025-03-04T09:15:00.000Z';
 export const LAUNCH_EDITED = '2026-11-20T16:40:00.000Z';
 
@@ -286,11 +288,28 @@ export function makeWorkspace(fileBase: string) {
     } as DatabaseObjectResponse]),
   );
 
-  return { blocks, pages, dataSources, databases, projectRows, taskRows };
+  // Open comments, as GET /v1/comments?block_id= lists them. A discussion on the wiki page with a reply,
+  // one on a database row by someone Notion won't describe, and one on a block (not read).
+  const comment = (parent: string, discussion: string, by: string, name: string | null, text: string, at: string, onBlock = false): CommentObjectResponse => ({
+    object: 'comment', id: dash(`c${String(++n).padStart(31, '0')}`),
+    parent: onBlock ? { type: 'block_id', block_id: dash(parent) } : { type: 'page_id', page_id: dash(parent) },
+    discussion_id: dash(discussion), created_time: at, last_edited_time: at, created_by: { object: 'user', id: by },
+    rich_text: [rt(text)], display_name: { type: 'user', resolved_name: name }, original_content_deleted: false, has_pending_attachments: false,
+  });
+  const comments = new Map<string, CommentObjectResponse[]>([
+    [ID.wiki, [
+      comment(ID.wiki, 'e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1', SAM_ID, 'Sam', 'Added it, see the Holidays section.', '2026-11-02T09:30:00.000Z'),
+      comment(ID.wiki, 'e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1', DANA_ID, 'Dana', 'Can we add the holiday calendar?', '2026-11-02T09:00:00.000Z'),
+      comment(ID.wiki, 'e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2', SAM_ID, 'Sam', 'On a block, not the page', '2026-11-02T10:00:00.000Z', true),
+    ]],
+    [ID.launch, [comment(ID.launch, 'e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3', GHOST_ID, 'Ghost Writer', 'Is the ship date firm?', '2026-11-03T12:00:00.000Z')]],
+  ]);
+
+  return { blocks, pages, dataSources, databases, projectRows, taskRows, comments };
 }
 
 /** Serves the fake workspace. Paginates with page_size like Notion, and answers the first search with a 429 once. */
-export function fakeNotion(fileBase = 'https://files.fake-notion.test', token = 'ntn_testtesttesttesttesttest') {
+export function fakeNotion(fileBase = 'https://files.fake-notion.test', token = 'ntn_testtesttesttesttesttest', opts: { noCommentAccess?: boolean } = {}) {
   const ws = makeWorkspace(fileBase);
   const calls: string[] = [];
   let limited = false;
@@ -321,6 +340,11 @@ export function fakeNotion(fileBase = 'https://files.fake-notion.test', token = 
     const notFound = () => json({ object: 'error', status: 404, code: 'object_not_found', message: 'Could not find it.' }, 404);
 
     if (p[0] === 'users' && p[1] === 'me') return json({ object: 'user', id: user.id, type: 'bot', bot: {}, name: 'Own Your Notes import' });
+    if (p[0] === 'users' && p[1] === DANA_ID) return json({ object: 'user', id: DANA_ID, type: 'person', person: { email: 'dana@example.com' }, name: 'Dana', avatar_url: null });
+    if (p[0] === 'comments') {
+      if (opts.noCommentAccess) return json({ object: 'error', status: 403, code: 'restricted_resource', message: 'Insufficient permissions for this endpoint.' }, 403);
+      return list(ws.comments.get(k(url.searchParams.get('block_id') ?? '')) ?? [], url);
+    }
     if (p[0] === 'users' && p[1] === SAM_ID) return json({ object: 'user', id: SAM_ID, type: 'person', person: {}, name: 'Sam', avatar_url: null });
     if (p[0] === 'users') return notFound();
     if (p[0] === 'search') {

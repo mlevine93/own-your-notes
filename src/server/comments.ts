@@ -87,6 +87,8 @@ export class Comments {
 
   private person(id: string | null): Person | null {
     if (!id) return null;
+    // Imported from Notion, by someone without an account here.
+    if (id.startsWith('notion:')) return { id, name: id.slice('notion:'.length) || 'Notion user', color: '#5f6b73' };
     const u = this.access.user(id);
     if (!u) return { id, name: 'Someone', color: '#5f6b73' };
     const p = this.access.publicUser(u);

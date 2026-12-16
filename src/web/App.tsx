@@ -726,6 +726,7 @@ function ImportReportCard({ report, title }: { report: any; title: string }) {
         <li>{report.databases} databases with {report.rows} rows</li>
         {report.inlineDatabases > 0 && <li>{report.inlineDatabases} shown inside their page, as in Notion</li>}
         <li>{report.attachments} images and files</li>
+        {report.comments > 0 && <li>{report.comments === 1 ? '1 comment' : `${report.comments} comments`}, under each page's Discussion</li>}
       </ul>
       {report.warnings?.length > 0 && (
         <details>

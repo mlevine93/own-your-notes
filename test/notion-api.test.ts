@@ -393,3 +393,35 @@ describe('Notion API: verification and place properties', async () => {
     expect(props('Hire designer')[cols.Office.id]).toBeNull();
   });
 });
+
+describe('Notion comments from the API', () => {
+  it('brings open page comments over as threads, by the matching account or under the Notion name', async () => {
+    const { store, files } = setup();
+    store.db.prepare("INSERT INTO users (id, email, name, created_at) VALUES ('u-dana', 'dana@example.com', 'Dana here', 1)").run();
+    const notion = fakeNotion();
+    const report = await new NotionApiImporter(store, files, notion.token, { fetch: notion.fetch, retryDelayMs: 1 }).run();
+    expect(report.comments).toBe(3);
+    const wiki = byTitle(store, 'Team wiki')!;
+    const threads = store.db.prepare('SELECT * FROM comment_threads WHERE page_id = ?').all(wiki.id) as any[];
+    expect(threads).toHaveLength(1);
+    expect(threads[0]).toMatchObject({ block_id: null, created_by: 'u-dana', created_at: Date.parse('2026-11-02T09:00:00.000Z') });
+    const cs = store.db.prepare('SELECT author_id, body FROM comments WHERE thread_id = ? ORDER BY created_at').all(threads[0].id);
+    expect(cs).toEqual([
+      { author_id: 'u-dana', body: 'Can we add the holiday calendar?' },
+      { author_id: 'notion:Sam', body: 'Added it, see the Holidays section.' },
+    ]);
+    const launch = store.db.prepare("SELECT id FROM pages WHERE title = 'Launch site'").get() as { id: string };
+    const row = store.db.prepare('SELECT c.author_id, c.body FROM comments c JOIN comment_threads t ON t.id = c.thread_id WHERE t.page_id = ?').all(launch.id);
+    expect(row).toEqual([{ author_id: 'notion:Ghost Writer', body: 'Is the ship date firm?' }]);
+    expect(JSON.stringify(store.db.prepare('SELECT body FROM comments').all())).not.toContain('On a block');
+  });
+
+  it("without Notion's comment capability: warns once, imports everything else", async () => {
+    const { store, files } = setup();
+    const notion = fakeNotion(undefined, undefined, { noCommentAccess: true });
+    const report = await new NotionApiImporter(store, files, notion.token, { fetch: notion.fetch, retryDelayMs: 1 }).run();
+    expect(report).toMatchObject({ phase: 'done', pages: 2, rows: 5 });
+    expect(report.warnings.filter((w) => /comments/.test(w))).toHaveLength(1);
+    expect(notion.calls.filter((c) => c.endsWith('/v1/comments'))).toHaveLength(1);
+  });
+});

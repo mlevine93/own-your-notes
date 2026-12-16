@@ -23,6 +23,8 @@ export type ApiImportProgress = {
   attachments: number;
   /** Databases placed inside their page, as in Notion. */
   inlineDatabases?: number;
+  /** Notion comments brought over */
+  comments?: number;
   warnings: string[];
   rootId: string | null;
   /** Per database: what each Notion property became here. */
@@ -51,7 +53,11 @@ type Node = {
   /** rows: the accounts here of Notion's "Created by" / "Last edited by" people, when their email matches one */
   createdBy?: string | null;
   editedBy?: string | null;
+  /** Notion's open comments on the page itself, oldest first */
+  comments?: NotionComment[];
 };
+
+type NotionComment = { discussion: string; authorId: string; body: string; at: number };
 
 type Meta = { notionType: string; notionId: string; config: Any; dsId: string; note?: string };
 
@@ -100,6 +106,8 @@ export class NotionApiImporter {
   private people = new Map<string, string>(); // user id -> name
   private warnedPeople = false;
   private skipped = new Map<string, string[]>(); // database id -> button columns left out
+  private noComments = false; // the connection can't read comments: stop asking
+  private commenters = new Map<string, string>(); // Notion user id -> account id here, or 'notion:<name>'
 
   constructor(
     private store: Store,
@@ -231,6 +239,7 @@ export class NotionApiImporter {
     this.push(node);
     node.cover = await this.coverOf(page.cover, notionId);
     node.content = await this.readBlocks(notionId, node);
+    await this.readComments(notionId, node);
     this.progress.pages++;
   }
 
@@ -335,6 +344,7 @@ export class NotionApiImporter {
         rowNode.props![col.id] = await this.value(row.id, v);
       }
       rowNode.content = await this.readBlocks(row.id, rowNode);
+      await this.readComments(row.id, rowNode);
       this.progress.rows++;
     }
   }
@@ -397,6 +407,53 @@ export class NotionApiImporter {
         // anything we don't have yet is kept as text
         return { id, name, type: 'text' };
     }
+  }
+
+  /**
+   * Open comments on the page itself (Notion's API lists only unresolved ones, and only for the page or
+   * block asked about; comments on single blocks inside the page are not read, to keep imports fast).
+   */
+  private async readComments(notionId: string, node: Node) {
+    if (this.noComments) return;
+    let list: Any[];
+    try {
+      list = await this.all<Any>((start_cursor) => this.client.comments.list({ block_id: notionId, start_cursor, page_size: 100 }) as never);
+    } catch (e) {
+      if (APIResponseError.isAPIResponseError(e) && e.status === 403) {
+        this.noComments = true;
+        this.warn("Notion didn't share comments with this connection (it needs the capability to read comments), so comments weren't brought over.");
+      } else this.warn(`Couldn't read the comments on "${node.title || 'Untitled'}" (${explain(e)}).`);
+      return;
+    }
+    const out: NotionComment[] = [];
+    for (const c of list) {
+      if (c?.object !== 'comment' || c.parent?.type === 'block_id') continue;
+      const body = plain(c.rich_text).trim().slice(0, 10_000);
+      if (!body) continue;
+      out.push({ discussion: norm(c.discussion_id ?? c.id), authorId: await this.commenter(c), body, at: Date.parse(c.created_time) || Date.now() });
+    }
+    if (out.length) node.comments = out.sort((a, b) => a.at - b.at);
+  }
+
+  /** Someone with an account here (same email) writes the comment as themselves; anyone else keeps Notion's name. */
+  private async commenter(c: Any): Promise<string> {
+    const uid = c.created_by?.id as string | undefined;
+    if (uid && this.commenters.has(uid)) return this.commenters.get(uid)!;
+    let email: string | null = typeof c.created_by?.person?.email === 'string' ? c.created_by.person.email : null;
+    let name: string | null = c.display_name?.resolved_name ?? c.created_by?.name ?? null;
+    if (uid && !email) {
+      try {
+        const u = (await this.client.users.retrieve({ user_id: uid })) as Any;
+        email = typeof u?.person?.email === 'string' ? u.person.email : null;
+        name = name ?? u?.name ?? null;
+      } catch {
+        // no "read user information" capability, or the person left the workspace
+      }
+    }
+    const ref = email ? this.store.personRef(email) : null;
+    const id = ref && isUserRef(ref) ? ref.slice(USER_PREFIX.length) : `notion:${(name ?? (uid ? await this.personName(c.created_by) : 'Notion user')).slice(0, 100)}`;
+    if (uid) this.commenters.set(uid, id);
+    return id;
   }
 
   private async personName(u: Any): Promise<string> {
@@ -950,7 +1007,30 @@ export class NotionApiImporter {
         });
         if (n.views && n.views.length > 1) this.store.setViews(n.id, n.views);
       }
+      this.writeComments();
     })();
+  }
+
+  /** Notion's discussions become threads on the page's Discussion, each comment with its author and time. */
+  private writeComments() {
+    const db = this.store.db;
+    if (!db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'comment_threads'`).get()) return;
+    const thread = db.prepare('INSERT INTO comment_threads (id, page_id, block_id, quote, created_by, created_at) VALUES (?, ?, NULL, NULL, ?, ?)');
+    const comment = db.prepare('INSERT INTO comments (id, thread_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)');
+    for (const n of this.nodes) {
+      if (!n.comments?.length) continue;
+      const threads = new Map<string, string>();
+      for (const c of n.comments) {
+        let tid = threads.get(c.discussion);
+        if (!tid) {
+          tid = crypto.randomUUID();
+          threads.set(c.discussion, tid);
+          thread.run(tid, n.id, c.authorId, c.at);
+        }
+        comment.run(crypto.randomUUID(), tid, c.authorId, c.body, c.at);
+        this.progress.comments = (this.progress.comments ?? 0) + 1;
+      }
+    }
   }
 }
 
