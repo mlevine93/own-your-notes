@@ -220,6 +220,7 @@ test('slash command creates a page inside and links to it', async ({ page }) => 
   await expect(page.getByLabel('Page title')).toHaveValue('Untitled');
   await page.getByLabel('Page title').fill('Rent comps');
   await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('Comp set A');
   await waitSaved(page);
   await expect(page.locator('.crumbs')).toContainText('Deal pipeline');
@@ -753,6 +754,7 @@ test('publish a page with a page inside; strangers can read it without signing i
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Launch notes');
   await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('Ship date is Friday');
   await waitSaved(page);
   const rootUrl = page.url();
@@ -762,6 +764,7 @@ test('publish a page with a page inside; strangers can read it without signing i
   await expect(page.getByLabel('Page title')).toHaveValue('');
   await page.getByLabel('Page title').fill('Launch FAQ');
   await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('Pricing stays free');
   await waitSaved(page);
   await page.goto(rootUrl);

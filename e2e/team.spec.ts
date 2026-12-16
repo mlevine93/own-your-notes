@@ -44,6 +44,7 @@ test('turn on accounts, then sign in with email and password', async ({ browser 
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Owner diary');
   await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('Private thoughts about the Austin deal');
   await waitSaved(page);
 
@@ -64,8 +65,13 @@ test('turn on accounts, then sign in with email and password', async ({ browser 
   await shot(page, '40-people.png');
 
   // Sign out, then back in with email and password.
+  const offlineCopies = () => page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name).filter((n) => n?.startsWith('oyn')));
+  expect((await offlineCopies()).length).toBeGreaterThan(0);
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  // Signing out sends any unsent edits, then removes this browser's offline copy of the notes.
+  expect(await offlineCopies()).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('oyn:meta:') || k === 'oyn:ws'))).toEqual([]);
   await page.getByLabel('Email', { exact: true }).fill('olive@example.com');
   await page.getByLabel('Password', { exact: true }).fill('wrong-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -85,6 +91,7 @@ test('invite a member with a link; they see workspace pages but not private ones
   await page.getByRole('button', { name: 'New page in Workspace' }).click();
   await page.getByLabel('Page title').fill('Team roadmap');
   await page.keyboard.press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('Close the Dallas deal in Q1');
   await waitSaved(page);
   await expect(page.getByRole('region', { name: 'Workspace' })).toContainText('Team roadmap');
@@ -144,23 +151,27 @@ test('share a private page as view-only: the member can read it but not edit it'
   await expect(m.page.getByRole('dialog', { name: 'Share' }).getByLabel('Access for Maya Member')).toBeDisabled();
   await m.page.keyboard.press('Escape');
 
-  // Raise her to edit: her editor becomes editable after a reload, and her words reach the owner live.
+  // Raise her to edit: her open page switches to editable by itself, and her words reach the owner live.
   await panel.getByLabel('Access for Maya Member').selectOption('edit');
   await expect(panel.getByLabel('Access for Maya Member')).toHaveValue('edit');
-  await m.page.reload();
-  await expect(editor(m.page)).toHaveAttribute('contenteditable', 'true');
+  await expect(editor(m.page)).toHaveAttribute('contenteditable', 'true', { timeout: 10_000 });
   await editor(m.page).click();
   await m.page.keyboard.press('Control+End');
   await m.page.keyboard.press('Enter');
   await m.page.keyboard.type('Maya was here');
   await expect(editor(o.page)).toContainText('Maya was here', { timeout: 10_000 });
 
-  // Remove her: the page disappears from her sidebar.
+  // Lower her back to view: her open page turns read-only right away, without her reloading.
+  await panel.getByLabel('Access for Maya Member').selectOption('view');
+  await expect(editor(m.page)).toHaveAttribute('contenteditable', 'false', { timeout: 10_000 });
+  await expect(editor(m.page)).toContainText('Maya was here');
+
+  // Remove her: her open page closes by itself and the page leaves her sidebar.
   await panel.getByRole('button', { name: 'Remove Maya Member' }).click();
   await expect(panel.getByRole('list', { name: 'People with access' })).not.toContainText('Maya Member');
-  await m.page.goto('/');
+  await expect(m.page.locator('.sidebar')).not.toContainText('Owner diary', { timeout: 10_000 });
   await expect(m.page.locator('.sidebar')).toContainText('Team roadmap');
-  await expect(m.page.locator('.sidebar')).not.toContainText('Owner diary');
+  await expect(editor(m.page)).toHaveCount(0);
   await o.ctx.close();
   await m.ctx.close();
 });
@@ -194,6 +205,46 @@ test('invite a guest by email from the Share menu; the guest sees only that page
   await g.ctx.close();
 });
 
+test('a private page inside a shared page: members stop seeing it', async ({ browser }) => {
+  const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
+  await o.page.goto('/');
+  await o.page.locator('.tree a', { hasText: 'Team roadmap' }).click();
+  await editor(o.page).click();
+  await o.page.keyboard.press('Control+End');
+  await o.page.keyboard.press('Enter');
+  await o.page.keyboard.type('/page ins');
+  await o.page.getByText('Page inside', { exact: true }).click();
+  await expect(o.page.getByLabel('Page title')).toHaveValue('Untitled');
+  await o.page.getByLabel('Page title').fill('Budget numbers');
+  await o.page.keyboard.press('Enter');
+  await expect(editor(o.page)).toBeFocused();
+  await o.page.keyboard.type('Only for Olive');
+  await waitSaved(o.page);
+  await expect(o.page.locator('.sidebar')).toContainText('Budget numbers');
+
+  const m = await fresh(browser, { storageState: JSON.parse(mayaState) });
+  await expect(async () => {
+    await m.page.goto('/');
+    await expect(m.page.locator('.sidebar')).toContainText('Budget numbers', { timeout: 2000 });
+  }).toPass({ timeout: 15_000 });
+
+  await o.page.getByRole('button', { name: 'Share' }).click();
+  const panel = o.page.getByRole('dialog', { name: 'Share' });
+  await expect(panel.getByLabel('Access for everyone in the workspace')).toHaveValue('');
+  await expect(panel).toContainText('Can edit from “Team roadmap”');
+  await panel.getByLabel('Only the people listed here can open it').check();
+  await expect(panel.getByLabel('Only the people listed here can open it')).toBeChecked();
+  await expect(panel).not.toContainText('from “Team roadmap”');
+  await expect(panel.getByRole('list', { name: 'People with access' })).toContainText('Olive Owner');
+  await shot(o.page, '43-restricted.png');
+
+  await m.page.reload();
+  await expect(m.page.locator('.sidebar')).toContainText('Team roadmap');
+  await expect(m.page.locator('.sidebar')).not.toContainText('Budget numbers');
+  await o.ctx.close();
+  await m.ctx.close();
+});
+
 test('a second workspace keeps its pages apart; switch between them', async ({ browser }) => {
   const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
   await o.page.goto('/people');
@@ -206,12 +257,40 @@ test('a second workspace keeps its pages apart; switch between them', async ({ b
   await o.page.getByRole('button', { name: 'New page' }).first().click();
   await o.page.getByLabel('Page title').fill('Side notes');
   await o.page.keyboard.press('Enter');
+  await expect(editor(o.page)).toBeFocused();
   await o.page.keyboard.type('Only here');
   await waitSaved(o.page);
   await sw.selectOption({ label: 'My notes' });
   await expect(o.page.locator('.sidebar')).toContainText('Team roadmap');
   await expect(o.page.locator('.sidebar')).not.toContainText('Side notes');
   await o.ctx.close();
+});
+
+test('forgot password: the server admin makes a reset link; it sets a new password', async ({ browser }) => {
+  // Without email set up, the sign-in screen says who to ask.
+  const m = await fresh(browser);
+  await m.page.goto('/');
+  await m.page.getByRole('button', { name: 'Forgot your password?' }).click();
+  await expect(m.page.getByText('This server doesn’t send email. Ask the person who runs it for a reset link')).toBeVisible();
+
+  const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
+  await o.page.goto('/people');
+  await o.page.getByRole('list', { name: 'Members' }).locator('li', { hasText: 'Maya Member' }).getByRole('button', { name: 'Reset link' }).click();
+  const link = await o.page.getByLabel('Reset link').inputValue();
+  expect(link).toMatch(new RegExp(`^${base}/reset/[A-Za-z0-9_-]{40,}$`));
+  await o.ctx.close();
+
+  await m.page.goto(link);
+  await expect(m.page.getByRole('heading', { name: 'Pick a new password' })).toBeVisible();
+  await expect(m.page.getByText('For Maya Member (maya@example.com)')).toBeVisible();
+  await m.page.getByLabel('New password (8 or more characters)').fill('maya-password-2');
+  await m.page.getByLabel('New password again').fill('maya-password-2');
+  await m.page.getByRole('button', { name: 'Save new password' }).click();
+  await expect(m.page.getByRole('region', { name: 'Workspace' })).toContainText('Team roadmap');
+  // The link works once.
+  await m.page.goto(link);
+  await expect(m.page.getByRole('alert')).toContainText('expired or was already used');
+  await m.ctx.close();
 });
 
 test('phone: Share panel and People screen fit, no sideways scrolling', async ({ browser }) => {

@@ -74,7 +74,7 @@ export class Access {
     return this.db.prepare('SELECT id, email, name, color, is_admin, created_at, disabled_at FROM users WHERE id = ?').get(id) as User | undefined;
   }
   userByEmail(email: string): (User & { password: string | null }) | undefined {
-    return this.db.prepare('SELECT * FROM users WHERE email = ?').get(email.trim()) as any;
+    return this.db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE').get(email.trim()) as any;
   }
   publicUser(u: User): PublicUser {
     return { id: u.id, name: u.name, email: u.email, color: u.color || colorFor(u.id) };
@@ -196,7 +196,13 @@ export class Access {
         anyGrant = true;
         best = max(best, this.grantFor(p, userId, ws));
       }
-      cur = (this.store.row(cur)?.parent_id ?? null) as string | null;
+      const r = this.store.row(cur);
+      // A restricted page ignores everything shared on the pages above it.
+      if (r?.restricted) {
+        anyGrant = true;
+        break;
+      }
+      cur = (r?.parent_id ?? null) as string | null;
     }
     if (!anyGrant && (ws === 'owner' || ws === 'admin')) return 'full';
     return best;
@@ -223,7 +229,8 @@ export class Access {
     const out = new Map<string, { role: Role; section: Section | null }>();
     const ws = this.memberRole(wsId, userId);
     if (!ws) return out;
-    const pages = this.db.prepare('SELECT id, parent_id FROM pages WHERE workspace_id = ?').all(wsId) as { id: string; parent_id: string | null }[];
+    const pages = this.db.prepare('SELECT id, parent_id, restricted FROM pages WHERE workspace_id = ?').all(wsId) as { id: string; parent_id: string | null; restricted: number }[];
+    const restricted = new Set(pages.filter((p) => p.restricted).map((p) => p.id));
     const grants = new Map<string, { subject: string; role: Role }[]>();
     for (const g of this.db
       .prepare('SELECT g.page_id, g.subject, g.role FROM page_perms g JOIN pages p ON p.id = g.page_id WHERE p.workspace_id = ?')
@@ -242,7 +249,8 @@ export class Access {
     type Path = { role: Role | null; any: boolean; everyone: boolean; others: boolean; mine: boolean; section: Section | null };
     const walk = (id: string, up: Path) => {
       const gs = grants.get(id) ?? [];
-      const here: Path = { ...up };
+      // A restricted page starts over: nothing from above counts.
+      const here: Path = restricted.has(id) ? { role: null, any: true, everyone: false, others: false, mine: false, section: null } : { ...up };
       for (const g of gs) {
         here.role = max(here.role, this.grantFor(g, userId, ws));
         here.any = true;
@@ -269,18 +277,20 @@ export class Access {
     if (!row) throw new NotFound('Page not found');
     const direct = this.perms(pageId);
     const inherited: { subject: string; role: Role; from: { id: string; title: string } }[] = [];
-    let cur = row.parent_id;
+    let cur = row.restricted ? null : row.parent_id;
     while (cur) {
       const r = this.store.row(cur);
       if (!r) break;
       for (const p of this.perms(cur)) inherited.push({ ...p, from: { id: r.id, title: r.title } });
-      cur = r.parent_id;
+      cur = r.restricted ? null : r.parent_id;
     }
     const person = (subject: string) => {
       const u = subject.startsWith('user:') ? this.user(subject.slice(5)) : undefined;
       return u ? this.publicUser(u) : null;
     };
     return {
+      restricted: !!row.restricted,
+      hasParent: !!row.parent_id,
       workspace: { id: row.workspace_id, name: this.workspace(row.workspace_id)?.name ?? '' },
       everyone: direct.find((p) => p.subject === 'workspace')?.role ?? null,
       everyoneInherited: inherited.find((p) => p.subject === 'workspace') ?? null,
@@ -305,6 +315,19 @@ export class Access {
       this.db
         .prepare('INSERT INTO page_perms (page_id, subject, role, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(page_id, subject) DO UPDATE SET role = excluded.role')
         .run(pageId, subject, role, this.now());
+  }
+
+  /**
+   * Restrict a page inside a shared page: from now on only the grants on this page (and below) apply.
+   * The person doing it keeps full access, so nobody locks themselves out.
+   */
+  setRestricted(pageId: string, on: boolean, byUser: string) {
+    const row = this.store.row(pageId);
+    if (!row) throw new NotFound('Page not found');
+    this.db.transaction(() => {
+      if (on) this.share(pageId, `user:${byUser}`, 'full');
+      this.db.prepare('UPDATE pages SET restricted = ? WHERE id = ?').run(on ? 1 : 0, pageId);
+    })();
   }
 
   /** A new top-level page: shared with the workspace, or kept private to its creator. */

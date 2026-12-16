@@ -100,6 +100,10 @@ export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string) 
   app.put('/api/pages/:id/sharing', async (c) => {
     const id = c.req.param('id');
     const b: any = await c.req.json().catch(() => ({}));
+    if (typeof b.restricted === 'boolean') {
+      access.setRestricted(id, b.restricted, me(c));
+      return c.json({ ...access.sharing(id), myRole: access.role(me(c), id), accounts: access.accountsOn() });
+    }
     const role: Role | null = b.role === null ? null : (b.role as Role);
     if (role !== null && !ROLES.includes(role)) throw new BadRequest('Access must be view, comment, edit or full');
     const subject = String(b.subject ?? '');

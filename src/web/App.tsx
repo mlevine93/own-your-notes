@@ -8,7 +8,7 @@ import { PageView } from './PageView';
 import { Inbox, useUnread } from './Inbox';
 import { when } from './HistoryPanel';
 import { ConnectApps } from './ConnectApps';
-import { AccountLogin, InvitePage, People, WorkspaceSwitcher } from './Team';
+import { AccountLogin, InvitePage, People, ResetPage, WorkspaceSwitcher } from './Team';
 import { currentWs } from './api';
 import { keepAll, keepTree, keptTree, unreachable } from './offline';
 
@@ -34,16 +34,17 @@ export function App() {
   if (!session) return <div className="loading">Loading…</div>;
   const reload = () => void load({ ...session, signedIn: true });
   if (path.startsWith('/invite/') && !DEMO) return <InvitePage token={path.slice(8)} onJoined={reload} />;
-  if (!session.signedIn) return session.accounts ? <AccountSignIn onDone={reload} /> : <Login onDone={reload} />;
+  if (path.startsWith('/reset/') && !DEMO) return <ResetPage token={path.slice(7)} onDone={reload} />;
+  if (!session.signedIn) return session.accounts ? <AccountSignIn onDone={reload} mailResets={session.mailResets} /> : <Login onDone={reload} />;
   return <Shell session={session} onSession={reload} />;
 }
 
-function AccountSignIn({ onDone }: { onDone: () => void }) {
+function AccountSignIn({ onDone, mailResets }: { onDone: () => void; mailResets?: boolean }) {
   return (
     <div className="login">
       <div className="login-stack">
         <div className="brand"><Logo /> Own Your Notes</div>
-        <AccountLogin onDone={onDone} />
+        <AccountLogin onDone={onDone} mailResets={mailResets} />
       </div>
     </div>
   );

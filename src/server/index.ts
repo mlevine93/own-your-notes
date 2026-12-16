@@ -26,7 +26,7 @@ if (!password && !loopback && process.env.OYN_ALLOW_NO_PASSWORD !== '1') {
   process.exit(1);
 }
 
-const { app, store, files, mirror, snapshots, collab, close } = createApp({ dataDir, webDir, password, publicUrl: process.env.OYN_PUBLIC_URL || undefined, notionApi: process.env.OYN_NOTION_API_URL ? { baseUrl: process.env.OYN_NOTION_API_URL, retryDelayMs: 50 } : undefined });
+const { app, store, files, mirror, snapshots, collab, close } = createApp({ dataDir, webDir, password, publicUrl: process.env.OYN_PUBLIC_URL || undefined, smtpUrl: process.env.OYN_SMTP_URL || undefined, mailFrom: process.env.OYN_MAIL_FROM || undefined, notionApi: process.env.OYN_NOTION_API_URL ? { baseUrl: process.env.OYN_NOTION_API_URL, retryDelayMs: 50 } : undefined });
 
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === 'import') {

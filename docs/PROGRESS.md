@@ -23,13 +23,19 @@ Built:
 
 Tested: 154 unit tests (16 new in test/access.test.ts incl. upgrade from a pre-accounts database), 42 browser tests (6 new in e2e/team.spec.ts on their own server), preview check, slop check.
 
+Added after PR 3 opened (same branch):
+- Password reset with no paid service: the server admin makes a one-use link (24 hours) in People. Optional email reset if the self-hoster sets OYN_SMTP_URL (+ OYN_PUBLIC_URL, so links can't be pointed elsewhere); the answer is the same whether or not the email has an account. A reset signs out all other devices. Emails now match without regard to upper/lower case.
+- Private pages inside shared pages: "Only the people listed here can open it" in Share (pages.restricted). Access from above stops there; the person who turns it on keeps full access.
+- Access changes reach open editors right away (collab.recheck): lowered to view turns the page read-only, removed closes it.
+- Sign-out sends unsent edits, then deletes this browser's offline copy (src/web/forget.ts). Copies it can't send are kept and the person is told.
+- Tested: vitest (4 new: restricted, admin reset link, forgot without and with a stand-in SMTP server), browser (restricted toggle, reset link page, live downgrade without reload, offline copy gone after sign-out).
+
 Not done / gaps:
-- No password reset (by email or by an admin). No SSO.
-- Access only adds up: a page inside a shared page can't be made more private.
-- API tokens should belong to a person and go through Access.role (API thread).
-- Revoking access doesn't close a live editor that is already open; it takes effect on reload.
+- No SSO. Email reset tested only against a local stand-in mail server.
+- A restricted page whose only full-access person leaves the workspace can't be opened in the app by anyone else (it's still in backups, the export and the Markdown mirror). Needs an owner override.
+- API tokens should belong to a person and go through Access.role (foundation thread owns this).
 - The Markdown mirror and backups hold every workspace in one folder (server admin only).
-- The browser's offline copy isn't cleared on sign-out (shared computers).
+- No access requests, link-sharing to the whole workspace, or teamspaces inside a workspace.
 
 ## Session 5 — 2026-12-16 (evening, foundation thread)
 Merged PR #2 (API + Claude/ChatGPT connector) into main as integrator after tsc, vitest 101/101, Playwright 28/28 and the slop check passed.

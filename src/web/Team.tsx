@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, currentWs, type Invite, type Member, type Page, type Role, type Session, type Sharing, type WsRole } from './api';
 import { navigate } from './router';
+import { forgetThisDevice } from './forget';
 
 export const ROLE_TEXT: Record<Role, string> = { view: 'Can view', comment: 'Can comment', edit: 'Can edit', full: 'Full access' };
 export const WS_ROLE_TEXT: Record<WsRole, string> = { owner: 'Owner', admin: 'Admin', member: 'Member', guest: 'Guest' };
@@ -55,10 +56,38 @@ function useErr() {
 
 // ---------- signing in ----------
 
-export function AccountLogin({ onDone }: { onDone: () => void }) {
+export function AccountLogin({ onDone, mailResets }: { onDone: () => void; mailResets?: boolean }) {
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
+  const [forgot, setForgot] = useState(false);
+  const [sent, setSent] = useState(false);
   const { err, run } = useErr();
+  if (forgot)
+    return (
+      <form
+        className="card"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (await run(() => api.forgot(email))) setSent(true);
+        }}
+      >
+        <h1 className="invite-h">Forgot your password?</h1>
+        {mailResets ? (
+          sent ? (
+            <p role="status">If {email} has an account here, a reset link is on its way. It works once, for 24 hours.</p>
+          ) : (
+            <>
+              <label className="lbl">Email<input className="field" type="email" autoComplete="username" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+              {err && <div className="error-banner" role="alert">{err}</div>}
+              <button className="btn-primary">Email me a reset link</button>
+            </>
+          )
+        ) : (
+          <p>This server doesn’t send email. Ask the person who runs it for a reset link: they can make one in People.</p>
+        )}
+        <button type="button" className="link" onClick={() => { setForgot(false); setSent(false); }}>Back to sign in</button>
+      </form>
+    );
   return (
     <form
       className="card"
@@ -71,7 +100,46 @@ export function AccountLogin({ onDone }: { onDone: () => void }) {
       <label className="lbl">Password<input className="field" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
       {err && <div className="error-banner" role="alert">{err}</div>}
       <button className="btn-primary">Sign in</button>
+      <button type="button" className="link" onClick={() => setForgot(true)}>Forgot your password?</button>
     </form>
+  );
+}
+
+/** /reset/<token>: pick a new password from a reset link. */
+export function ResetPage({ token, onDone }: { token: string; onDone: () => void }) {
+  const [info, setInfo] = useState<{ usable: boolean; email?: string; name?: string } | null>(null);
+  const [pw, setPw] = useState('');
+  const [pw2, setPw2] = useState('');
+  const { err, setErr, run } = useErr();
+  useEffect(() => void api.resetInfo(token).then(setInfo).catch(() => setInfo({ usable: false })), [token]);
+  if (!info) return <div className="loading">Loading…</div>;
+  return (
+    <div className="login">
+      <form
+        className="card"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (pw !== pw2) return setErr('The two passwords don’t match');
+          if ((await run(() => api.resetPassword(token, pw))) !== undefined) {
+            navigate('/');
+            onDone();
+          }
+        }}
+      >
+        <h1 className="invite-h">Pick a new password</h1>
+        {!info.usable ? (
+          <p className="error-banner" role="alert">This reset link has expired or was already used. Ask for a new one.</p>
+        ) : (
+          <>
+            <p className="muted">For {info.name} ({info.email}). Every device signs in again afterwards.</p>
+            <label className="lbl">New password (8 or more characters)<input className="field" type="password" autoComplete="new-password" autoFocus value={pw} onChange={(e) => setPw(e.target.value)} /></label>
+            <label className="lbl">New password again<input className="field" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)} /></label>
+            {err && <div className="error-banner" role="alert">{err}</div>}
+            <button className="btn-primary">Save new password</button>
+          </>
+        )}
+      </form>
+    </div>
   );
 }
 
@@ -216,6 +284,7 @@ function TeamSettings({ session, onSession }: { session: Session; onSession: () 
   const [inviteEmail, setInviteEmail] = useState('');
   const [wsName, setWsName] = useState(ws?.name ?? '');
   const [newWs, setNewWs] = useState('');
+  const [reset, setReset] = useState<{ name: string; url: string } | null>(null);
   const { err, run } = useErr();
   const load = async () => {
     if (!wsId || ws?.role === 'guest') return setMembers([]);
@@ -280,6 +349,17 @@ function TeamSettings({ session, onSession }: { session: Session; onSession: () 
                     >
                       {(['owner', 'admin', 'member', 'guest'] as WsRole[]).map((r) => <option key={r} value={r} disabled={r === 'owner' && ws.role !== 'owner'}>{WS_ROLE_TEXT[r]}</option>)}
                     </select>
+                    {session.isAdmin && (
+                      <button
+                        className="btn-quiet"
+                        onClick={async () => {
+                          const r = await run(() => api.resetLink(m.id));
+                          if (r) setReset({ name: m.name, url: location.origin + r.path });
+                        }}
+                      >
+                        Reset link
+                      </button>
+                    )}
                     <button
                       className="btn-quiet"
                       onClick={async () => {
@@ -297,6 +377,12 @@ function TeamSettings({ session, onSession }: { session: Session; onSession: () 
               </li>
             ))}
           </ul>
+          {reset && (
+            <div className="new-link" role="status">
+              <p className="small">Password reset link for {reset.name}. Send it to them; it works once, for 24 hours. Their current password keeps working until they use it.</p>
+              <CopyLink url={reset.url} label="Reset link" />
+            </div>
+          )}
           {admin && (
             <>
               <h3>Invite people</h3>
@@ -366,6 +452,7 @@ function AccountCard({ me, onSaved }: { me: NonNullable<Session['me']>; onSaved:
   const [cur, setCur] = useState('');
   const [pw, setPw] = useState('');
   const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
   const { err, run } = useErr();
   return (
     <section className="card" aria-labelledby="acct-h">
@@ -394,12 +481,20 @@ function AccountCard({ me, onSaved }: { me: NonNullable<Session['me']>; onSaved:
       {err && <div className="error-banner" role="alert">{err}</div>}
       <button
         className="btn-secondary"
+        disabled={busy}
         onClick={async () => {
+          // Notes kept on this device for offline use are sent to the server, then removed.
+          setBusy(true);
+          const r = await forgetThisDevice().catch(() => ({ removed: 0, kept: 1 }));
+          if (r.kept > 0 && !confirm(`${r.kept} page${r.kept === 1 ? ' has' : 's have'} edits on this device that couldn’t reach the server, so ${r.kept === 1 ? 'it stays' : 'they stay'} here until you sign in again and open ${r.kept === 1 ? 'it' : 'them'}. Sign out anyway?`)) {
+            setBusy(false);
+            return;
+          }
           await api.logout();
           location.href = '/';
         }}
       >
-        Sign out
+        {busy ? 'Signing out…' : 'Sign out'}
       </button>
     </section>
   );
@@ -460,6 +555,22 @@ function SharePanel({ page }: { page: Page }) {
     <div className="menu share-panel" role="dialog" aria-label="Share">
       <h2 className="share-h">Share “{page.title || 'Untitled'}”</h2>
       {!full && <p className="muted small">You can see who has access. Only people with full access can change it.</p>}
+      {s.hasParent && (
+        <label className="inline-lbl restrict">
+          <input
+            type="checkbox"
+            disabled={!full}
+            checked={s.restricted}
+            onChange={async (e) => {
+              const on = e.target.checked;
+              setS({ ...s, restricted: on }); // show the change now; the server's answer replaces it
+              const r = await run(() => api.setRestricted(page.id, on));
+              setS(r ?? { ...s, restricted: !on });
+            }}
+          />
+          <span>Only the people listed here can open it <span className="muted small">(access from the pages above stops here)</span></span>
+        </label>
+      )}
       <div className="share-row">
         <div className="who">
           <strong>Everyone in {s.workspace.name}</strong>

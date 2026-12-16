@@ -12,8 +12,8 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-access-'));
 const para = (t: string) => ({ type: 'paragraph', content: [{ type: 'text', text: t, styles: {} }], children: [] });
 const cookieOf = (res: Response) => /oyn_s=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')?.[1] ?? '';
 
-function server(opts: { password?: string; dataDir?: string } = {}) {
-  const made = createApp({ dataDir: opts.dataDir ?? tmp(), password: opts.password });
+function server(opts: { password?: string; dataDir?: string; smtpUrl?: string; publicUrl?: string } = {}) {
+  const made = createApp({ dataDir: opts.dataDir ?? tmp(), password: opts.password, smtpUrl: opts.smtpUrl, publicUrl: opts.publicUrl });
   const call = async (cookie: string | null, method: string, url: string, body?: unknown, extra: Record<string, string> = {}) => {
     const res = await made.app.request(url, {
       method,
@@ -27,8 +27,8 @@ function server(opts: { password?: string; dataDir?: string } = {}) {
 }
 
 /** Owner turns on accounts, then people join through member (or guest) invite links. */
-async function team(names: string[]) {
-  const s = server();
+async function team(names: string[], opts: Parameters<typeof server>[0] = {}) {
+  const s = server(opts);
   const setup = await s.call(null, 'POST', '/api/setup', { name: 'Olive Owner', email: 'olive@example.com', password: 'owner-password-1' });
   expect(setup.status).toBe(200);
   const people: Record<string, { id: string; cookie: string }> = { owner: { id: 'owner', cookie: cookieOf(setup.res) } };
@@ -313,3 +313,139 @@ describe('workspaces, members and invite links', () => {
     expect((await t.call(cookieOf(b.res), 'GET', '/api/tree')).status).toBe(401);
   });
 });
+
+describe('private pages inside shared pages', () => {
+  it('a restricted page stops access from the pages above; the person who restricts keeps full access', async () => {
+    const t = await team(['Maya', 'Gus']);
+    const as = (n: string) => t.people[n].cookie;
+    const shared = (await t.call(as('owner'), 'POST', '/api/pages', { title: 'Team wiki', section: 'workspace' })).data.id;
+    const pay = (await t.call(as('owner'), 'POST', '/api/pages', { title: 'Salaries', parentId: shared })).data.id;
+    const deeper = (await t.call(as('owner'), 'POST', '/api/pages', { title: 'Bonus plan', parentId: pay })).data.id;
+    expect((await t.call(as('Maya'), 'GET', `/api/pages/${pay}`)).status).toBe(200);
+    // Members with edit access can't restrict; that needs full access.
+    expect((await t.call(as('Maya'), 'PUT', `/api/pages/${pay}/sharing`, { restricted: true })).status).toBe(403);
+
+    const r = await t.call(as('owner'), 'PUT', `/api/pages/${pay}/sharing`, { restricted: true });
+    expect(r.status).toBe(200);
+    expect(r.data).toMatchObject({ restricted: true, hasParent: true, everyoneInherited: null, inherited: [] });
+    expect(r.data.people.map((p: any) => p.user.id)).toEqual(['owner']);
+    for (const id of [pay, deeper]) {
+      expect((await t.call(as('Maya'), 'GET', `/api/pages/${id}`)).status).toBe(404);
+      expect((await t.call(as('owner'), 'GET', `/api/pages/${id}`)).data.role).toBe('full');
+    }
+    const mayaTree = (await t.call(as('Maya'), 'GET', '/api/tree')).data.map((x: any) => x.title);
+    expect(mayaTree).toContain('Team wiki');
+    expect(mayaTree).not.toContain('Salaries');
+    expect(mayaTree).not.toContain('Bonus plan');
+    expect((await t.call(as('Maya'), 'GET', '/api/search?q=Bonus')).data).toEqual([]);
+
+    // Share it with Gus by name: he gets it (and what's inside), Maya still doesn't.
+    await t.call(as('owner'), 'PUT', `/api/pages/${pay}/sharing`, { subject: `user:${t.people.Gus.id}`, role: 'view' });
+    expect((await t.call(as('Gus'), 'GET', `/api/pages/${deeper}`)).data.role).toBe('view');
+    expect((await t.call(as('Maya'), 'GET', `/api/pages/${pay}`)).status).toBe(404);
+    const gusTree = (await t.call(as('Gus'), 'GET', '/api/tree')).data;
+    expect(gusTree.find((x: any) => x.id === pay).parent_id).toBe(shared); // still shown inside its parent
+
+    // Turning it off gives the workspace its access back. Nothing was lost along the way.
+    await t.call(as('owner'), 'PUT', `/api/pages/${pay}/sharing`, { restricted: false });
+    expect((await t.call(as('Maya'), 'GET', `/api/pages/${deeper}`)).data.role).toBe('edit');
+    expect(t.made.store.row(deeper)!.deleted_at).toBeNull();
+    t.made.close();
+  });
+});
+
+describe('password reset', () => {
+  it('the server admin makes a one-use link; it sets a new password and signs out other devices', async () => {
+    const t = await team(['Maya']);
+    const as = (n: string) => t.people[n].cookie;
+    const maya = t.people.Maya.id;
+    // Only the server admin can make one.
+    expect((await t.call(as('Maya'), 'POST', `/api/users/owner/reset-link`)).status).toBe(403);
+    const made = await t.call(as('owner'), 'POST', `/api/users/${maya}/reset-link`);
+    expect(made.status).toBe(200);
+    expect(made.data.path).toMatch(/^\/reset\/[A-Za-z0-9_-]{40,}$/);
+    const token = made.data.path.split('/reset/')[1];
+    // The token itself is never stored, only its hash.
+    expect(JSON.stringify(t.made.store.db.prepare('SELECT * FROM password_resets').all())).not.toContain(token);
+
+    const info = await t.call(null, 'GET', `/api/password/reset/${token}`);
+    expect(info.data).toEqual({ usable: true, email: 'maya@example.com', name: 'Maya' });
+    expect((await t.call(null, 'POST', `/api/password/reset/${token}`, { password: 'short' })).status).toBe(400);
+    const done = await t.call(null, 'POST', `/api/password/reset/${token}`, { password: 'maya-new-password' });
+    expect(done.status).toBe(200);
+    expect((await t.call(cookieOf(done.res), 'GET', '/api/session')).data.me.id).toBe(maya);
+    // Her old session and old password stop working; the new one works.
+    expect((await t.call(as('Maya'), 'GET', '/api/tree')).status).toBe(401);
+    expect((await t.call(null, 'POST', '/api/login', { email: 'maya@example.com', password: 'member-password-1' })).status).toBe(401);
+    expect((await t.call(null, 'POST', '/api/login', { email: 'maya@example.com', password: 'maya-new-password' })).status).toBe(200);
+    // Used once, it's gone.
+    expect((await t.call(null, 'GET', `/api/password/reset/${token}`)).data).toEqual({ usable: false });
+    expect((await t.call(null, 'POST', `/api/password/reset/${token}`, { password: 'another-password' })).status).toBe(400);
+    // A newer link replaces an older one.
+    const a = (await t.call(as('owner'), 'POST', `/api/users/${maya}/reset-link`)).data.path.split('/reset/')[1];
+    const b = (await t.call(as('owner'), 'POST', `/api/users/${maya}/reset-link`)).data.path.split('/reset/')[1];
+    expect((await t.call(null, 'GET', `/api/password/reset/${a}`)).data.usable).toBe(false);
+    expect((await t.call(null, 'GET', `/api/password/reset/${b}`)).data.usable).toBe(true);
+    t.made.close();
+  });
+
+  it('without email set up, "forgot password" sends nothing and says so', async () => {
+    const t = await team([]);
+    expect((await t.call(null, 'GET', '/api/session')).data.mailResets).toBe(false);
+    expect((await t.call(null, 'POST', '/api/password/forgot', { email: 'olive@example.com' })).data).toEqual({ mail: false });
+    expect(t.made.store.db.prepare('SELECT COUNT(*) n FROM password_resets').get()).toEqual({ n: 0 });
+    t.made.close();
+  });
+
+  it('with SMTP set up, "forgot password" emails a link, and answers the same for unknown emails', async () => {
+    const mails: string[] = [];
+    const smtp = await fakeSmtp(mails);
+    const t = await team([], { smtpUrl: `smtp://127.0.0.1:${smtp.port}/?ignoreTLS=true`, publicUrl: 'https://notes.example.com/' });
+    expect((await t.call(null, 'GET', '/api/session')).data.mailResets).toBe(true);
+    const unknown = await t.call(null, 'POST', '/api/password/forgot', { email: 'nobody@example.com' });
+    const known = await t.call(null, 'POST', '/api/password/forgot', { email: 'Olive@Example.com' });
+    expect(unknown.data).toEqual({ mail: true });
+    expect(known.data).toEqual(unknown.data);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]).toContain('To: olive@example.com');
+    const link = /https:\/\/notes\.example\.com\/reset\/([A-Za-z0-9_-]+)/.exec(mails[0].replace(/=\r\n/g, ''));
+    expect(link).not.toBeNull();
+    expect((await t.call(null, 'GET', `/api/password/reset/${link![1]}`)).data.usable).toBe(true);
+    smtp.close();
+    t.made.close();
+  });
+});
+
+/** A tiny SMTP server that keeps each message it receives. Nothing leaves this computer. */
+async function fakeSmtp(mails: string[]) {
+  const net = await import('node:net');
+  const srv = net.createServer((sock) => {
+    let data = false;
+    let buf = '';
+    sock.write('220 fake ESMTP\r\n');
+    sock.on('data', (chunk) => {
+      buf += chunk.toString('utf8');
+      for (;;) {
+        if (data) {
+          const end = buf.indexOf('\r\n.\r\n');
+          if (end < 0) return;
+          mails.push(buf.slice(0, end));
+          buf = buf.slice(end + 5);
+          data = false;
+          sock.write('250 OK\r\n');
+          continue;
+        }
+        const nl = buf.indexOf('\r\n');
+        if (nl < 0) return;
+        const line = buf.slice(0, nl).toUpperCase();
+        buf = buf.slice(nl + 2);
+        if (line.startsWith('EHLO') || line.startsWith('HELO')) sock.write('250 fake\r\n');
+        else if (line.startsWith('DATA')) { data = true; sock.write('354 go\r\n'); }
+        else if (line.startsWith('QUIT')) { sock.end('221 bye\r\n'); return; }
+        else sock.write('250 OK\r\n');
+      }
+    });
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+  return { port: (srv.address() as any).port as number, close: () => srv.close() };
+}

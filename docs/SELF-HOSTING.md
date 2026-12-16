@@ -100,6 +100,8 @@ Once the app has a public https address, set `OYN_PUBLIC_URL` to it and open **C
 | `OYN_DATA_DIR` | `/data` | Where everything is stored |
 | `OYN_HOST` | `0.0.0.0` in Docker | Address to listen on |
 | `OYN_PUBLIC_URL` | none | Your public https address, e.g. `https://notes.example.com`. Needed to connect Claude or ChatGPT (see [API.md](API.md)) |
+| `OYN_SMTP_URL` | none | Optional. An SMTP server for "forgot password" emails, e.g. `smtps://user:password@smtp.example.com:465`. Also needs `OYN_PUBLIC_URL`. Without it, the server admin makes reset links in People and sends them however they like |
+| `OYN_MAIL_FROM` | `Own Your Notes <notes@localhost>` | The From address on those emails |
 | `OYN_ALLOW_NO_PASSWORD` | off | Set to `1` only if something in front of the app already handles sign-in |
 
 ## Without Docker

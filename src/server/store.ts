@@ -28,6 +28,7 @@ export type PageRow = {
   template: number;
   workspace_id: string;
   created_by: string | null;
+  restricted: number;
   position: number;
   head_rev: number;
   props: string | null;

@@ -520,6 +520,10 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
     // Who this browser is, for the "here now" avatars and the cursor label others see.
     const user = currentPresenceUser(getSessionMe(), clientId);
     provider.setAwarenessField('user', user);
+    // Someone changed who can open or edit this page: load it again with the new access.
+    provider.on('stateless', ({ payload }: { payload: string }) => {
+      if (payload === 'access-changed') window.location.reload();
+    });
     let done = false;
     const go = () => {
       if (!done) {
@@ -730,7 +734,15 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment }: {
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            (document.querySelector('.doc .bn-editor') as HTMLElement | null)?.focus();
+            // The page body may still be opening (it appears once the live copy has loaded): move the
+            // cursor there as soon as it does. Until then, typing stays in the title, so nothing is lost.
+            const until = Date.now() + 5000;
+            const move = () => {
+              const body = document.querySelector('.doc .bn-editor') as HTMLElement | null;
+              if (body) body.focus();
+              else if (Date.now() < until && document.activeElement === titleRef.current) requestAnimationFrame(move);
+            };
+            move();
           }
         }}
       />

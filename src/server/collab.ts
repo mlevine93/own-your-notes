@@ -174,6 +174,27 @@ export class Collab {
     });
   }
 
+  /**
+   * After sharing changes: people who lost access are disconnected, people who can now only read
+   * become read-only, and both are told so their page reloads with the new access.
+   */
+  recheck() {
+    for (const [name, doc] of this.hocuspocus.documents) {
+      for (const conn of [...doc.connections.keys()]) {
+        const userId = ((conn as any).context?.userId as string | undefined) ?? 'owner';
+        const r = this.role(userId, name);
+        const readOnly = r === 'view' || r === 'comment';
+        if (!r) {
+          conn.sendStateless('access-changed');
+          conn.close();
+        } else if (conn.readOnly !== readOnly) {
+          conn.readOnly = readOnly;
+          conn.sendStateless('access-changed');
+        }
+      }
+    }
+  }
+
   /** Write every open document to storage now (used on shutdown). */
   async flushAll() {
     for (const [name, doc] of this.hocuspocus.documents) this.persist(name, doc);

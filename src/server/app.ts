@@ -21,7 +21,8 @@ import { pageRoutes, askedWorkspace } from './routes.js';
 import { teamRoutes } from './team-routes.js';
 import { Access, Forbidden } from './access.js';
 import { Comments } from './comments.js';
-import { Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
+import { createMailer } from './mail.js';
+import { PasswordResets, RESET_HOURS, Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
 import { PublicPages, PUB_CSS, pubHeaders } from './publish-html.js';
 import { Tokens, parseScopes } from './api/tokens.js';
 import { apiV1 } from './api/v1.js';
@@ -40,6 +41,9 @@ export type AppOptions = {
    * Needed for Claude / ChatGPT sign-in (OAuth). Without it the address is taken from each request.
    */
   publicUrl?: string;
+  /** Optional SMTP server for password reset emails, e.g. smtps://user:pass@smtp.example.com:465 */
+  smtpUrl?: string;
+  mailFrom?: string;
   /** Tests only: talk to a stand-in for api.notion.com. */
   notionApi?: { fetch?: typeof fetch; baseUrl?: string; retryDelayMs?: number };
 };
@@ -68,6 +72,11 @@ export function createApp(opts: AppOptions) {
 
   const access = new Access(store);
   const sessions = new Sessions(db);
+  const resets = new PasswordResets(db);
+  const mailer = createMailer(opts.smtpUrl, opts.mailFrom);
+  // Reset emails need a fixed public address, so a forged Host header can't point the link elsewhere.
+  const mailResets = mailer.configured && !!opts.publicUrl;
+  if (mailer.configured && !opts.publicUrl) console.log('OYN_SMTP_URL is set but OYN_PUBLIC_URL is not: reset emails stay off until you set the public address.');
   // Before accounts are turned on, the app works as it always did: one owner, guarded by
   // OYN_PASSWORD if set (else only reachable from this computer). After, everyone signs in.
   const legacyOk = (cookieHeader?: string) => !opts.password || verify(cookieValue(cookieHeader, 'oyn'));
@@ -106,6 +115,12 @@ export function createApp(opts: AppOptions) {
     return c.json({ error: 'Something went wrong on the server. Your notes were not changed.' }, 500);
   });
 
+  // Sharing, membership or a move changed: open live editors get the new access right away.
+  app.use('/api/*', async (c, next) => {
+    await next();
+    if (c.req.method !== 'GET' && c.res.status < 400 && /\/sharing|\/members\/|\/move$|\/workspaces\/[^/]+\/members/.test(c.req.path)) collab.recheck();
+  });
+
   // ----- sign-in -----
   app.get('/api/session', (c) => {
     const accounts = access.accountsOn();
@@ -118,6 +133,7 @@ export function createApp(opts: AppOptions) {
       // `me` only exists once accounts are on; before that every device is the same owner.
       me: accounts && u ? { ...access.publicUser(u), isAdmin: !!u.is_admin } : null,
       isAdmin: !!u?.is_admin,
+      mailResets,
       workspaces: userId ? access.workspacesOf(userId) : [],
     });
   });
@@ -183,6 +199,38 @@ export function createApp(opts: AppOptions) {
     return c.json(await access.accept(token, userId));
   });
 
+  // ----- password reset: a link from the server admin, or by email when the server has SMTP set up -----
+  app.post('/api/password/forgot', async (c) => {
+    if (!mailResets) return c.json({ mail: false });
+    const b: any = await c.req.json().catch(() => ({}));
+    const u = typeof b.email === 'string' && access.accountsOn() ? access.userByEmail(b.email) : undefined;
+    if (u && !u.disabled_at && u.email) {
+      const { token } = resets.create(u.id, null);
+      const link = `${opts.publicUrl!.replace(/\/+$/, '')}/reset/${token}`;
+      await mailer
+        .send(u.email, 'Reset your Own Your Notes password', `Hi ${u.name},\n\nSomeone asked to reset your password. Open this link to pick a new one (it works once, for ${RESET_HOURS} hours):\n\n${link}\n\nIf it wasn't you, ignore this email. Your password stays the same.\n`)
+        .catch((e) => console.error('Could not send the reset email:', (e as Error).message));
+    }
+    // Same answer either way, so nobody can find out which emails have accounts.
+    return c.json({ mail: true });
+  });
+  app.get('/api/password/reset/:token', (c) => {
+    const id = resets.check(c.req.param('token'));
+    const u = id ? access.user(id) : undefined;
+    return c.json(u ? { usable: true, email: u.email, name: u.name } : { usable: false });
+  });
+  app.post('/api/password/reset/:token', async (c) => {
+    const token = c.req.param('token');
+    const id = resets.check(token);
+    if (!id) throw new BadRequest('This reset link has expired or was already used. Ask for a new one.');
+    const b: any = await c.req.json().catch(() => ({}));
+    access.updateUser(id, { passwordHash: hashPassword(b.password) });
+    resets.use(token);
+    sessions.endOthers(id); // every device signs in again with the new password
+    startSession(c, id);
+    return c.json({ ok: true });
+  });
+
   const guard = async (c: Context, next: () => Promise<void>) => {
     const userId = whoFromCookies(c.req.header('cookie'));
     if (!userId) return c.json({ error: 'Sign in first' }, 401);
@@ -191,7 +239,7 @@ export function createApp(opts: AppOptions) {
   };
   const open = new Set(['/api/session', '/api/login', '/api/logout', '/api/health']);
   app.use('/api/*', async (c, next) => {
-    if (open.has(c.req.path) || c.req.path.startsWith('/api/invites/')) return next();
+    if (open.has(c.req.path) || c.req.path.startsWith('/api/invites/') || c.req.path.startsWith('/api/password/')) return next();
     // The public API checks its own bearer tokens (see api/v1.ts).
     if (c.req.path === '/api/v1' || c.req.path.startsWith('/api/v1/')) return next();
     return guard(c, next) as never;
@@ -214,6 +262,14 @@ export function createApp(opts: AppOptions) {
     startSession(c, 'owner');
     if (opts.password) console.log('Accounts are on. OYN_PASSWORD is no longer used to sign in; people sign in with their own email and password.');
     return c.json({ ok: true });
+  });
+  // The server admin can make a one-use reset link for anyone (for people who forgot their password).
+  app.post('/api/users/:id/reset-link', (c) => {
+    if (!access.user(who(c))?.is_admin) throw new Forbidden('Only the person who runs this server can make reset links.');
+    const u = access.user(c.req.param('id'));
+    if (!u || !access.accountsOn()) throw new NotFound('No such person');
+    const r = resets.create(u.id, who(c));
+    return c.json({ path: `/reset/${r.token}`, expires_at: r.expires_at });
   });
   app.patch('/api/account', async (c) => {
     if (!access.accountsOn()) throw new BadRequest('Turn on accounts first.');

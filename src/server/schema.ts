@@ -230,6 +230,18 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX inbox_user ON inbox(user_id, created_at);
   `,
+  `
+  -- 1 = only the people and grants set on this page (and pages inside it) apply; access from pages above stops here.
+  ALTER TABLE pages ADD COLUMN restricted INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE password_resets (
+    token      TEXT PRIMARY KEY,                    -- SHA-256 of the secret in the link
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    created_by TEXT,                                -- an admin, or NULL when asked for by email
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,
+    used_at    INTEGER
+  );
+  `,
 ];
 
 export function migrate(db: Migratable) {

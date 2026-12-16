@@ -21,6 +21,8 @@ export type Person = { id: string; name: string; email: string | null; color: st
 export type Member = Person & { role: WsRole; created_at: number };
 export type Invite = { id: string; role: WsRole; page_id: string | null; page_role: Role | null; page_title: string | null; email: string | null; created_at: number; expires_at: number };
 export type Sharing = {
+  restricted: boolean;
+  hasParent: boolean;
   workspace: { id: string; name: string };
   everyone: Role | null;
   everyoneInherited: { role: Role; from: { id: string; title: string } } | null;
@@ -122,6 +124,7 @@ export type Session = {
   signedIn: boolean;
   accounts?: boolean;
   isAdmin?: boolean;
+  mailResets?: boolean;
   me?: { id: string; name: string; color: string; email?: string | null; isAdmin?: boolean } | null;
   workspaces?: Workspace[];
 };
@@ -145,6 +148,11 @@ export const api = {
   invites: (ws: string) => req<Invite[]>('GET', `/api/workspaces/${ws}/invites`),
   createInvite: (ws: string, b: { role: 'member' | 'admin'; email?: string }) => req<{ id: string; token: string; path: string; expires_at: number }>('POST', `/api/workspaces/${ws}/invites`, b),
   revokeInvite: (ws: string, id: string) => req('DELETE', `/api/workspaces/${ws}/invites/${id}`),
+  setRestricted: (id: string, restricted: boolean) => req<Sharing>('PUT', `/api/pages/${id}/sharing`, { restricted }),
+  resetLink: (userId: string) => req<{ path: string; expires_at: number }>('POST', `/api/users/${userId}/reset-link`),
+  forgot: (email: string) => req<{ mail: boolean }>('POST', '/api/password/forgot', { email }),
+  resetInfo: (token: string) => req<{ usable: boolean; email?: string; name?: string }>('GET', `/api/password/reset/${encodeURIComponent(token)}`),
+  resetPassword: (token: string, password: string) => req('POST', `/api/password/reset/${encodeURIComponent(token)}`, { password }),
   sharing: (id: string) => req<Sharing>('GET', `/api/pages/${id}/sharing`),
   share: (id: string, subject: string, role: Role | null) => req<Sharing>('PUT', `/api/pages/${id}/sharing`, { subject, role }),
   shareByEmail: (id: string, email: string, role: Role) =>

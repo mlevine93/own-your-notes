@@ -63,3 +63,30 @@ export function cookieValue(header: string | undefined, name: string): string | 
   const m = (header ?? '').match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`));
   return m ? decodeURIComponent(m[1]) : undefined;
 }
+
+export const RESET_HOURS = 24;
+
+/** One-use password reset links. Only a hash of the secret is stored. */
+export class PasswordResets {
+  constructor(private db: DB, private now: () => number = Date.now) {}
+
+  create(userId: string, createdBy: string | null): { token: string; expires_at: number } {
+    const token = randomBytes(32).toString('base64url');
+    const t = this.now();
+    const expires_at = t + RESET_HOURS * 3600_000;
+    // A new link replaces any older unused one.
+    this.db.prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL').run(t, userId);
+    this.db.prepare('INSERT INTO password_resets (token, user_id, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)').run(hash(token), userId, createdBy, t, expires_at);
+    return { token, expires_at };
+  }
+
+  /** The person this link is for, if it is still usable. */
+  check(token: string): string | null {
+    const r = this.db.prepare('SELECT user_id, expires_at, used_at FROM password_resets WHERE token = ?').get(hash(token)) as { user_id: string; expires_at: number; used_at: number | null } | undefined;
+    return r && !r.used_at && r.expires_at > this.now() ? r.user_id : null;
+  }
+
+  use(token: string) {
+    this.db.prepare('UPDATE password_resets SET used_at = ? WHERE token = ?').run(this.now(), hash(token));
+  }
+}
