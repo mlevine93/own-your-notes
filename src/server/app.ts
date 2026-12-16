@@ -18,7 +18,7 @@ import { NotionApiImporter, explain, type ApiImportProgress } from './import/not
 import { layout, pageMarkdown, databaseCsv } from './render.js';
 import { Collab } from './collab.js';
 import { pageRoutes, askedWorkspace } from './routes.js';
-import { Ai, aiRoutes } from './ai.js';
+import { Ai, aiRoutes, type AiTopup } from './ai.js';
 import { teamRoutes } from './team-routes.js';
 import { Access, Forbidden, atLeast } from './access.js';
 import { Comments } from './comments.js';
@@ -54,6 +54,8 @@ export type AppOptions = {
   /** Tests only: a stand-in for api.anthropic.com. */
   anthropicBaseUrl?: string;
   notionApi?: { fetch?: typeof fetch; baseUrl?: string; retryDelayMs?: number };
+  /** Hosted plan: extra AI use people can buy once their monthly allowance runs out. */
+  aiTopup?: AiTopup;
 };
 
 export function createApp(opts: AppOptions) {
@@ -396,7 +398,7 @@ export function createApp(opts: AppOptions) {
   };
   const apiDeps = { store, tokens, baseUrl, access: apiAccess, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
   apiV1(app, apiDeps);
-  aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl }), {
+  aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl, topup: opts.aiTopup }), {
     can: (c, id, need) => atLeast(access.role(who(c), id), need),
     admin: (c) => !access.accountsOn() || !!access.user(who(c))?.is_admin,
     user: (c) => who(c),
@@ -555,7 +557,14 @@ export function createApp(opts: AppOptions) {
         const a = path.join(abs, e.name);
         const r = `${rel}/${e.name}`;
         if (e.isDirectory()) addDir(a, r);
-        else if (!e.name.endsWith('.tmp')) zip.addFile(a, r);
+        // Read now: the mirror may rename a file while the download is still streaming.
+        else if (!e.name.endsWith('.tmp')) {
+          try {
+            zip.addBuffer(fs.readFileSync(a), r);
+          } catch {
+            /* removed between listing and reading: the database copy below still has it */
+          }
+        }
       }
     };
     addDir(mirror.dir, 'Own Your Notes export/Markdown');
@@ -573,6 +582,12 @@ export function createApp(opts: AppOptions) {
       ),
       'Own Your Notes export/READ ME.txt',
     );
+    // A file that can't be read mid-download ends this download; it must never crash the server.
+    zip.on('error', (e: Error) => {
+      console.error('[export] failed:', e.message);
+      (zip.outputStream as Readable).destroy(e);
+      fs.rmSync(snap, { force: true });
+    });
     zip.end();
     zip.outputStream.on('end', () => fs.rmSync(snap, { force: true }));
     const day = new Date().toISOString().slice(0, 10);
@@ -621,10 +636,11 @@ export function createApp(opts: AppOptions) {
   }
 
   const close = async () => {
+    mirror.cancel();
     await collab.flushAll();
     await collab.hocuspocus.destroy().catch(() => undefined);
     snapshots.stop();
     db.close();
   };
-  return { app, store, files, mirror, snapshots, db, collab, tokens, close };
+  return { app, store, files, mirror, snapshots, db, collab, tokens, access, close };
 }

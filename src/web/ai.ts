@@ -22,9 +22,11 @@ export type AiSettings = {
   /** The server's environment sets the monthly limit. */
   limitFromHost?: boolean;
   usage?: AiUsage;
+  /** Hosted plan: extra AI use for sale once the monthly allowance runs out. */
+  topup?: { price: string; addsUsd: number } | null;
 };
 /** This month's AI use on the server's key for the person signed in. `limitUsd` null = no limit. */
-export type AiUsage = { calls: number; spentUsd: number; limitUsd: number | null; percent: number | null; resetsOn: string };
+export type AiUsage = { calls: number; spentUsd: number; limitUsd: number | null; percent: number | null; resetsOn: string; creditUsd?: number };
 export type AiLine =
   | { type: 'text'; text: string; replace?: boolean }
   | { type: 'status'; text: string }
@@ -47,6 +49,7 @@ export const aiApi = {
   save: (b: { apiKey?: string | null; model?: string; shared?: boolean; monthlyLimitUsd?: number | null }) => json<AiSettings>('PUT', '/api/ai/settings', b),
   saveMine: (b: { apiKey?: string | null; model?: string }) => json<AiSettings>('PUT', '/api/ai/my-key', b),
   checkpoint: (pageId: string) => json<{ ok: true }>('POST', '/api/ai/checkpoint', { pageId }),
+  topup: () => json<{ url: string }>('POST', '/api/ai/topup'),
   test: () => json<{ ok: boolean; model?: string; source?: 'yours' | 'server'; error?: string }>('POST', '/api/ai/test'),
 };
 

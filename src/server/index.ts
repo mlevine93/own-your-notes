@@ -26,6 +26,11 @@ if (!password && !loopback && process.env.OYN_ALLOW_NO_PASSWORD !== '1') {
   process.exit(1);
 }
 
+if (process.env.OYN_HOSTED_DOMAIN) {
+  // Hosted mode: many customers, one folder each. See src/server/hosted/ and docs/HOSTED.md.
+  const { runHosted } = await import('./hosted/run.js');
+  await runHosted(process.argv.slice(2), { webDir, port, host: process.env.OYN_HOST || '127.0.0.1' });
+} else {
 const { app, store, files, mirror, snapshots, collab, close } = createApp({ dataDir, webDir, password, publicUrl: process.env.OYN_PUBLIC_URL || undefined, smtpUrl: process.env.OYN_SMTP_URL || undefined, mailFrom: process.env.OYN_MAIL_FROM || undefined, anthropicBaseUrl: process.env.OYN_ANTHROPIC_BASE_URL || undefined, oidc: process.env.OYN_OIDC_ISSUER && process.env.OYN_OIDC_CLIENT_ID ? { issuer: process.env.OYN_OIDC_ISSUER, clientId: process.env.OYN_OIDC_CLIENT_ID, clientSecret: process.env.OYN_OIDC_CLIENT_SECRET || undefined, name: process.env.OYN_OIDC_NAME || undefined, domains: (process.env.OYN_OIDC_DOMAINS || '').split(',') } : undefined, notionApi: process.env.OYN_NOTION_API_URL ? { baseUrl: process.env.OYN_NOTION_API_URL, retryDelayMs: 50 } : undefined });
 
 const [cmd, arg] = process.argv.slice(2);
@@ -66,4 +71,5 @@ if (cmd === 'import') {
   // Desktop app: it holds our stdin open and closes it to quit (Windows has no SIGTERM). If the
   // app crashes, stdin closes too, so the server flushes and exits instead of being orphaned.
   if (process.env.OYN_EXIT_WITH_STDIN === '1') process.stdin.on('end', stop).on('error', stop).resume();
+}
 }
