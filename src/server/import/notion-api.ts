@@ -495,7 +495,7 @@ export class NotionApiImporter {
       case 'code':
         return [{ type: 'codeBlock', props: { language: codeLanguage(d.language) }, content: [{ type: 'text', text: plain(d.rich_text), styles: {} }] as never, children: [] }];
       case 'equation':
-        return [{ type: 'codeBlock', props: { language: 'latex' }, content: [{ type: 'text', text: d.expression ?? '', styles: {} }] as never, children: [] }];
+        return [{ type: 'equation', props: { latex: d.expression ?? '' }, children: [] } as never];
       case 'divider':
         return [{ type: 'divider', children: [] } as Block];
       case 'image':
@@ -570,7 +570,10 @@ export class NotionApiImporter {
         out.push({ type: 'mention', props: { pageId: this.idFor(id), title: t.plain_text ?? '' } });
         continue;
       }
-      if (t.type === 'equation') styles.code = true;
+      if (t.type === 'equation') {
+        out.push({ type: 'math', props: { latex: t.equation?.expression ?? t.plain_text ?? '' } });
+        continue;
+      }
       const piece = { type: 'text', text: t.plain_text ?? '', styles };
       const href: string | undefined = t.href ?? t.text?.link?.url;
       if (href) {

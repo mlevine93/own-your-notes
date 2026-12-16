@@ -304,6 +304,45 @@ test('page icon, cover and callout block; all kept after reload and in the Markd
   await expect(page.getByRole('button', { name: 'Change page icon' })).toHaveCount(0);
 });
 
+test('math: block and inline equations, kept after reload and in the Markdown file', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Underwriting math');
+  await page.getByLabel('Page title').press('Enter');
+  await page.keyboard.type('Cap rate is ');
+  await page.keyboard.type('/inline equation');
+  await page.getByRole('option', { name: /^Inline equation/ }).click();
+  await page.getByLabel('Inline equation (LaTeX)').fill('\\frac{NOI}{P}');
+  await expect(page.locator('.math-preview .katex')).toBeVisible();
+  await page.getByLabel('Inline equation (LaTeX)').press('Enter');
+  await expect(editor(page).locator('.math-inline .katex')).toBeVisible();
+  // a block equation on the next line
+  await editor(page).getByText('Cap rate is').click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/equation');
+  await page.getByRole('option', { name: /^Equation/ }).click();
+  await page.getByLabel('Equation (LaTeX)').fill('NOI = EGI - OpEx');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(editor(page).locator('.equation .katex-display')).toBeVisible();
+  await waitSaved(page);
+  await page.reload();
+  await expect(editor(page).locator('.equation .katex-display')).toBeVisible();
+  await expect(editor(page).locator('.math-inline .katex')).toBeVisible();
+  // click an equation to change it
+  await editor(page).locator('.equation .math-view').click();
+  await page.getByLabel('Equation (LaTeX)').fill('NOI = EGI - OpEx - CapEx');
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(editor(page).locator('.equation')).toContainText('CapEx');
+  await expect
+    .poll(() => {
+      const f = path.resolve('.data-e2e/markdown/Underwriting math.md');
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+    }, { timeout: 10_000 })
+    .toMatch(/Cap rate is \$`\\frac\{NOI\}\{P\}`\$[\s\S]*```math\nNOI = EGI - OpEx - CapEx\n```/);
+});
+
 test('dark mode: pick it, it stays after reload, Auto follows the device', async ({ page }) => {
   await page.goto('/');
   await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();

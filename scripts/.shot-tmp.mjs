@@ -1,0 +1,13 @@
+import { chromium } from '@playwright/test';
+const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const p = await (await b.newContext({ viewport: { width: 1100, height: 900 } })).newPage();
+const errs = []; p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
+await p.goto('http://127.0.0.1:3950/');
+await p.locator('ul.tree[role=tree] a', { hasText: 'Start here' }).click();
+await p.locator('.equation .katex-display').waitFor();
+await p.locator('.equation').scrollIntoViewIfNeeded();
+await p.screenshot({ path: '/home/claude/scratch/math.png' });
+await p.locator('.equation .math-view').click();
+await p.screenshot({ path: '/home/claude/scratch/math2.png' });
+console.log(errs);
+await b.close();

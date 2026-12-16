@@ -632,6 +632,22 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never),
       },
       {
+        title: 'Equation',
+        subtext: 'Math on its own line, written in LaTeX',
+        aliases: ['math', 'equation', 'latex', 'formula', 'tex'],
+        group: 'Math',
+        icon: <span aria-hidden="true">∑</span>,
+        onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'equation' } as never),
+      },
+      {
+        title: 'Inline equation',
+        subtext: 'Math inside a line of text',
+        aliases: ['inline math', 'inline equation', 'latex', 'tex'],
+        group: 'Math',
+        icon: <span aria-hidden="true">x²</span>,
+        onItemClick: () => editor.insertInlineContent([{ type: 'math', props: { latex: '' } }, ' ']),
+      },
+      {
         title: 'Page inside',
         subtext: 'Create a new page inside this one and link to it',
         aliases: ['page', 'subpage', 'new page'],

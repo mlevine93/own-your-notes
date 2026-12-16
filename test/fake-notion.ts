@@ -98,6 +98,14 @@ export function makeWorkspace(fileBase: string) {
   // ---- Onboarding (child page) ----
   blk(ID.onboarding, para(rt('Day one: meet the team.')));
   blk(ID.onboarding, { type: 'link_to_page', link_to_page: { type: 'page_id', page_id: dash(ID.wiki) } });
+  blk(ID.onboarding, { type: 'equation', equation: { expression: 'NOI = EGI - OpEx' } });
+  blk(ID.onboarding, para(rt('Cap rate is '), {
+    type: 'equation',
+    equation: { expression: '\\frac{NOI}{Price}' },
+    annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' },
+    plain_text: '\\frac{NOI}{Price}',
+    href: null,
+  }));
 
   // ---- row bodies ----
   blk(ID.launch, para(rt('Ship by Friday.')));
@@ -112,8 +120,8 @@ export function makeWorkspace(fileBase: string) {
 
   const pages = new Map<string, PageObjectResponse>();
   for (const p of [
-    page(ID.wiki, { type: 'workspace', workspace: true }, 'Team wiki', {}, { icon: { type: 'emoji', emoji: '📚' } }),
-    page(ID.onboarding, { type: 'page_id', page_id: dash(ID.wiki) }, 'Onboarding'),
+    page(ID.wiki, { type: 'workspace', workspace: true }, 'Team wiki', {}, { icon: { type: 'emoji', emoji: '📚' }, cover: { type: 'external', external: { url: 'https://images.example.com/wiki.jpg' } } }),
+    page(ID.onboarding, { type: 'page_id', page_id: dash(ID.wiki) }, 'Onboarding', {}, { cover: { type: 'file', file: { url: file('cover.png'), expiry_time: T0 } } }),
     page(ID.trashed, { type: 'workspace', workspace: true }, 'Old stuff', {}, { in_trash: true }),
   ])
     pages.set(p.id.replace(/-/g, ''), p);

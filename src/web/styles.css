@@ -440,3 +440,17 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .tpl-actions { display: flex; gap: 8px; }
 .tpl-choose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 860px; margin: 14px auto 0; padding: 0 22px; }
 .tpl-note { border-color: var(--teal); }
+
+/* Math */
+.equation { width: 100%; }
+.math-view { background: none; border: 0; padding: 4px 6px; margin: 0; color: inherit; font: inherit; border-radius: 8px; cursor: pointer; max-width: 100%; overflow-x: auto; }
+.math-view.block { display: block; width: 100%; text-align: center; padding: 10px; }
+.math-view:hover { background: var(--surface); }
+.math-inline { position: relative; display: inline; }
+.math-inline .math-view { padding: 0 2px; }
+.math-pop { position: absolute; left: 0; top: 1.6em; z-index: 30; background: var(--surface); border: 1px solid var(--ink); border-radius: 12px; padding: 10px; width: min(360px, 80vw); }
+.math-edit { display: grid; gap: 8px; }
+.math-edit.block { border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--surface); }
+.math-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; width: 100%; resize: vertical; }
+.math-preview { overflow-x: auto; }
+.math-actions { display: flex; gap: 8px; }
