@@ -8,6 +8,24 @@ Read this first in every new session. Newest session on top.
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
+## Session 5 — 2026-12-16 (evening, foundation thread)
+Merged PR #2 (API + Claude/ChatGPT connector) into main as integrator after tsc, vitest 101/101, Playwright 28/28 and the slop check passed.
+
+Built and tested on main:
+- Math: block and inline equations (KaTeX, MIT), click to edit. Unit + browser test.
+- Table of contents block. Browser test.
+- Columns (2 to 4) on BlockNote core's own layout blocks, not the GPL xl packages; stack on phones. Unit + browser test.
+- Offline reading: every page copied to the device in the background; the sidebar and pages open from that copy when the server can't be reached. Browser test.
+- Notion HTML import keeps callouts (icon, color, nesting), equations, table of contents and columns. Unit tests on real-export fixtures.
+- Synced blocks: content lives in a hidden page with its own history; edit on any page and every copy changes; Unsync keeps a plain copy; Markdown mirror expands it. Unit + browser test.
+- Fixed two bugs the new tests found: New page could let fast typing rename the old page; the / menu could pick a stale item when it waited on the network.
+
+Latest gates (commit e98ecd4): tsc clean, vitest 103/103, Playwright 29/29, slop clean, demo-check errors [].
+
+Not done / not tested:
+- Synced blocks inside the in-browser preview (it uses the plain editor) not covered by a test.
+- Notion import of synced blocks; icons and covers from the zip export.
+
 ## API + Claude/ChatGPT connector thread — 2026-12-16
 Mack: "Should we build a claude and chatgpt plugin for this?" then "Yes." Built on branch claude/project-thread-yegpq0.
 

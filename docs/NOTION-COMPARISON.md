@@ -1,7 +1,7 @@
 # Own Your Notes vs Notion: feature by feature
 
 Status key: **Have** = built and covered by an automated test. **Partial** = works but with a named gap. **Missing** = not built.
-Last updated: 2026-12-16, 17:30 UTC (after icons, dark mode, reorder, favorites, templates). Notion facts are from notion.com pages fetched 2026-12-16 unless noted.
+Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, offline reading, synced blocks, API + connector merge). Notion facts are from notion.com pages fetched 2026-12-16 unless noted.
 
 ## 1. Never losing notes
 
@@ -9,7 +9,7 @@ Last updated: 2026-12-16, 17:30 UTC (after icons, dark mode, reorder, favorites,
 |---|---|---|---|
 | Page history | 7 days Free, 30 Plus, 90 Business ([pricing](https://www.notion.com/pricing)) | Unlimited, every version kept, restore adds a new version | Have |
 | Edits from two devices at once | Real-time merge | Live merge (Yjs); every merged state still saved in History | Have (browser test: two devices) |
-| Offline edits | Offline mode since Aug 2025; databases sync 50 rows, first view only ([source](https://saasprobe.pages.dev/insights/notion-2026-controversies/)) | Edits kept in the browser and sent when the server is back (tested by cutting the network). No offline reading of pages you haven't opened | Partial |
+| Offline edits | Offline mode since Aug 2025; databases sync 50 rows, first view only ([source](https://saasprobe.pages.dev/insights/notion-2026-controversies/)) | Edits kept in the browser and sent when the server is back. Every page is also copied to the device in the background, so pages you never opened can still be read offline (browser tests for both). Databases offline: not yet | Partial |
 | Trash | Has a trash (retention period not checked this session) | Kept until you empty it; empty requires typing DELETE and takes a backup first | Have |
 | Plain-file copy of your notes | Manual export only, can take up to 30 hours, link expires in 7 days ([help](https://www.notion.com/help/export-your-content)) | Live Markdown + CSV copy on disk, updated seconds after each change | Have |
 | Automatic backups | None you control | Daily full database snapshot, 14 kept, plus "take one now" | Have |
@@ -21,14 +21,14 @@ Last updated: 2026-12-16, 17:30 UTC (after icons, dark mode, reorder, favorites,
 | Feature | Notion | Own Your Notes | Status |
 |---|---|---|---|
 | Import Notion Markdown & CSV export | n/a | Page tree, databases with typed columns, row pages, links between pages | Have (tested on a real export: 8 pages, 1 database, 269 rows) |
-| Import Notion HTML export | n/a | Pages, to-dos, toggles, callouts (as quotes), code, images and files | Have for pages (tested on a real export). HTML databases: Partial, code written, not yet tested on a real file |
+| Import Notion HTML export | n/a | Pages, to-dos, toggles, callouts (icon, color, nesting), block and inline equations, table of contents, columns, code, images and files | Have for pages (tested on a real export). HTML databases: Partial, code written, not yet tested on a real file |
 | Nested zip exports ("Part-1.zip") | n/a | Unpacked automatically | Have |
 | Keep sidebar order | n/a | Uses the export's index.html | Partial (untested on a large workspace) |
 | Import straight from a Notion account (API) | n/a | Paste a connection's API token: pages, blocks, databases (typed columns, relations, board view for status), files, emoji icons, page links. Tested against a stand-in built from Notion's official SDK types; not yet run on a real workspace | Partial |
 | Keep page icons and covers | n/a | API import brings emoji icons and covers (not yet covered by a test). Zip import: not yet | Partial |
 | Relations, rollups, formulas | n/a | API import: relations become real relation columns; rollup and formula values come in as text. Zip import: text | Partial |
 | Comments | n/a | Not imported | Missing |
-| Math equations | n/a | API import keeps the LaTeX as a code block; HTML export still garbled; no math display yet | Partial |
+| Math equations | n/a | Block and inline equations (KaTeX), click to edit; API and HTML import keep them as equations; Markdown copy uses ```math and $`…`$ | Have (unit + browser test) |
 
 ## 3. Writing and organizing
 
@@ -36,7 +36,7 @@ Last updated: 2026-12-16, 17:30 UTC (after icons, dark mode, reorder, favorites,
 |---|---|---|---|
 | Block editor, `/` menu, drag blocks | Yes | Yes (BlockNote) | Have |
 | Headings, lists, to-dos, toggles, quotes, code, tables, images, video, audio, files | Yes | Yes (editor built-ins) | Partial: text blocks tested; table and file blocks not yet covered by a test |
-| Callout block | Yes | `/callout` with icon and color; Markdown copy is a quote with the icon; API import keeps callouts (zip import: quote) | Have (browser test) |
+| Callout block | Yes | `/callout` with icon and color; Markdown copy is a quote with the icon; API and HTML import keep callouts (Markdown & CSV export: quote) | Have (browser test) |
 | Pages inside pages | Yes | Yes | Have |
 | Move and reorder pages in sidebar | Yes | Drag above, below or onto a page; Move up / Move down in the page menu for phones | Have (unit test incl. random move sequences + browser test) |
 | Link to a page (`@` + name) | @-mention with live title | @-mention with live title; Markdown gets a relative link | Have (browser test) |
@@ -47,7 +47,9 @@ Last updated: 2026-12-16, 17:30 UTC (after icons, dark mode, reorder, favorites,
 | Favorites, recent | Yes | Favorites pinned at the top of the sidebar; recently edited on home | Have (browser test) |
 | Page icons, covers | Yes | Emoji icon; cover from a color, an upload or a link | Have (browser test) |
 | Dark mode | Yes | Light, Dark, or follow the device | Have (browser test) |
-| Synced blocks, columns layout | Yes | No | Missing |
+| Columns | Yes | `/2 columns` to `/4 columns`; imported column widths kept; stack on phones; Markdown copy lists each column in order | Have (unit + browser test) |
+| Table of contents | Yes | `/table of contents`, follows edits, click to jump; imported from API and HTML | Have (browser test) |
+| Synced blocks | Yes | `/synced block` makes one; typing `/sync…` offers existing ones. Edit on any page and every copy changes (live). Unsync keeps a plain copy. Markdown copy shows the content in each page. Notion import of synced blocks: not yet | Partial (unit + browser test; import missing) |
 
 ## 4. Databases
 
@@ -103,7 +105,7 @@ Last updated: 2026-12-16, 17:30 UTC (after icons, dark mode, reorder, favorites,
 - Editor, organizing, data safety, import quality, this file: the foundation thread.
 
 ## Biggest editor gaps left, in order
-1. Math display (inline and block equations).
-2. Columns and synced blocks.
-3. Offline reading of pages you haven't opened on this device.
-4. Zip import: callouts, icons and covers.
+1. Notion import of synced blocks (API and HTML) and icons/covers from the zip export.
+2. Browser tests for table and file blocks.
+3. Offline copies of databases.
+4. Run the API import and the Claude/ChatGPT connector against real accounts (needs a public server; waits on Mack's go).
