@@ -88,6 +88,8 @@ export async function keepAll(tree: TreeItem[], onProgress?: (done: number, tota
         // Keep the name of this device's live copy if the page was opened here before.
         const p = await api.pageCopy(t.id);
         await keepPage(gen ? { ...p, gen } : p);
+        // Pictures and files on the page: fetching them lets the service worker (when there is one) keep them.
+        if (navigator.serviceWorker?.controller) for (const u of fileUrls(p)) await fetch(u).then((r) => r.blob()).catch(() => undefined);
       } catch (e) {
         if (unreachable(e)) break; // offline now: try again next time
       }
@@ -102,4 +104,19 @@ export async function keepAll(tree: TreeItem[], onProgress?: (done: number, tota
       void keepAll(next, onProgress);
     }
   }
+}
+
+/** Uploaded files a page shows (images, files, cover). */
+export function fileUrls(page: { cover?: string | null; content?: any[] }): string[] {
+  const out = new Set<string>();
+  const add = (v: unknown) => typeof v === 'string' && v.startsWith('/files/') && out.add(v.split('#')[0]);
+  add(page.cover);
+  const walk = (blocks: any[] | undefined) => {
+    for (const b of blocks ?? []) {
+      add(b?.props?.url);
+      walk(b?.children);
+    }
+  };
+  walk(page.content);
+  return [...out];
 }

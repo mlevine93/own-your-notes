@@ -55,6 +55,13 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         } else if (left) {
           setNotice('An older unsaved edit from this browser was found. It has been added to this page’s History.');
         }
+        // A title, icon or cover change still waiting to reach the server (e.g. the tab reloaded right after typing).
+        try {
+          const meta = JSON.parse(localStorage.getItem('oyn:meta:' + id) || 'null');
+          if (meta) for (const k of ['title', 'icon', 'cover'] as const) if (meta[k] !== undefined) (p as any)[k] = meta[k];
+        } catch {
+          /* unreadable: the server's copy stands */
+        }
         setPage(p);
       })
       .catch(async (e) => {

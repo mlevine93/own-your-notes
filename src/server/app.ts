@@ -275,6 +275,18 @@ export function createApp(opts: AppOptions) {
   );
   app.post('/api/snapshots', (c) => c.json({ name: snapshots.take() }));
 
+  // Share sheet (installed app) when the service worker isn't running yet: the worker normally answers this
+  // and keeps shared files. Here only the words come through; the app's Save screen shows them before saving.
+  app.post('/share', async (c) => {
+    const form = await c.req.formData().catch(() => null);
+    const q = new URLSearchParams();
+    for (const k of ['title', 'text', 'url']) {
+      const v = form?.get(k);
+      if (typeof v === 'string' && v) q.set(k, v.slice(0, 20_000));
+    }
+    return c.redirect(`/share?${q}`, 303);
+  });
+
   // ----- web app -----
   if (opts.webDir && fs.existsSync(opts.webDir)) {
     const webRoot = path.resolve(opts.webDir);
