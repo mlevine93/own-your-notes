@@ -82,7 +82,8 @@ export async function keepAll(tree: TreeItem[], onProgress?: (done: number, tota
       const k = await keptPage(t.id);
       if (!k || k.value.updated_at < t.updated_at) stale.push({ t, gen: k?.value.gen });
     }
-    stale.sort((a, b) => a.t.updated_at - b.t.updated_at);
+    // Newest first: recently edited pages are the ones most likely to be needed offline.
+    stale.sort((a, b) => b.t.updated_at - a.t.updated_at);
     let done = 0;
     for (const { t, gen } of stale) {
       try {
