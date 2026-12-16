@@ -156,7 +156,14 @@ export class Computer {
   private memo = new Map<string, unknown>();
   private busy = new Set<string>();
 
-  constructor(dbs: DbInfo[], private now: () => Date = () => new Date()) {
+  private people = new Map<string, string>();
+
+  /**
+   * people: names of the workspace's people by user id. A person value is either a person's
+   * account ("user:<id>", shown by their current name) or a plain name typed in.
+   */
+  constructor(dbs: DbInfo[], private now: () => Date = () => new Date(), people?: Record<string, string> | Map<string, string>) {
+    if (people) this.people = people instanceof Map ? people : new Map(Object.entries(people));
     for (const d of dbs) {
       this.dbs.set(d.id, d);
       for (const r of d.rows) {
@@ -168,6 +175,18 @@ export class Computer {
 
   db(id: string) {
     return this.dbs.get(id);
+  }
+
+  /** What a person value shows as: an account's current name, or the name as typed. */
+  personName(x: string): string {
+    if (!isUserRef(x)) return x;
+    return this.people.get(x.slice(USER_PREFIX.length)) ?? 'Removed person';
+  }
+
+  /** A cell's value ready to show or compare as text: person accounts become their names. */
+  display(col: Column, v: unknown): unknown {
+    if (col.type === 'person') return asList(v).map((x) => this.personName(x));
+    return v;
   }
   row(id: string) {
     return this.rowById.get(id);
@@ -257,8 +276,9 @@ export class Computer {
       case 'edited_time':
         return new FDate(new Date(r.updated_at), true);
       case 'multi_select':
-      case 'person':
         return asList(r.props[col.id]);
+      case 'person':
+        return asList(r.props[col.id]).map((x) => this.personName(x));
       case 'files':
         return (Array.isArray(r.props[col.id]) ? r.props[col.id] : []).map((f: any) => (typeof f === 'string' ? f : f?.name ?? ''));
       case 'relation':
@@ -305,6 +325,7 @@ export class Computer {
     // Linked rows' own relations show as titles, never as ids.
     const vals = ids.map((id) => {
       const v = this.value(id, tcol);
+      if (tcol.type === 'person') return this.display(tcol, v);
       return tcol.type === 'relation' && Array.isArray(v) ? v.map((x) => this.rowById.get(String(x))?.title ?? '').filter(Boolean) : v;
     });
     return aggregate(cfg.fn, vals, kindOf(tcol, this, target));
@@ -355,6 +376,10 @@ export function kindOf(col: Column, comp?: Computer, db?: DbInfo): Kind {
       return 'text';
   }
 }
+
+/** A person value that points at an account: "user:<id>". */
+export const USER_PREFIX = 'user:';
+export const isUserRef = (x: unknown): boolean => typeof x === 'string' && x.startsWith(USER_PREFIX) && x.length > USER_PREFIX.length;
 
 export function asList(v: unknown): string[] {
   if (Array.isArray(v)) return v.map((x) => (typeof x === 'string' ? x : x && typeof x === 'object' && 'name' in x ? String((x as any).name) : String(x)));
@@ -643,7 +668,7 @@ export function applyView(db: DbInfo, comp: Computer, view: Partial<View>, now =
   let rows = db.rows;
   const q = (view.filter ?? '').trim().toLowerCase();
   if (q) {
-    rows = rows.filter((r) => r.title.toLowerCase().includes(q) || db.schema.some((c) => c.type !== 'title' && cellText(c, comp.value(r.id, c)).toLowerCase().includes(q)));
+    rows = rows.filter((r) => r.title.toLowerCase().includes(q) || db.schema.some((c) => c.type !== 'title' && cellText(c, comp.display(c, comp.value(r.id, c))).toLowerCase().includes(q)));
   }
   const where = view.where;
   if (where && where.rules.length) {
@@ -652,7 +677,7 @@ export function applyView(db: DbInfo, comp: Computer, view: Partial<View>, now =
         if (isGroup(x)) return x.rules.length ? test(x, r) : true;
         const col = db.schema.find((c) => c.id === x.col);
         if (!col) return true;
-        return matchRule(x, col, comp.value(r.id, col), kinds.get(col.id)!, now);
+        return matchRule(x, col, comp.display(col, comp.value(r.id, col)), kinds.get(col.id)!, now);
       });
       return g.mode === 'or' ? results.some(Boolean) : results.every(Boolean);
     };
@@ -664,8 +689,8 @@ export function applyView(db: DbInfo, comp: Computer, view: Partial<View>, now =
     rows = [...rows].sort((a, b) => {
       for (const { s, col } of cols) {
         const k = kinds.get(col!.id)!;
-        const av = k === 'checkbox' ? !!comp.value(a.id, col!) : comp.value(a.id, col!);
-        const bv = k === 'checkbox' ? !!comp.value(b.id, col!) : comp.value(b.id, col!);
+        const av = k === 'checkbox' ? !!comp.value(a.id, col!) : comp.display(col!, comp.value(a.id, col!));
+        const bv = k === 'checkbox' ? !!comp.value(b.id, col!) : comp.display(col!, comp.value(b.id, col!));
         const ea = k !== 'checkbox' && isEmpty(av), eb = k !== 'checkbox' && isEmpty(bv);
         if (ea || eb) {
           if (ea !== eb) return ea ? 1 : -1; // empty values always last, whichever way the sort goes
@@ -732,7 +757,7 @@ export function groupRows<R extends DbRow>(col: Column, rows: R[], comp: Compute
     if (kind === 'list' || Array.isArray(v)) {
       const items = asList(v);
       if (!items.length) add(NO_VALUE, '', null, r);
-      for (const it of items) add(it, it, col.type === 'multi_select' || col.type === 'person' ? [it] : it, r);
+      for (const it of items) add(it, col.type === 'person' ? comp.personName(it) : it, col.type === 'multi_select' || col.type === 'person' ? [it] : it, r);
       continue;
     }
     if (isEmpty(v)) {

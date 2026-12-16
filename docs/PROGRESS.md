@@ -54,7 +54,17 @@ Added after PR 3 opened (same branch):
 Not done / gaps:
 - No SAML or SCIM. Email reset and Google-style sign-in tested only against local stand-ins.
 - The Markdown mirror and backups hold every workspace in one folder (server admin only).
-- No access requests, link-sharing to the whole workspace, or teamspaces inside a workspace.
+
+## Teams thread, part 2: teamspaces, link sharing, access requests — 2026-12-16
+- Teamspaces (tables teamspaces, team_members; grants as `team:<id>` in page_perms): own sidebar section (`team:<id>` section from Access.visible), "+" makes a page there (team gets edit, maker full), open or closed, owners/members, managed in People. Removing someone from the workspace or making them a guest takes them out of its teamspaces. Admins see team pages under the team.
+- Link access (`wslink` / `anylink` in page_perms): opens the page for anyone in the workspace / anyone signed in on this server; never full; not listed in sidebars; one link setting per page.
+- Request access (table access_requests): GET/POST /api/access/:id (404 unless you're in the page's workspace), managers get an `access_request` inbox item that opens the Share menu; approve/decline there; the asker gets `access_granted` and their screen opens the page by itself (polls every 4 s).
+- Fixed: History crashed the whole app when a version held our own blocks (mentions, databases, columns); the preview now uses the editor's schema and a bad version shows a note instead.
+- Gaps: no SAML/SCIM; teamspace icons are settable through the API only; access requests aren't emailed (no email anywhere unless SMTP is set, and these don't use it yet).
+
+## Database features thread, part 3 — 2026-12-16
+- Person properties link to accounts: a value is "user:<id>" (an account) or a plain typed name. The engine (Computer, 3rd arg = names by user id) shows current names in filters, sorting, grouping, search, formulas and rollups. The picker lists the workspace's people (src/web/db/people.ts) then typed names. Typing a name or email that matches exactly one account links it (Store.personRef), in the app, the REST API and the Notion API import (by email). Renaming a person rewrites the Markdown copies of databases with person columns.
+- Left: "Me" filter, assignment notifications, calendar drag on phones, offline databases.
 
 ## Database features thread, part 2 — 2026-12-16
 - PR #6 (merged): Notion import puts inline databases inside their page (zip: a line with only a link to the page's own database; API: `is_inline`). Renaming a select/multi/status option updates rows (each a version) and saved filters.

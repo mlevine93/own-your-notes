@@ -53,6 +53,22 @@ test('AI settings: save a key (only its end is shown), test it, pick a model', a
   await expect(page.getByRole('radio', { name: /Claude Opus 5.5/ })).toBeChecked();
 });
 
+test('AI settings: a monthly limit shows how much of it is used, and can be cleared', async ({ page }) => {
+  await page.goto('/ai');
+  const limit = page.getByLabel('Monthly limit per person, in US dollars (empty = no limit)');
+  await limit.fill('5');
+  await page.getByRole('button', { name: 'Save limit' }).click();
+  await expect(page.getByRole('meter', { name: 'AI used this month' })).toBeVisible();
+  await expect(page.getByText(/^\$0\.\d\d of \$5\.00 used \(\d+%\)\. Resets on /)).toBeVisible();
+  await page.reload();
+  await expect(limit).toHaveValue('5');
+  await shot(page, 'ai-usage.png');
+  await limit.fill('');
+  await page.getByRole('button', { name: 'Save limit' }).click();
+  await expect(page.getByRole('meter')).toHaveCount(0);
+  await expect(page.getByText(/of Claude use so far|No AI use yet this month/)).toBeVisible();
+});
+
 test('Ask your notes: the answer cites the right page, and the citation opens it', async ({ page }) => {
   const deal = await create(page, { title: 'Riverside Apartments', content: [para('Austin, 240 units, seller call Tuesday')] });
   await create(page, { title: 'Weekend errands', content: [para('Lemons and pasta')] });

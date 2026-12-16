@@ -304,7 +304,7 @@ export class Comments {
       unread: vis.filter((r) => !r.read_at).length,
       items: vis.slice(0, limit).map((r) => ({
         id: r.id as string,
-        kind: r.kind as 'mention' | 'comment_mention' | 'reply',
+        kind: r.kind as 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted',
         pageId: r.page_id as string,
         pageTitle: (r.page_title as string) || 'Untitled',
         pageIcon: r.page_icon as string | null,

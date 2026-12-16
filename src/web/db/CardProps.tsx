@@ -18,7 +18,7 @@ export function CardProps({ row, cols, comp, inline = false }: { row: Row; cols:
         if (c.type === 'relation' && Array.isArray(v)) body = (v as string[]).map((id) => comp.row(id)?.title).filter(Boolean).join(', ');
         else if (c.type === 'status') body = <span className={`pill status-${statusGroup(c, v)}`}>{String(v)}</span>;
         else if (c.type === 'select' || c.type === 'multi_select') body = (Array.isArray(v) ? v : [v]).map((x) => <span key={String(x)} className="pill">{String(x)}</span>);
-        else body = cellText(c, v);
+        else body = cellText(c, comp.display(c, v));
         if (body === '') return null;
         return inline ? (
           <span key={c.id} className="card-prop inline" title={c.name}>{body}</span>

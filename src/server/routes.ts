@@ -76,6 +76,9 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     const wsId = ws(c);
     if (parentId) access.need(userId, parentId, 'edit');
     else if (access.memberRole(wsId, userId) === 'guest') throw new Forbidden('Guests can add pages inside pages shared with them.');
+    // A page made in a teamspace's section is shared with that teamspace.
+    const team = !parentId && typeof b.section === 'string' && b.section.startsWith('team:') ? b.section : null;
+    if (team && !access.myTeams(userId, wsId).has(team.slice(5))) throw new Forbidden('Join this teamspace to add pages to it.');
     const page = store.create({
       parentId,
       template,
@@ -88,7 +91,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     });
     // Top-level pages start private unless made in the Workspace section; templates are for everyone.
     // Synced blocks show up on other people's pages, so they're shared with the workspace too.
-    if (!parentId) access.placeNewPage(page.id, userId, template || b.kind === 'synced' || b.section === 'workspace' ? 'workspace' : 'private');
+    if (!parentId) access.placeNewPage(page.id, userId, template || b.kind === 'synced' || b.section === 'workspace' ? 'workspace' : (team as `team:${string}` | null) ?? 'private');
     return c.json(page, 201);
   });
   app.get('/api/pages/:id', async (c) => {
@@ -170,7 +173,8 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     if (copy.workspace_id !== src.workspace_id && !copy.parent_id) store.setWorkspace(page.id, src.workspace_id);
     if (!copy.parent_id) {
       // A top-level copy goes where the original was: the workspace section, or private to you.
-      const sec = b.asTemplate === true ? 'workspace' : access.visible(userId, src.workspace_id).get(srcId)?.section === 'workspace' ? 'workspace' : 'private';
+      const was = access.visible(userId, src.workspace_id).get(srcId)?.section;
+      const sec = b.asTemplate === true ? 'workspace' : was === 'workspace' || (was?.startsWith('team:') && access.myTeams(userId, src.workspace_id).has(was.slice(5))) ? (was as 'workspace' | `team:${string}`) : 'private';
       access.placeNewPage(page.id, userId, sec);
     }
     return c.json(page);
