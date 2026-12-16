@@ -38,6 +38,9 @@ Run `.claude/skills/verify/SKILL.md` before every commit. Progress and next step
 
 - **Accent color: coral #ff7849** (Mack approved 2026-12-16). Teal #006778 stays the brand color; ink text on coral passes contrast (6.85:1). Variables are --accent, --accent-dark, --accent-tint.
 
+- **Hosted mode = one process, one folder per customer** (src/server/hosted/, docs/HOSTED.md): measured ~0.5 MB per idle open customer vs ~190 MB per separate process. Customers open on first request and close after 10 idle minutes. Billing state never deletes notes: ended plans are read-only. Stripe: Checkout + Customer Portal, webhooks deduplicated by event id, older events can't undo newer ones; live keys refused unless OYN_STRIPE_ALLOW_LIVE=1. Tests use test/fake-stripe.ts and test/fake-s3.ts.
+- **Export reads Markdown files into memory before streaming**: the mirror can rename files mid-download, and a lazy file open that failed used to crash the whole process.
+
 ## Layout
 - src/server: db.ts (schema), store.ts (all writes), mirror.ts (Markdown mirror + snapshots), render.ts, convert.ts, files.ts, import/ (Notion), app.ts (HTTP API), index.ts (entry + `import` CLI)
 - src/server/api: tokens.ts, oauth.ts (sign-in for Claude/ChatGPT), notes.ts (shared rules), v1.ts (REST), mcp.ts (MCP tools). Reference: docs/API.md
