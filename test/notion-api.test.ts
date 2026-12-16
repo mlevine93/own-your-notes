@@ -58,8 +58,10 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     const table = c.find((b) => b.type === 'table');
     expect(table.content.headerRows).toBe(1);
     expect(table.content.rows[1].cells[1].content[0]).toMatchObject({ text: 'Dana', styles: { italic: true } });
-    expect(json(c)).toContain('Left column');
-    expect(json(c)).toContain('Right column');
+    const row = c.find((b) => b.type === 'columns');
+    expect(row.children.map((col: any) => [col.type, col.props.width])).toEqual([['column', 0.5], ['column', 0.5]]);
+    expect(row.children[0].children[0].content[0].text).toBe('Left column');
+    expect(row.children[1].children[0].content[0].text).toBe('Right column');
     // a mention of a page that wasn't shared becomes a link back to Notion
     expect(json(c)).toContain('https://www.notion.so/99999999999999999999999999999999');
     expect(json(c)).toContain('A Notion form block');

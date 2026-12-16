@@ -147,6 +147,8 @@ test('import straight from Notion with an API token (against a stand-in for Noti
   await page.locator('.inside a', { hasText: 'Team wiki' }).click();
   await expect(editor(page)).toContainText('Tuesdays 2pm');
   await expect(editor(page).locator('img[src^="/files/"]')).toHaveCount(1);
+  await expect(editor(page).locator('.oyn-column')).toHaveCount(2); // Notion's columns stay columns
+  await expect(editor(page).locator('.oyn-column').nth(1)).toContainText('Right column');
   await editor(page).locator('a.mention', { hasText: 'Projects' }).first().click();
   await expect(page.getByLabel('Page title')).toHaveValue('Projects');
   await expect(page.locator('.view-tabs')).toContainText('Board');
@@ -400,6 +402,38 @@ test('offline: pages never opened on this device can still be read', async ({ pa
   await expect(editor(page)).toContainText('Cap rate is');
   await expect(editor(page)).toHaveAttribute('contenteditable', 'false');
   await context.setOffline(false);
+});
+
+test('columns: put blocks side by side, kept after reload and in the Markdown file', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Pros and cons');
+  await page.getByLabel('Page title').press('Enter');
+  await page.keyboard.type('/2 columns');
+  await page.getByRole('option', { name: /^2 columns/ }).click();
+  const cols = editor(page).locator('.oyn-column');
+  await expect(cols).toHaveCount(2);
+  await page.keyboard.type('Strong rent growth');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('New roof in 2024');
+  await cols.nth(1).locator('.bn-inline-content').first().click();
+  await page.keyboard.type('Deferred maintenance');
+  await waitSaved(page);
+  await page.reload();
+  await expect(cols).toHaveCount(2);
+  await expect(cols.nth(0)).toContainText('Strong rent growth');
+  await expect(cols.nth(0)).toContainText('New roof in 2024');
+  await expect(cols.nth(1)).toContainText('Deferred maintenance');
+  const [a, b] = [await cols.nth(0).boundingBox(), await cols.nth(1).boundingBox()];
+  expect(b!.x).toBeGreaterThan(a!.x + a!.width - 1); // side by side, not stacked
+  expect(Math.abs(a!.y - b!.y)).toBeLessThan(5);
+  await expect
+    .poll(() => {
+      const f = path.resolve('.data-e2e/markdown/Pros and cons.md');
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+    }, { timeout: 10_000 })
+    .toMatch(/Strong rent growth[\s\S]*New roof in 2024[\s\S]*Deferred maintenance/);
 });
 
 test('dark mode: pick it, it stays after reload, Auto follows the device', async ({ page }) => {

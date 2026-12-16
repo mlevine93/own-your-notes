@@ -645,6 +645,24 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         icon: <span aria-hidden="true">💡</span>,
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never),
       },
+      ...[2, 3, 4].map((n) => ({
+        title: `${n} columns`,
+        subtext: `Put blocks side by side in ${n} columns`,
+        aliases: ['columns', `${n} columns`, 'column', 'layout', 'side by side'],
+        group: 'Layout',
+        icon: <span aria-hidden="true">{'▥'}</span>,
+        onItemClick: () => {
+          const at = editor.getTextCursorPosition().block;
+          const empty = at.type === 'paragraph' && !(at.content as unknown[])?.length;
+          const row = {
+            type: 'columns',
+            children: Array.from({ length: n }, () => ({ type: 'column', props: { width: 1 }, children: [{ type: 'paragraph' }] })),
+          };
+          const [inserted] = empty ? editor.replaceBlocks([at], [row]).insertedBlocks : editor.insertBlocks([row], at, 'after');
+          const first = inserted?.children?.[0]?.children?.[0];
+          if (first) editor.setTextCursorPosition(first, 'start');
+        },
+      })),
       {
         title: 'Table of contents',
         subtext: 'A list of this page’s headings that jumps to each one',

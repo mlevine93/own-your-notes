@@ -6,6 +6,7 @@ import { mentionConfig } from '../shared/mention.js';
 import { calloutConfig } from '../shared/callout.js';
 import { equationConfig, inlineMathConfig } from '../shared/math.js';
 import { tocConfig } from '../shared/toc.js';
+import { columnsConfig, columnConfig } from '../shared/columns.js';
 
 const mention = createInlineContentSpec(mentionConfig, {
   render: (ic) => {
@@ -66,8 +67,17 @@ const toc = createBlockSpec(tocConfig, {
   render: () => ({ dom: getDocument().createElement('div') as unknown as HTMLElement }),
 });
 
+// Columns: plain divs on the server; in Markdown the columns' blocks simply follow one another.
+const frame = (cls: string) => () => {
+  const d = getDocument().createElement('div');
+  d.setAttribute('class', cls);
+  return { dom: d as unknown as HTMLElement, slot: d as unknown as HTMLElement };
+};
+const columns = createBlockSpec(columnsConfig, { renderFrame: frame('columns') });
+const column = createBlockSpec(columnConfig, { renderFrame: frame('column') });
+
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc() },
+  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention, math },
 });
 

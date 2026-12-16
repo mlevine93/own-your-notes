@@ -463,3 +463,11 @@ button.rel-cell:hover { background: var(--accent-tint); }
 
 /* Offline */
 .offline-pill { margin-left: auto; margin-right: 8px; font-size: 13px; font-weight: 700; color: var(--warn); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; }
+
+/* Columns */
+.oyn-columns { display: flex; gap: 28px; width: 100%; align-items: flex-start; }
+.oyn-column { flex: 1 1 0; min-width: 0; }
+@media (max-width: 640px) {
+  .oyn-columns { flex-direction: column; gap: 0; }
+  .oyn-column { width: 100%; }
+}
