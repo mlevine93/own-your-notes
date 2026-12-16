@@ -15,6 +15,7 @@ import { navigate } from './router';
 import { DEMO } from './demo';
 import { schema, setTitles } from './mention';
 import { EmojiGrid } from './EmojiGrid';
+import { useTheme } from './theme';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -466,6 +467,7 @@ function CoverPicker({ pageId, onPick, onClose }: { pageId: string; onPick: (c: 
 }
 
 function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: TreeItem[]; live: Live; onTreeChange: () => void }) {
+  const theme = useTheme();
   const editor = useCreateBlockNote({
     schema,
     uploadFile: async (file: File) => (await api.upload(file, page.id)).url,
@@ -481,7 +483,7 @@ function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: Tree
   const slashItems = makeSlashItems(editor, page, tree, onTreeChange);
 
   return (
-    <BlockNoteView editor={editor} theme="light" slashMenu={false}>
+    <BlockNoteView editor={editor} theme={theme} slashMenu={false}>
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
     </BlockNoteView>
@@ -557,6 +559,7 @@ function mentionItems(editor: any, page: Page, tree: TreeItem[]) {
 
 /** Preview only: a plain editor that saves each change as a version through the same API. */
 function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void }) {
+  const theme = useTheme();
   const editor = useCreateBlockNote({
     schema,
     initialContent: page.content.length ? (page.content as never) : undefined,
@@ -585,7 +588,7 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tr
   return (
     <BlockNoteView
       editor={editor}
-      theme="light"
+      theme={theme}
       slashMenu={false}
       onChange={() => {
         onSaveState('saving');

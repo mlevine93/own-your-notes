@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, pending, type SaveState, type TreeItem } from './api';
 import { navigate, usePath } from './router';
 import { DEMO } from './demo';
+import { setTheme, useThemeChoice } from './theme';
 import { PageView } from './PageView';
 import { when } from './HistoryPanel';
 
@@ -119,6 +120,7 @@ function Shell() {
           {!DEMO && <SideLink to="/import">Import from Notion</SideLink>}
           <SideLink to="/trash">Trash</SideLink>
           {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
+          <ThemePick />
           {DEMO && <DemoNote />}
         </nav>
       </aside>
@@ -495,6 +497,19 @@ function NotionApiImport({ onDone }: { onDone: () => void }) {
         </div>
       )}
     </section>
+  );
+}
+
+function ThemePick() {
+  const choice = useThemeChoice();
+  return (
+    <div className="theme-pick" role="group" aria-label="Theme">
+      {(['light', 'dark', 'auto'] as const).map((c) => (
+        <button key={c} type="button" aria-pressed={choice === c} onClick={() => setTheme(c)}>
+          {c === 'light' ? 'Light' : c === 'dark' ? 'Dark' : 'Auto'}
+        </button>
+      ))}
+    </div>
   );
 }
 

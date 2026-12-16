@@ -4,6 +4,9 @@ import '@mantine/core/styles.css';
 import '@blocknote/mantine/style.css';
 import './styles.css';
 import { App } from './App';
+import { initTheme } from './theme';
+
+initTheme();
 
 createRoot(document.getElementById('root')!).render(
   <MantineProvider>

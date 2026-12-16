@@ -304,6 +304,25 @@ test('page icon, cover and callout block; all kept after reload and in the Markd
   await expect(page.getByRole('button', { name: 'Change page icon' })).toHaveCount(0);
 });
 
+test('dark mode: pick it, it stays after reload, Auto follows the device', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();
+  await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark' }).click();
+  const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  expect(await bg()).toBe('rgb(15, 21, 27)');
+  await expect(page.locator('.bn-container')).toHaveAttribute('data-color-scheme', 'dark');
+  await shot(page, '17-dark.png');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('button', { name: 'Auto' }).click();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  expect(await bg()).toBe('rgb(247, 245, 239)');
+});
+
 test('database: add a number column, fill it, sort by it', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.side-new')).toBeVisible();
