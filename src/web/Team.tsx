@@ -56,12 +56,37 @@ function useErr() {
 
 // ---------- signing in ----------
 
-export function AccountLogin({ onDone, mailResets }: { onDone: () => void; mailResets?: boolean }) {
+/** A sign-in that went through Google (or another provider) and failed comes back as ?signin_error=... */
+function takeSigninError(): string {
+  const q = new URLSearchParams(location.search);
+  const e = q.get('signin_error');
+  if (e) {
+    q.delete('signin_error');
+    history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : ''));
+  }
+  return e ?? '';
+}
+
+/** "Continue with Google": a plain link, because the provider's page takes over the whole window. */
+export function OidcButton({ name, invite }: { name: string; invite?: string }) {
+  return (
+    <a className="btn-secondary oidc-btn" href={`/api/oidc/start${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`}>
+      {invite ? `Join with ${name}` : `Continue with ${name}`}
+    </a>
+  );
+}
+
+export function AccountLogin({ onDone, mailResets, oidc }: { onDone: () => void; mailResets?: boolean; oidc?: string }) {
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [forgot, setForgot] = useState(false);
   const [sent, setSent] = useState(false);
-  const { err, run } = useErr();
+  const { err, setErr, run } = useErr();
+  useEffect(() => {
+    const e = takeSigninError();
+    if (e) setErr(e);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   if (forgot)
     return (
       <form
@@ -101,6 +126,12 @@ export function AccountLogin({ onDone, mailResets }: { onDone: () => void; mailR
       {err && <div className="error-banner" role="alert">{err}</div>}
       <button className="btn-primary">Sign in</button>
       <button type="button" className="link" onClick={() => setForgot(true)}>Forgot your password?</button>
+      {oidc && (
+        <>
+          <p className="or-line"><span>or</span></p>
+          <OidcButton name={oidc} />
+        </>
+      )}
     </form>
   );
 }
@@ -192,6 +223,12 @@ export function InvitePage({ token, onJoined }: { token: string; onJoined: () =>
             <label className="lbl">Password (8 or more characters)<input className="field" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
             {err && <div className="error-banner" role="alert">{err}</div>}
             <button className="btn-primary">Create account and join</button>
+            {info.oidc && (
+              <>
+                <p className="or-line"><span>or</span></p>
+                <OidcButton name={info.oidc} invite={token} />
+              </>
+            )}
             <p className="small">Already have an account here? <button type="button" className="link" onClick={() => setMode('signin')}>Sign in to join</button></p>
           </form>
         ) : (
@@ -466,16 +503,17 @@ function AccountCard({ me, onSaved }: { me: NonNullable<Session['me']>; onSaved:
         className="row-form"
         onSubmit={async (e) => {
           e.preventDefault();
-          if (await run(() => api.account({ password: pw, currentPassword: cur }))) {
-            setMsg('Password changed. Other devices are signed out.');
+          if (await run(() => api.account(me.hasPassword === false ? { password: pw } : { password: pw, currentPassword: cur }))) {
+            setMsg(me.hasPassword === false ? 'Password set. You can now also sign in with your email and password.' : 'Password changed. Other devices are signed out.');
+            onSaved();
             setCur('');
             setPw('');
           }
         }}
       >
-        <input className="field" type="password" autoComplete="current-password" aria-label="Current password" placeholder="Current password" value={cur} onChange={(e) => setCur(e.target.value)} />
+        {me.hasPassword !== false && <input className="field" type="password" autoComplete="current-password" aria-label="Current password" placeholder="Current password" value={cur} onChange={(e) => setCur(e.target.value)} />}
         <input className="field" type="password" autoComplete="new-password" aria-label="New password" placeholder="New password" value={pw} onChange={(e) => setPw(e.target.value)} />
-        <button className="btn-secondary" disabled={!cur || !pw}>Change password</button>
+        <button className="btn-secondary" disabled={(me.hasPassword !== false && !cur) || !pw}>{me.hasPassword === false ? 'Set a password' : 'Change password'}</button>
       </form>
       {msg && <p className="small" role="status">{msg}</p>}
       {err && <div className="error-banner" role="alert">{err}</div>}

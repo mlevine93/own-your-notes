@@ -4,6 +4,7 @@ import { test, expect, type Page, type Browser } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { startFakeOidc, type FakeOidc } from '../test/fake-oidc';
 
 const shots = process.env.SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
@@ -15,20 +16,27 @@ const waitSaved = (page: Page) => expect(page.locator('.save')).toHaveText('Save
 const port = Number(process.env.OYN_E2E_PORT || process.env.E2E_PORT || 3917) + 3;
 const base = `http://127.0.0.1:${port}`;
 let server: ChildProcess;
+let idp: FakeOidc;
 
 test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async () => {
   const dir = path.resolve(`.data-e2e-people-${port}`);
   fs.rmSync(dir, { recursive: true, force: true });
-  server = spawn('node', ['dist/server.js'], { env: { ...process.env, OYN_DATA_DIR: dir, PORT: String(port) }, stdio: 'ignore' });
+  // A stand-in for Google sign-in, on this computer only.
+  idp = await startFakeOidc();
+  const oidcEnv = { OYN_PUBLIC_URL: base, OYN_OIDC_ISSUER: idp.issuer, OYN_OIDC_CLIENT_ID: idp.clientId, OYN_OIDC_CLIENT_SECRET: idp.clientSecret, OYN_OIDC_NAME: 'Acme SSO' };
+  server = spawn('node', ['dist/server.js'], { env: { ...process.env, ...oidcEnv, OYN_DATA_DIR: dir, PORT: String(port) }, stdio: 'ignore' });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${base}/api/health`).then((r) => r.ok, () => false)) return;
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error('team test server did not start');
 });
-test.afterAll(() => server?.kill());
+test.afterAll(async () => {
+  server?.kill();
+  await idp?.close();
+});
 
 const fresh = async (browser: Browser, opts: Parameters<Browser['newContext']>[0] = {}) => {
   const ctx = await browser.newContext({ baseURL: base, ...opts });
@@ -291,6 +299,47 @@ test('forgot password: the server admin makes a reset link; it sets a new passwo
   await m.page.goto(link);
   await expect(m.page.getByRole('alert')).toContainText('expired or was already used');
   await m.ctx.close();
+});
+
+test('join from an invite link with an outside account (single sign-on), then sign in with it', async ({ browser }) => {
+  const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
+  await o.page.goto('/people');
+  await o.page.getByLabel('Their email (optional, just a reminder)').fill('nina@example.com');
+  await o.page.getByRole('button', { name: 'Create invite link' }).click();
+  const link = await o.page.getByLabel('Invite link').inputValue();
+  await o.ctx.close();
+
+  const n = await fresh(browser);
+  await n.page.goto(link);
+  await n.page.getByRole('link', { name: 'Join with Acme SSO' }).click();
+  await expect(n.page.getByRole('heading', { name: 'Test sign-in provider' })).toBeVisible();
+  await n.page.getByLabel('Email', { exact: true }).fill('nina@example.com');
+  await n.page.getByLabel('Name', { exact: true }).fill('Nina Newhire');
+  await n.page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(n.page.getByRole('region', { name: 'Workspace' })).toContainText('Team roadmap');
+  // No password yet; she can add one.
+  await n.page.getByRole('link', { name: 'People' }).click();
+  await expect(n.page.getByRole('button', { name: 'Set a password' })).toBeVisible();
+  await expect(n.page.getByLabel('Current password')).toHaveCount(0);
+
+  // Sign out, then back in with the same outside account.
+  await n.page.getByRole('button', { name: 'Sign out' }).click();
+  await n.page.getByRole('link', { name: 'Continue with Acme SSO' }).click();
+  await n.page.getByLabel('Email', { exact: true }).fill('nina@example.com');
+  await n.page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(n.page.getByRole('region', { name: 'Workspace' })).toContainText('Team roadmap');
+  await n.ctx.close();
+
+  // Someone with no account and no invite is turned away with a clear reason.
+  const x = await fresh(browser);
+  await x.page.goto('/');
+  await x.page.getByRole('link', { name: 'Continue with Acme SSO' }).click();
+  await x.page.getByLabel('Email', { exact: true }).fill('stranger@example.com');
+  await x.page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(x.page.getByRole('alert')).toContainText('There’s no account here for stranger@example.com');
+  await expect(x.page).toHaveURL(`${base}/`);
+  await shot(x.page, '44-sso-refused.png');
+  await x.ctx.close();
 });
 
 test('phone: Share panel and People screen fit, no sideways scrolling', async ({ browser }) => {

@@ -242,6 +242,18 @@ export const MIGRATIONS: string[] = [
     used_at    INTEGER
   );
   `,
+  `
+  -- Sign-in through an outside provider (Google or any OpenID Connect server the self-hoster sets up).
+  CREATE TABLE user_identities (
+    issuer     TEXT NOT NULL,
+    subject    TEXT NOT NULL,                       -- the provider's id for the person ("sub")
+    user_id    TEXT NOT NULL REFERENCES users(id),
+    email      TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (issuer, subject)
+  );
+  CREATE INDEX user_identities_user ON user_identities(user_id);
+  `,
 ];
 
 export function migrate(db: Migratable) {

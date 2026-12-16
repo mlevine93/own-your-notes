@@ -35,16 +35,16 @@ export function App() {
   const reload = () => void load({ ...session, signedIn: true });
   if (path.startsWith('/invite/') && !DEMO) return <InvitePage token={path.slice(8)} onJoined={reload} />;
   if (path.startsWith('/reset/') && !DEMO) return <ResetPage token={path.slice(7)} onDone={reload} />;
-  if (!session.signedIn) return session.accounts ? <AccountSignIn onDone={reload} mailResets={session.mailResets} /> : <Login onDone={reload} />;
+  if (!session.signedIn) return session.accounts ? <AccountSignIn onDone={reload} mailResets={session.mailResets} oidc={session.oidc?.name} /> : <Login onDone={reload} />;
   return <Shell session={session} onSession={reload} />;
 }
 
-function AccountSignIn({ onDone, mailResets }: { onDone: () => void; mailResets?: boolean }) {
+function AccountSignIn({ onDone, mailResets, oidc }: { onDone: () => void; mailResets?: boolean; oidc?: string }) {
   return (
     <div className="login">
       <div className="login-stack">
         <div className="brand"><Logo /> Own Your Notes</div>
-        <AccountLogin onDone={onDone} mailResets={mailResets} />
+        <AccountLogin onDone={onDone} mailResets={mailResets} oidc={oidc} />
       </div>
     </div>
   );

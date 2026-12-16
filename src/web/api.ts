@@ -126,7 +126,9 @@ export type Session = {
   accounts?: boolean;
   isAdmin?: boolean;
   mailResets?: boolean;
-  me?: { id: string; name: string; color: string; email?: string | null; isAdmin?: boolean } | null;
+  /** Sign-in with Google or another provider, when the server has it set up. */
+  oidc?: { name: string } | null;
+  me?: { id: string; name: string; color: string; email?: string | null; isAdmin?: boolean; hasPassword?: boolean } | null;
   workspaces?: Workspace[];
 };
 
@@ -137,7 +139,7 @@ export const api = {
   setup: (b: { name: string; email: string; password: string }) => req('POST', '/api/setup', b),
   account: (b: { name?: string; email?: string; password?: string; currentPassword?: string }) => req<Person>('PATCH', '/api/account', b),
   inviteInfo: (token: string) =>
-    req<{ usable: boolean; workspace: string; role: WsRole; page: string | null; pageRole: Role | null; inviter: string; email: string | null; signedIn: boolean; me: Person | null }>('GET', `/api/invites/${encodeURIComponent(token)}`),
+    req<{ usable: boolean; workspace: string; role: WsRole; page: string | null; pageRole: Role | null; inviter: string; email: string | null; signedIn: boolean; me: Person | null; oidc: string | null }>('GET', `/api/invites/${encodeURIComponent(token)}`),
   acceptInvite: (token: string, b: { name?: string; email?: string; password?: string } = {}) =>
     req<{ workspaceId: string; pageId: string | null }>('POST', `/api/invites/${encodeURIComponent(token)}/accept`, b),
   workspaces: () => req<Workspace[]>('GET', '/api/workspaces'),

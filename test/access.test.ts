@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { createApp } from '../src/server/app.js';
+import { createApp, type AppOptions } from '../src/server/app.js';
+import { startFakeOidc, type FakeOidc } from './fake-oidc.js';
 import { MIGRATIONS, migrate } from '../src/server/schema.js';
 import { Store } from '../src/server/store.js';
 import { Access } from '../src/server/access.js';
@@ -12,8 +13,8 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-access-'));
 const para = (t: string) => ({ type: 'paragraph', content: [{ type: 'text', text: t, styles: {} }], children: [] });
 const cookieOf = (res: Response) => /oyn_s=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')?.[1] ?? '';
 
-function server(opts: { password?: string; dataDir?: string; smtpUrl?: string; publicUrl?: string } = {}) {
-  const made = createApp({ dataDir: opts.dataDir ?? tmp(), password: opts.password, smtpUrl: opts.smtpUrl, publicUrl: opts.publicUrl });
+function server(opts: Partial<AppOptions> = {}) {
+  const made = createApp({ ...opts, dataDir: opts.dataDir ?? tmp() });
   const call = async (cookie: string | null, method: string, url: string, body?: unknown, extra: Record<string, string> = {}) => {
     const res = await made.app.request(url, {
       method,
@@ -354,6 +355,40 @@ describe('private pages inside shared pages', () => {
   });
 });
 
+describe('no page is ever left without someone who can manage it', () => {
+  it('when the people a private page was kept for leave, the workspace owners and admins get it', async () => {
+    const t = await team(['Maya', 'Gus']);
+    const as = (n: string) => t.people[n].cookie;
+    await t.call(as('owner'), 'PATCH', `/api/workspaces/default/members/${t.people.Gus.id}`, { role: 'admin' });
+    const shared = (await t.call(as('owner'), 'POST', '/api/pages', { title: 'Team wiki', section: 'workspace' })).data.id;
+    // Maya keeps a page inside the shared one to herself, and has her own private page.
+    const hers = (await t.call(as('Maya'), 'POST', '/api/pages', { title: 'Maya notes', parentId: shared })).data.id;
+    expect((await t.call(as('Maya'), 'PUT', `/api/pages/${hers}/sharing`, { restricted: true })).status).toBe(403); // edit isn't enough
+    await t.call(as('owner'), 'PUT', `/api/pages/${hers}/sharing`, { subject: `user:${t.people.Maya.id}`, role: 'full' });
+    expect((await t.call(as('Maya'), 'PUT', `/api/pages/${hers}/sharing`, { restricted: true })).status).toBe(200);
+    const diary = (await t.call(as('Maya'), 'POST', '/api/pages', { title: 'Maya diary' })).data.id;
+    await t.call(as('Maya'), 'PUT', `/api/pages/${diary}/sharing`, { subject: `user:${t.people.Gus.id}`, role: 'view' });
+    // While she's here, they're hers: the owner can't open the restricted one, the admin only reads the diary.
+    expect((await t.call(as('owner'), 'GET', `/api/pages/${diary}`)).status).toBe(404);
+    expect((await t.call(as('Gus'), 'GET', `/api/pages/${diary}`)).data.role).toBe('view');
+
+    // She leaves. Nobody has full access to either page now, so the owner and the admin get it.
+    expect((await t.call(as('owner'), 'DELETE', `/api/workspaces/default/members/${t.people.Maya.id}`)).status).toBe(200);
+    for (const id of [hers, diary]) {
+      expect((await t.call(as('owner'), 'GET', `/api/pages/${id}`)).data.role).toBe('full');
+      expect((await t.call(as('Gus'), 'GET', `/api/pages/${id}`)).data.role).toBe('full');
+    }
+    const tree = (await t.call(as('owner'), 'GET', '/api/tree')).data.map((x: any) => x.title);
+    expect(tree).toEqual(expect.arrayContaining(['Maya notes', 'Maya diary']));
+    // Plain members still can't see them.
+    const inv = await t.call(as('owner'), 'POST', '/api/workspaces/default/invites', { role: 'member' });
+    const acc = await t.call(null, 'POST', `/api/invites/${inv.data.token}/accept`, { name: 'Pat', email: 'pat@example.com', password: 'pat-password-1' });
+    expect((await t.call(cookieOf(acc.res), 'GET', `/api/pages/${hers}`)).status).toBe(404);
+    expect((await t.call(cookieOf(acc.res), 'GET', `/api/pages/${diary}`)).status).toBe(404);
+    t.made.close();
+  });
+});
+
 describe('password reset', () => {
   it('the server admin makes a one-use link; it sets a new password and signs out other devices', async () => {
     const t = await team(['Maya']);
@@ -449,3 +484,114 @@ async function fakeSmtp(mails: string[]) {
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   return { port: (srv.address() as any).port as number, close: () => srv.close() };
 }
+
+describe('sign in with Google or another OpenID Connect provider', () => {
+  let idp: FakeOidc;
+  beforeAll(async () => {
+    idp = await startFakeOidc();
+  });
+  afterAll(() => idp.close());
+  const withOidc = (names: string[], extra: Partial<NonNullable<AppOptions['oidc']>> = {}) =>
+    team(names, { publicUrl: 'http://notes.test', oidc: { issuer: idp.issuer, clientId: idp.clientId, clientSecret: idp.clientSecret, ...extra } });
+
+  /** Click "Continue with ...", sign in at the provider, come back. Returns where the app sends the browser. */
+  async function viaProvider(t: Awaited<ReturnType<typeof team>>, email: string, o: { name?: string; invite?: string; unverified?: boolean; cookie?: string | null; replay?: boolean } = {}) {
+    const start = await t.made.app.request(`/api/oidc/start${o.invite ? `?invite=${o.invite}` : ''}`);
+    expect(start.status).toBe(302);
+    const to = new URL(start.headers.get('location')!, 'http://notes.test');
+    if (!to.href.startsWith(idp.issuer)) return { location: to.pathname + to.search, cookie: '' };
+    expect(to.searchParams.get('redirect_uri')).toBe('http://notes.test/api/oidc/callback');
+    expect(to.searchParams.get('code_challenge_method')).toBe('S256');
+    const state = /oyn_oidc=([^;]+)/.exec(start.headers.get('set-cookie') ?? '')![1];
+    const form = new URLSearchParams({ email, name: o.name ?? '' });
+    for (const k of ['redirect_uri', 'state', 'nonce', 'code_challenge']) form.set(k, to.searchParams.get(k)!);
+    if (o.unverified) form.set('unverified', 'on');
+    const back = await fetch(`${idp.issuer}/authorize`, { method: 'POST', body: form, redirect: 'manual' });
+    const cb = new URL(back.headers.get('location')!);
+    const call = () => t.made.app.request(cb.pathname + cb.search, { headers: o.cookie === null ? {} : { Cookie: `oyn_oidc=${o.cookie ?? state}` } });
+    let res = await call();
+    if (o.replay) res = await call();
+    return { location: decodeURIComponent(res.headers.get('location') ?? ''), cookie: cookieOf(res) };
+  }
+
+  it('is offered only when set up, and only once accounts are on', async () => {
+    const plain = await team([]);
+    expect((await plain.call(null, 'GET', '/api/session')).data.oidc).toBeNull();
+    expect((await viaProvider(plain, 'x@example.com')).location).toContain('signin_error=');
+    plain.made.close();
+    const off = server({ publicUrl: 'http://notes.test', oidc: { issuer: idp.issuer, clientId: idp.clientId } });
+    expect((await off.call(null, 'GET', '/api/session')).data.oidc).toBeNull();
+    off.made.close();
+    const t = await withOidc([], { name: 'Google' });
+    expect((await t.call(null, 'GET', '/api/session')).data.oidc).toEqual({ name: 'Google' });
+    t.made.close();
+  });
+
+  it('signs in an existing account by its verified email, and remembers the link', async () => {
+    const t = await withOidc([]);
+    const r = await viaProvider(t, 'Olive@Example.com', { name: 'Olive' });
+    expect(r.location).toBe('/');
+    expect((await t.call(r.cookie, 'GET', '/api/session')).data.me).toMatchObject({ id: 'owner', hasPassword: true });
+    expect(t.made.store.db.prepare('SELECT user_id, email FROM user_identities').all()).toEqual([{ user_id: 'owner', email: 'olive@example.com' }]);
+    // Later the provider says the email isn't verified: the saved link still works (it matches the provider's id, not the email).
+    const again = await viaProvider(t, 'olive@example.com', { unverified: true });
+    expect((await t.call(again.cookie, 'GET', '/api/session')).data.me.id).toBe('owner');
+    t.made.close();
+  });
+
+  it('refuses unknown people, unverified emails, a sign-in started in another browser, and replays', async () => {
+    const t = await withOidc(['Maya']);
+    const unknown = await viaProvider(t, 'stranger@example.com');
+    expect(unknown.location).toContain('There’s no account here for stranger@example.com');
+    expect(unknown.cookie).toBe('');
+    expect((await viaProvider(t, 'maya@example.com', { unverified: true })).location).toContain('didn’t confirm an email address');
+    expect((await viaProvider(t, 'maya@example.com', { cookie: 'someone-elses-state' })).location).toContain('didn’t start in this browser');
+    expect((await viaProvider(t, 'maya@example.com', { cookie: null })).location).toContain('didn’t start in this browser');
+    expect((await viaProvider(t, 'maya@example.com', { replay: true })).location).toContain('signin_error=');
+    expect(t.made.store.db.prepare('SELECT COUNT(*) n FROM users').get()).toEqual({ n: 2 });
+    t.made.close();
+  });
+
+  it('a wrong client secret is refused by the provider and nobody is signed in', async () => {
+    const t = await withOidc([], { clientSecret: 'wrong' });
+    const r = await viaProvider(t, 'olive@example.com');
+    expect(r.location).toContain('The sign-in provider refused');
+    expect(r.cookie).toBe('');
+    t.made.close();
+  });
+
+  it('an invite link can be used with the provider: the account is made without a password, and can add one', async () => {
+    const t = await withOidc([]);
+    const owner = t.people.owner.cookie;
+    const page = (await t.call(owner, 'POST', '/api/pages', { title: 'Client brief' })).data.id;
+    const inv = await t.call(owner, 'POST', `/api/pages/${page}/sharing/invite`, { email: 'cleo@client.test', role: 'comment' });
+    const token = inv.data.invite.path.split('/invite/')[1];
+    expect((await t.call(null, 'GET', `/api/invites/${token}`)).data.oidc).toBe('single sign-on');
+    const r = await viaProvider(t, 'cleo@client.test', { name: 'Cleo Client', invite: token });
+    expect(r.location).toBe(`/p/${page}`);
+    const me = (await t.call(r.cookie, 'GET', '/api/session')).data.me;
+    expect(me).toMatchObject({ name: 'Cleo Client', email: 'cleo@client.test', hasPassword: false });
+    expect((await t.call(r.cookie, 'GET', `/api/pages/${page}`)).data.role).toBe('comment');
+    // The invite is used up.
+    expect((await t.call(null, 'GET', `/api/invites/${token}`)).data.usable).toBe(false);
+    // No password yet: password sign-in fails, and she can set one without a current password.
+    expect((await t.call(null, 'POST', '/api/login', { email: 'cleo@client.test', password: '' })).status).toBe(401);
+    expect((await t.call(r.cookie, 'PATCH', '/api/account', { email: 'other@client.test' })).status).toBe(400);
+    expect((await t.call(r.cookie, 'PATCH', '/api/account', { password: 'cleo-password-1' })).status).toBe(200);
+    expect((await t.call(null, 'POST', '/api/login', { email: 'cleo@client.test', password: 'cleo-password-1' })).status).toBe(200);
+    // From now on changing it needs the current one.
+    expect((await t.call(r.cookie, 'PATCH', '/api/account', { password: 'cleo-password-2' })).status).toBe(400);
+    t.made.close();
+  });
+
+  it('people from an allowed email domain join the first workspace as members without an invite', async () => {
+    const t = await withOidc([], { domains: ['acme.test'] });
+    const shared = (await t.call(t.people.owner.cookie, 'POST', '/api/pages', { title: 'Acme handbook', section: 'workspace' })).data.id;
+    const r = await viaProvider(t, 'dan@acme.test', { name: 'Dan' });
+    expect(r.location).toBe('/');
+    expect((await t.call(r.cookie, 'GET', '/api/session')).data.workspaces).toEqual([expect.objectContaining({ id: 'default', role: 'member' })]);
+    expect((await t.call(r.cookie, 'GET', `/api/pages/${shared}`)).data.role).toBe('edit');
+    expect((await viaProvider(t, 'eve@not-acme.test')).location).toContain('no account here');
+    t.made.close();
+  });
+});

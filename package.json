@@ -31,6 +31,7 @@
     "@notionhq/client": "^5.35.2",
     "better-sqlite3": "^13.2.0",
     "hono": "^5.0.3",
+    "jose": "^6.3.1",
     "jsdom": "^29.1.1",
     "katex": "^0.19.1",
     "nodemailer": "^10.6.7",

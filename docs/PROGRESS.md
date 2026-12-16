@@ -30,9 +30,11 @@ Added after PR 3 opened (same branch):
 - Sign-out sends unsent edits, then deletes this browser's offline copy (src/web/forget.ts). Copies it can't send are kept and the person is told.
 - Tested: vitest (4 new: restricted, admin reset link, forgot without and with a stand-in SMTP server), browser (restricted toggle, reset link page, live downgrade without reload, offline copy gone after sign-out).
 
+- Sign in with Google or any OpenID Connect provider (src/server/oidc.ts: discovery, PKCE, state bound to a cookie, nonce, ID token checked with jose). Matches existing accounts by verified email and remembers the link (user_identities); new people need an invite (Join with ... on the invite page) or an allowed email domain (OYN_OIDC_DOMAINS). Accounts made this way have no password until they set one. Tested against test/fake-oidc.ts, a local stand-in provider; never against Google itself.
+- No page is stranded: when nobody in the workspace has full access to a page (its people left), the workspace owners and admins get full access.
+
 Not done / gaps:
-- No SSO. Email reset tested only against a local stand-in mail server.
-- A restricted page whose only full-access person leaves the workspace can't be opened in the app by anyone else (it's still in backups, the export and the Markdown mirror). Needs an owner override.
+- No SAML or SCIM. Email reset and Google-style sign-in tested only against local stand-ins.
 - API tokens should belong to a person and go through Access.role (foundation thread owns this).
 - The Markdown mirror and backups hold every workspace in one folder (server admin only).
 - No access requests, link-sharing to the whole workspace, or teamspaces inside a workspace.

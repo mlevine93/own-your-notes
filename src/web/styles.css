@@ -652,3 +652,8 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .menu.share-panel .btn-secondary:disabled { opacity: .5; }
 .menu.share-panel .btn-quiet { padding: 8px 10px; font-weight: 700; }
 .people .who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Sign in with Google / another provider */
+.oidc-btn { display: flex; }
+.or-line { display: flex; align-items: center; gap: 10px; margin: 4px 0; color: var(--ink-2); font-size: 13px; }
+.or-line::before, .or-line::after { content: ''; flex: 1; border-top: 1px solid var(--line); }

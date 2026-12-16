@@ -22,6 +22,7 @@ import { teamRoutes } from './team-routes.js';
 import { Access, Forbidden } from './access.js';
 import { Comments } from './comments.js';
 import { createMailer } from './mail.js';
+import { Oidc, type OidcConfig } from './oidc.js';
 import { PasswordResets, RESET_HOURS, Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
 import { PublicPages, PUB_CSS, pubHeaders } from './publish-html.js';
 import { Tokens, parseScopes } from './api/tokens.js';
@@ -44,6 +45,10 @@ export type AppOptions = {
   /** Optional SMTP server for password reset emails, e.g. smtps://user:pass@smtp.example.com:465 */
   smtpUrl?: string;
   mailFrom?: string;
+  /** Optional sign-in with Google or another OpenID Connect provider. Needs publicUrl. */
+  oidc?: OidcConfig;
+  /** Tests only: how the server reaches the sign-in provider. */
+  oidcFetch?: typeof fetch;
   /** Tests only: talk to a stand-in for api.notion.com. */
   notionApi?: { fetch?: typeof fetch; baseUrl?: string; retryDelayMs?: number };
 };
@@ -76,6 +81,8 @@ export function createApp(opts: AppOptions) {
   const mailer = createMailer(opts.smtpUrl, opts.mailFrom);
   // Reset emails need a fixed public address, so a forged Host header can't point the link elsewhere.
   const mailResets = mailer.configured && !!opts.publicUrl;
+  const oidc = opts.oidc && opts.publicUrl ? new Oidc(opts.oidc, opts.publicUrl, opts.oidcFetch) : null;
+  if (opts.oidc && !opts.publicUrl) console.log('OYN_OIDC_ISSUER is set but OYN_PUBLIC_URL is not: sign-in with an outside provider stays off until you set the public address.');
   if (mailer.configured && !opts.publicUrl) console.log('OYN_SMTP_URL is set but OYN_PUBLIC_URL is not: reset emails stay off until you set the public address.');
   // Before accounts are turned on, the app works as it always did: one owner, guarded by
   // OYN_PASSWORD if set (else only reachable from this computer). After, everyone signs in.
@@ -131,9 +138,10 @@ export function createApp(opts: AppOptions) {
       accounts,
       signedIn: !!userId,
       // `me` only exists once accounts are on; before that every device is the same owner.
-      me: accounts && u ? { ...access.publicUser(u), isAdmin: !!u.is_admin } : null,
+      me: accounts && u ? { ...access.publicUser(u), isAdmin: !!u.is_admin, hasPassword: !!access.userByEmail(u.email ?? '')?.password } : null,
       isAdmin: !!u?.is_admin,
       mailResets,
+      oidc: oidc && accounts ? { name: oidc.name } : null,
       workspaces: userId ? access.workspacesOf(userId) : [],
     });
   });
@@ -174,6 +182,7 @@ export function createApp(opts: AppOptions) {
       email: inv.email,
       signedIn: !!userId && access.accountsOn(),
       me: userId && access.accountsOn() ? access.publicUser(access.user(userId)!) : null,
+      oidc: oidc ? oidc.name : null,
     });
   });
   app.post('/api/invites/:token/accept', async (c) => {
@@ -197,6 +206,65 @@ export function createApp(opts: AppOptions) {
       }
     }
     return c.json(await access.accept(token, userId));
+  });
+
+  // ----- sign in with Google / another OpenID Connect provider -----
+  const OIDC_COOKIE = 'oyn_oidc';
+  const signinError = (c: Context, msg: string) => c.redirect(`/?signin_error=${encodeURIComponent(msg)}`);
+  app.get('/api/oidc/start', async (c) => {
+    if (!oidc || !access.accountsOn()) return signinError(c, 'Sign-in with an outside account isn’t set up on this server.');
+    try {
+      const { url, state } = await oidc.start(c.req.query('invite') || null);
+      setCookie(c, OIDC_COOKIE, state, { httpOnly: true, sameSite: 'Lax', path: '/api/oidc', maxAge: 600, secure: opts.publicUrl!.startsWith('https:') });
+      return c.redirect(url);
+    } catch (e) {
+      console.error('Sign-in provider:', (e as Error).message);
+      return signinError(c, `Couldn’t reach ${oidc.name}. Try again in a moment.`);
+    }
+  });
+  app.get('/api/oidc/callback', async (c) => {
+    if (!oidc || !access.accountsOn()) return signinError(c, 'Sign-in with an outside account isn’t set up on this server.');
+    const state = c.req.query('state') ?? '';
+    const cookieState = getCookie(c, OIDC_COOKIE);
+    deleteCookie(c, OIDC_COOKIE, { path: '/api/oidc' });
+    if (c.req.query('error')) return signinError(c, `${oidc.name} sign-in was cancelled.`);
+    // The state must come back to the same browser that started, or someone could sign you in as them.
+    if (!state || state !== cookieState) return signinError(c, 'This sign-in didn’t start in this browser. Try again.');
+    let result;
+    try {
+      result = await oidc.finish(state, c.req.query('code') ?? '');
+    } catch (e) {
+      return signinError(c, (e as Error).message);
+    }
+    const { claims, invite } = result;
+    let user = access.userByIdentity(claims.issuer, claims.sub);
+    if (!user) {
+      if (!claims.email || !claims.emailVerified) return signinError(c, `${oidc.name} didn’t confirm an email address for this account, so it can’t be matched to anyone here.`);
+      const byEmail = access.userByEmail(claims.email);
+      const inv = invite ? await access.invite(invite) : null;
+      const domainOk = oidc.domains.includes(claims.email.split('@')[1] ?? '');
+      if (byEmail) user = byEmail;
+      else if (inv?.usable || (domainOk && access.firstWorkspace())) {
+        user = access.createUser({ name: claims.name?.trim() || claims.email.split('@')[0], email: claims.email, passwordHash: null });
+        if (!inv?.usable) access.addMember(access.firstWorkspace()!, user.id, 'member');
+      } else {
+        return signinError(c, `There’s no account here for ${claims.email}. Ask the person who runs this server for an invite link.`);
+      }
+      access.linkIdentity(user.id, claims.issuer, claims.sub, claims.email);
+    }
+    if (user.disabled_at) return signinError(c, 'This account is turned off.');
+    let to = '/';
+    if (invite) {
+      try {
+        const r = await access.accept(invite, user.id);
+        if (r.pageId) to = `/p/${r.pageId}`;
+      } catch (e) {
+        return signinError(c, (e as Error).message);
+      }
+    }
+    if (!access.workspacesOf(user.id).length) return signinError(c, 'You’re not in any workspace here yet. Ask for an invite link.');
+    startSession(c, user.id);
+    return c.redirect(to);
   });
 
   // ----- password reset: a link from the server admin, or by email when the server has SMTP set up -----
@@ -239,7 +307,7 @@ export function createApp(opts: AppOptions) {
   };
   const open = new Set(['/api/session', '/api/login', '/api/logout', '/api/health']);
   app.use('/api/*', async (c, next) => {
-    if (open.has(c.req.path) || c.req.path.startsWith('/api/invites/') || c.req.path.startsWith('/api/password/')) return next();
+    if (open.has(c.req.path) || c.req.path.startsWith('/api/invites/') || c.req.path.startsWith('/api/password/') || c.req.path.startsWith('/api/oidc/')) return next();
     // The public API checks its own bearer tokens (see api/v1.ts).
     if (c.req.path === '/api/v1' || c.req.path.startsWith('/api/v1/')) return next();
     return guard(c, next) as never;
@@ -276,7 +344,9 @@ export function createApp(opts: AppOptions) {
     const b: any = await c.req.json().catch(() => ({}));
     const id = who(c);
     const full = access.userByEmail(access.user(id)!.email ?? '')!;
-    if (b.password !== undefined || b.email !== undefined) {
+    // People who only ever signed in with Google (or another provider) have no password yet: they can set one.
+    const firstPassword = !full.password && b.password !== undefined && b.email === undefined;
+    if ((b.password !== undefined || b.email !== undefined) && !firstPassword) {
       if (!verifyPassword(String(b.currentPassword ?? ''), full.password)) throw new BadRequest('Your current password isn’t right.');
     }
     access.updateUser(id, {

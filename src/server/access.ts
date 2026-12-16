@@ -79,7 +79,7 @@ export class Access {
   publicUser(u: User): PublicUser {
     return { id: u.id, name: u.name, email: u.email, color: u.color || colorFor(u.id) };
   }
-  createUser(input: { name: string; email: string; passwordHash: string }): User {
+  createUser(input: { name: string; email: string; passwordHash: string | null }): User {
     const email = checkEmail(input.email);
     const name = checkName(input.name);
     if (this.userByEmail(email)) throw new BadRequest('There is already an account with that email. Sign in instead.');
@@ -88,6 +88,18 @@ export class Access {
       .prepare('INSERT INTO users (id, email, name, password, is_admin, created_at) VALUES (?, ?, ?, ?, 0, ?)')
       .run(id, email, name, input.passwordHash, this.now());
     return this.user(id)!;
+  }
+  /** The account linked to an outside sign-in (Google or another OpenID Connect provider). */
+  userByIdentity(issuer: string, subject: string): User | undefined {
+    const r = this.db.prepare('SELECT user_id FROM user_identities WHERE issuer = ? AND subject = ?').get(issuer, subject) as { user_id: string } | undefined;
+    return r ? this.user(r.user_id) : undefined;
+  }
+  linkIdentity(userId: string, issuer: string, subject: string, email: string | null) {
+    this.db.prepare('INSERT OR IGNORE INTO user_identities (issuer, subject, user_id, email, created_at) VALUES (?, ?, ?, ?, ?)').run(issuer, subject, userId, email, this.now());
+  }
+  /** The first workspace made on this server: where people from an allowed email domain join. */
+  firstWorkspace(): string | null {
+    return (this.db.prepare('SELECT id FROM workspaces ORDER BY created_at, id LIMIT 1').get() as { id: string } | undefined)?.id ?? null;
   }
   updateUser(id: string, p: { name?: string; email?: string; passwordHash?: string }) {
     if (p.name !== undefined) this.db.prepare('UPDATE users SET name = ? WHERE id = ?').run(checkName(p.name), id);
@@ -188,23 +200,22 @@ export class Access {
     const ws = this.memberRole(row.workspace_id, userId);
     if (!ws) return null;
     let best: Role | null = null;
-    let anyGrant = false;
+    let anyFull = false;
     let cur: string | null = pageId;
     let guard = 0;
     while (cur && guard++ < 1000) {
       for (const p of this.perms(cur)) {
-        anyGrant = true;
+        if (p.role === 'full') anyFull = true;
         best = max(best, this.grantFor(p, userId, ws));
       }
       const r = this.store.row(cur);
       // A restricted page ignores everything shared on the pages above it.
-      if (r?.restricted) {
-        anyGrant = true;
-        break;
-      }
+      if (r?.restricted) break;
       cur = (r?.parent_id ?? null) as string | null;
     }
-    if (!anyGrant && (ws === 'owner' || ws === 'admin')) return 'full';
+    // Every page always has someone who can manage it: when nobody has full access (never shared, or
+    // the people it was kept for left the workspace), the workspace owners and admins do.
+    if (!anyFull && (ws === 'owner' || ws === 'admin')) return 'full';
     return best;
   }
   private grantFor(p: { subject: string; role: Role }, userId: string, ws: WsRole): Role | null {
@@ -246,19 +257,20 @@ export class Access {
     }
     const ids = new Set(pages.map((p) => p.id));
     const admin = ws === 'owner' || ws === 'admin';
-    type Path = { role: Role | null; any: boolean; everyone: boolean; others: boolean; mine: boolean; section: Section | null };
+    type Path = { role: Role | null; any: boolean; full: boolean; everyone: boolean; others: boolean; mine: boolean; section: Section | null };
     const walk = (id: string, up: Path) => {
       const gs = grants.get(id) ?? [];
       // A restricted page starts over: nothing from above counts.
-      const here: Path = restricted.has(id) ? { role: null, any: true, everyone: false, others: false, mine: false, section: null } : { ...up };
+      const here: Path = restricted.has(id) ? { role: null, any: false, full: false, everyone: false, others: false, mine: false, section: null } : { ...up };
       for (const g of gs) {
         here.role = max(here.role, this.grantFor(g, userId, ws));
         here.any = true;
+        if (g.role === 'full') here.full = true;
         if (g.subject === 'workspace') here.everyone = true;
         else if (g.subject === `user:${userId}`) here.mine = true;
         else here.others = true;
       }
-      const eff: Role | null = !here.any && admin ? 'full' : here.role;
+      const eff: Role | null = !here.full && admin ? 'full' : here.role;
       if (eff && here.section === null) {
         // The first page you can see on this path decides its sidebar section.
         here.section = !here.any ? 'private' : here.everyone && ws !== 'guest' ? 'workspace' : here.others || !here.mine ? 'shared' : 'private';
@@ -267,7 +279,7 @@ export class Access {
       for (const k of kids.get(id) ?? []) walk(k, here);
     };
     // Roots are top-level pages, plus pages whose parent lives in another workspace (shouldn't happen, but never hide data).
-    for (const p of pages) if (!p.parent_id || !ids.has(p.parent_id)) walk(p.id, { role: null, any: false, everyone: false, others: false, mine: false, section: null });
+    for (const p of pages) if (!p.parent_id || !ids.has(p.parent_id)) walk(p.id, { role: null, any: false, full: false, everyone: false, others: false, mine: false, section: null });
     return out;
   }
 
