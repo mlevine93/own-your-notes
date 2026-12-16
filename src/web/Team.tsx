@@ -219,7 +219,8 @@ export function InvitePage({ token, onJoined }: { token: string; onJoined: () =>
             }}
           >
             <label className="lbl">Your name<input className="field" autoComplete="name" autoFocus value={name} onChange={(e) => setName(e.target.value)} /></label>
-            <label className="lbl">Email<input className="field" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+            <label className="lbl">Email<input className="field" type="email" autoComplete="username" value={email} readOnly={!!info.email} onChange={(e) => setEmail(e.target.value)} /></label>
+            {info.email && <p className="muted">This invite is for {info.email}, so only that email can join with it.</p>}
             <label className="lbl">Password (8 or more characters)<input className="field" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></label>
             {err && <div className="error-banner" role="alert">{err}</div>}
             <button className="btn-primary">Create account and join</button>
@@ -436,7 +437,7 @@ function TeamSettings({ session, onSession }: { session: Session; onSession: () 
                   }
                 }}
               >
-                <input className="field" type="email" aria-label="Their email (optional, just a reminder)" placeholder="Their email (optional)" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
+                <input className="field" type="email" aria-label="Their email (optional: only that email can use the link)" placeholder="Their email (optional)" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} />
                 <select className="field" aria-label="Invite as" value={inviteRole} onChange={(e) => setInviteRole(e.target.value as 'member' | 'admin')}>
                   <option value="member">Member</option>
                   <option value="admin">Admin</option>

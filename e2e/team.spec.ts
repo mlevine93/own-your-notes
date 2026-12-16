@@ -105,7 +105,7 @@ test('invite a member with a link; they see workspace pages but not private ones
   await expect(page.getByRole('region', { name: 'Workspace' })).toContainText('Team roadmap');
 
   await page.getByRole('link', { name: 'People' }).click();
-  await page.getByLabel('Their email (optional, just a reminder)').fill('maya@example.com');
+  await page.getByLabel('Their email (optional: only that email can use the link)').fill('maya@example.com');
   await page.getByRole('button', { name: 'Create invite link' }).click();
   inviteUrl = await page.getByLabel('Invite link').inputValue();
   expect(inviteUrl).toMatch(new RegExp(`^${base}/invite/[A-Za-z0-9_-]{40,}$`));
@@ -344,7 +344,7 @@ test('forgot password: the server admin makes a reset link; it sets a new passwo
 test('join from an invite link with an outside account (single sign-on), then sign in with it', async ({ browser }) => {
   const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
   await o.page.goto('/people');
-  await o.page.getByLabel('Their email (optional, just a reminder)').fill('nina@example.com');
+  await o.page.getByLabel('Their email (optional: only that email can use the link)').fill('nina@example.com');
   await o.page.getByRole('button', { name: 'Create invite link' }).click();
   const link = await o.page.getByLabel('Invite link').inputValue();
   await o.ctx.close();

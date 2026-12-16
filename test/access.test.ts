@@ -229,6 +229,13 @@ describe('workspaces, members and invite links', () => {
     const info = await t.call(null, 'GET', `/api/invites/${inv.data.token}`);
     expect(info.data).toMatchObject({ usable: true, workspace: 'My notes', role: 'member', inviter: 'Olive Owner', email: 'pat@example.com' });
     expect((await t.call(null, 'GET', '/api/invites/not-a-real-token')).status).toBe(404);
+    // A link made for pat@ doesn't work for anyone else, signed in or new, and leaves no account behind.
+    const wrong = await t.call(null, 'POST', `/api/invites/${inv.data.token}/accept`, { name: 'Eve', email: 'eve@example.com', password: 'eve-password-11' });
+    expect(wrong.status).toBe(400);
+    expect(wrong.data.error).toContain('pat@example.com');
+    expect((await t.call(null, 'POST', '/api/login', { email: 'eve@example.com', password: 'eve-password-11' })).status).toBe(401);
+    expect((await t.call(as('Maya'), 'POST', `/api/invites/${inv.data.token}/accept`)).status).toBe(400);
+    expect((await t.call(null, 'GET', `/api/invites/${inv.data.token}`)).data.usable).toBe(true);
     const a = await t.call(null, 'POST', `/api/invites/${inv.data.token}/accept`, { name: 'Pat', email: 'pat@example.com', password: 'pat-password-1' });
     expect(a.status).toBe(200);
     const again = await t.call(null, 'POST', `/api/invites/${inv.data.token}/accept`, { name: 'Pat 2', email: 'pat2@example.com', password: 'pat-password-1' });

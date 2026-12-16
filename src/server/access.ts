@@ -583,6 +583,11 @@ export class Access {
   async accept(token: string, userId: string) {
     const inv = await this.invite(token);
     if (!inv || !inv.usable) throw new BadRequest('This invite link has expired or was already used. Ask for a new one.');
+    // A link made for one email works only for that email's account, so a forwarded or leaked link can't be used by someone else.
+    const me = this.user(userId);
+    if (inv.email && (me?.email ?? '').toLowerCase() !== String(inv.email).toLowerCase()) {
+      throw new BadRequest(`This invite is for ${inv.email}. Sign in or join with that email address.`);
+    }
     this.db.transaction(() => {
       this.addMember(inv.workspace_id, userId, inv.role);
       if (inv.page_id && this.store.row(inv.page_id)) {

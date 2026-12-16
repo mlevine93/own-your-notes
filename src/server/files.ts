@@ -3,6 +3,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import type { DB } from './db.js';
 
 const MIME: Record<string, string> = {
@@ -50,6 +51,34 @@ export class Files {
 
   all(): (FileRow & { path: string })[] {
     return (this.db.prepare('SELECT * FROM files').all() as FileRow[]).map((r) => ({ ...r, path: path.join(this.dir, r.sha256) }));
+  }
+
+  /**
+   * Deletes attachment bytes that no file record needs: not the live database and not any snapshot in
+   * `snapshots` (restoring one must bring its images back). If a snapshot can't be read, nothing is deleted.
+   * Returns how many files were removed.
+   */
+  sweep(snapshots: string[]): number {
+    const keep = new Set((this.db.prepare('SELECT DISTINCT sha256 FROM files').all() as { sha256: string }[]).map((r) => r.sha256));
+    for (const p of snapshots) {
+      let snap: Database.Database | undefined;
+      try {
+        snap = new Database(p, { readonly: true, fileMustExist: true });
+        const hasFiles = snap.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'files'`).get();
+        if (hasFiles) for (const r of snap.prepare('SELECT DISTINCT sha256 FROM files').all() as { sha256: string }[]) keep.add(r.sha256);
+      } catch {
+        return 0;
+      } finally {
+        snap?.close();
+      }
+    }
+    let removed = 0;
+    for (const name of fs.readdirSync(this.dir)) {
+      if (!/^[0-9a-f]{64}$/.test(name) || keep.has(name)) continue;
+      fs.rmSync(path.join(this.dir, name), { force: true });
+      removed++;
+    }
+    return removed;
   }
 
   static url(f: { id: string; name: string }) {

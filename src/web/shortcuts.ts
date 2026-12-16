@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { NodeSelection } from 'prosemirror-state';
 
 // Notion's own keys, so people switching over keep their muscle memory
 // (https://www.notion.com/help/keyboard-shortcuts, checked 2026-12-16):
@@ -7,6 +8,9 @@ import { useEffect } from 'react';
 // - Cmd/Ctrl+D: duplicate the block(s)
 // - Cmd/Ctrl+Shift+M: comment on the selected text
 // - "> " at the start of a line: toggle list ('" ' stays a quote)
+// - ~text~ strikethrough (BlockNote only knows ~~text~~)
+// - Esc selects the block the cursor is in (then Backspace deletes it, Cmd/Ctrl+D duplicates it); Esc again goes back to text
+// - "+" at the start of a line or after a space opens the link-a-page menu (plusShouldOpen, used by the editors)
 // BlockNote's own Ctrl+Shift+6..9 map to different types, so these run first and stop it.
 
 type Kind = { type: string; props?: Record<string, unknown> };
@@ -77,6 +81,14 @@ export function handleKey(editor: Ed, e: KeyboardEvent): boolean {
     btn?.click();
     return !!btn;
   }
+  if (e.key === '~' && !mod && !e.altKey) {
+    if (strikeTilde(editor)) return true;
+  }
+  if (e.key === 'Escape' && !mod && !e.altKey && !e.shiftKey) {
+    // Menus and dialogs handle Esc themselves first.
+    if (menuOpen()) return false;
+    return toggleBlockSelect(editor);
+  }
   if (e.key === ' ' && !mod && !e.altKey && !e.shiftKey) {
     const pos = editor.getTextCursorPosition();
     const b = pos.block;
@@ -109,4 +121,67 @@ export function useNotionKeys(editor: Ed) {
     document.addEventListener('keydown', onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
   }, [editor]);
+}
+
+/** "~text" before the cursor and "~" typed: make "text" strikethrough, as Notion does. */
+function strikeTilde(editor: Ed): boolean {
+  const view = editor.prosemirrorView;
+  const state = view?.state;
+  const sel = state?.selection;
+  const strike = state?.schema.marks.strike;
+  if (!sel || !sel.empty || !strike) return false;
+  const $from = sel.$from;
+  if ($from.parent.type.spec.code) return false;
+  const before: string = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc');
+  // "~" then text that doesn't start or end with a space, not "~~" (that's BlockNote's own rule), at a word start.
+  const m = /(?:^|[\s(])~([^~\s](?:[^~]*[^~\s])?)$/.exec(before);
+  if (!m) return false;
+  const inner = m[1];
+  if (inner.includes('\ufffc')) return false;
+  const end = $from.pos;
+  const start = end - inner.length - 1;
+  const tr = state.tr.delete(start, end).insert(start, state.schema.text(inner, [...$from.marks(), strike.create()]));
+  tr.removeStoredMark(strike);
+  view.dispatch(tr);
+  return true;
+}
+
+/** Esc: select the whole block (Notion's block selection), or go back to the text if it already is. */
+/** A menu, link box or dialog that is on screen. Closed BlockNote menus stay in the page at opacity 0. */
+function menuOpen(): boolean {
+  return [...document.querySelectorAll<HTMLElement>('.bn-suggestion-menu, [role="dialog"], .bn-link-toolbar')].some((el) => {
+    if (typeof el.checkVisibility === 'function') return el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    for (let n: HTMLElement | null = el; n; n = n.parentElement) {
+      const cs = getComputedStyle(n);
+      if (cs.opacity === '0' || cs.display === 'none' || cs.visibility === 'hidden') return false;
+    }
+    return true;
+  });
+}
+
+function toggleBlockSelect(editor: Ed): boolean {
+  const view = editor.prosemirrorView;
+  const state = view?.state;
+  if (!state) return false;
+  const sel = state.selection;
+  if (sel.node && sel.node.type.name === 'blockContainer') {
+    editor.setTextCursorPosition(sel.node.attrs.id, 'end');
+    return true;
+  }
+  const $from = sel.$from;
+  for (let d = $from.depth; d > 0; d--) {
+    if ($from.node(d).type.name !== 'blockContainer') continue;
+    view.dispatch(state.tr.setSelection(NodeSelection.create(state.doc, $from.before(d))));
+    return true;
+  }
+  return false;
+}
+
+/** BlockNote's suggestion menu asks before opening on "+": only at the start of a block or after a space, so "2+2" stays text. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function plusShouldOpen(tr: any): boolean {
+  const $from = tr.selection.$from;
+  if (!tr.selection.empty || $from.parent.type.spec.code) return false;
+  const before: string = $from.parent.textBetween(0, $from.parentOffset);
+  return before === '' || /\s$/.test(before);
 }

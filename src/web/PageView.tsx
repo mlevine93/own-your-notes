@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNotionKeys } from './shortcuts';
+import { useNotionKeys, plusShouldOpen } from './shortcuts';
 import { notionKeys, titleDown } from './notionKeys';
 import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems, FormattingToolbarController, FormattingToolbar, getFormattingToolbarItems, useComponentsContext } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
@@ -929,6 +929,7 @@ function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page;
         <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
         {/* Notion's [[ links a page too. */}
         <SuggestionMenuController triggerCharacter="[[" getItems={mentionItems(editor, page, tree) as never} />
+        <SuggestionMenuController triggerCharacter="+" shouldOpen={plusShouldOpen} getItems={mentionItems(editor, page, tree) as never} />
         <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
       </BlockNoteView>
       {ai.dialog}
@@ -1256,6 +1257,7 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
       {/* Notion's [[ links a page too. */}
       <SuggestionMenuController triggerCharacter="[[" getItems={mentionItems(editor, page, tree) as never} />
+        <SuggestionMenuController triggerCharacter="+" shouldOpen={plusShouldOpen} getItems={mentionItems(editor, page, tree) as never} />
       <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
     </BlockNoteView>
     {ai.dialog}

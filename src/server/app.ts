@@ -71,6 +71,16 @@ export function createApp(opts: AppOptions) {
   const files = new Files(db, opts.dataDir);
   const mirror = new Mirror(store, files, opts.dataDir, opts.mirrorDelayMs ?? 1500);
   const snapshots = new Snapshots(store, opts.dataDir, 14, opts.snapshotEveryMs ?? 24 * 3600 * 1000);
+  // Attachment bytes go once no file record needs them, live or in a kept snapshot.
+  const sweepFiles = () => files.sweep(snapshots.list().map((f) => path.join(snapshots.dir, f.name)));
+  snapshots.onTaken = sweepFiles;
+  store.on('trashEmptied', () => {
+    try {
+      sweepFiles();
+    } catch (e) {
+      console.error('[files] sweep failed:', e);
+    }
+  });
   const importsDir = path.join(opts.dataDir, 'imports');
   fs.mkdirSync(importsDir, { recursive: true });
 

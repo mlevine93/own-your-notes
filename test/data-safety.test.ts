@@ -267,6 +267,42 @@ describe('Empty trash', () => {
     expect(db.pragma('foreign_key_check')).toEqual([]);
   });
 
+  it('removes file records only nothing else uses; bytes stay until no snapshot needs them', () => {
+    const dir = tmp();
+    const db = openDb(dir);
+    const store = new Store(db);
+    const files = new Files(db, dir);
+    const img = (f: { id: string; name: string }) => [{ type: 'image', props: { url: Files.url(f) }, content: undefined, children: [] }] as never;
+    const gone = store.create({ title: 'Gone' });
+    const own = files.put(Buffer.from('only on the gone page'), 'a.png', gone.id);
+    const shared = files.put(Buffer.from('also on a copy'), 'b.png', gone.id);
+    store.save(gone.id, { content: [...img(own), ...img(shared)] as never });
+    const copy = store.create({ title: 'Copy', content: img(shared) });
+    const parked = store.create({ title: 'Still in trash' });
+    const parkedFile = files.put(Buffer.from('used by a page still in the trash'), 'c.png', gone.id);
+    store.save(parked.id, { content: img(parkedFile) });
+    store.trash(gone.id);
+    store.trash(parked.id);
+    const snaps = new Snapshots(store, dir);
+    snaps.take();
+    expect(store.emptyTrash([gone.id])).toBe(1);
+    const row = (id: string) => db.prepare('SELECT page_id FROM files WHERE id = ?').get(id) as { page_id: string } | undefined;
+    expect(row(own.id)).toBeUndefined();
+    expect(row(shared.id)?.page_id).toBe(copy.id); // the copy takes it over
+    expect(row(parkedFile.id)?.page_id).toBe(parked.id); // restoring the trashed page keeps its image
+    const bytes = (sha: string) => fs.existsSync(path.join(files.dir, sha));
+    // The snapshot taken before emptying still lists the file, so its bytes stay.
+    expect(files.sweep(snaps.list().map((f) => path.join(snaps.dir, f.name)))).toBe(0);
+    expect(bytes(own.sha256)).toBe(true);
+    // A snapshot that can't be read: delete nothing.
+    expect(files.sweep([path.join(dir, 'missing.db')])).toBe(0);
+    // Once no snapshot has it, it goes; the others stay.
+    expect(files.sweep([])).toBe(1);
+    expect(bytes(own.sha256)).toBe(false);
+    expect(bytes(shared.sha256) && bytes(parkedFile.sha256)).toBe(true);
+    expect(db.pragma('foreign_key_check')).toEqual([]);
+  });
+
   it('never deletes a live page that sits under a trashed one', () => {
     const db = openDb(tmp());
     const store = new Store(db);

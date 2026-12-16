@@ -1291,3 +1291,42 @@ test("Notion's keyboard shortcuts: block types, check a to-do, duplicate, toggle
   await page.reload();
   await expect.poll(async () => (await types()).slice(0, 4)).toEqual(['paragraph:Underwriting', 'paragraph:Underwriting copy', 'toggleListItem:Assumptions', 'quote:Buy low']);
 });
+
+test('~text~ strikes through, + links a page, Esc selects a block for Backspace or Ctrl+D', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Plus target');
+  await waitSaved(page);
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Markup practice');
+  await expect(editor(page)).toBeVisible();
+  await page.keyboard.press('Enter');
+  const types = () => editor(page).evaluate((el) => [...el.querySelectorAll('.bn-block-content')].map((n) => `${n.getAttribute('data-content-type')}:${n.textContent}`));
+  await page.keyboard.type('keep ~gone~ and 2~3 stays');
+  await expect(editor(page).locator('s')).toHaveText('gone');
+  await expect(editor(page).locator('s')).toHaveCount(1);
+  // "+" after a number is maths, not a menu.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('2+2 ');
+  await expect(page.locator('.bn-suggestion-menu')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('+Plus targ');
+  await expect(page.locator('.bn-suggestion-menu')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(editor(page).locator('a.mention', { hasText: 'Plus target' })).toBeVisible();
+  // Esc selects the block; Ctrl+D copies it; Esc + Backspace deletes it.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Block to drop');
+  await page.keyboard.press('Escape');
+  await expect(editor(page).locator('.ProseMirror-selectednode')).toHaveCount(1);
+  await page.keyboard.press('Control+d');
+  await expect.poll(async () => (await types()).filter((t) => t.endsWith('Block to drop')).length).toBe(2);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Backspace');
+  await expect.poll(async () => (await types()).filter((t) => t.endsWith('Block to drop')).length).toBe(1);
+  await waitSaved(page);
+  await page.reload();
+  await expect(editor(page).locator('s')).toHaveText('gone');
+  await expect(editor(page).locator('a.mention', { hasText: 'Plus target' })).toBeVisible();
+  await expect.poll(async () => (await types()).filter((t) => t.endsWith('Block to drop')).length).toBe(1);
+});

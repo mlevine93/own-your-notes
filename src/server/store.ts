@@ -765,6 +765,29 @@ export class Store extends EventEmitter {
         this.db.prepare('DELETE FROM revisions WHERE page_id = ?').run(id);
         this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(id);
       }
+      // File records of the deleted pages, unless something that stays still links to the file (a duplicate
+      // of the page, a database cell, a cover). The bytes stay on disk until no snapshot needs them either
+      // (Files.sweep), so restoring the snapshot taken just before this still shows every image.
+      if (has('files')) {
+        // The page that still links to it takes the file over, so its access rules keep covering it.
+        // (The emptied pages' own versions are already gone here; a page still in the trash counts as a user.)
+        const user = this.db.prepare(
+          `SELECT id FROM (
+             SELECT p.id, p.deleted_at FROM revisions r JOIN pages p ON p.id = r.page_id
+               WHERE instr(r.content, @id) > 0 OR instr(coalesce(r.props, ''), @id) > 0
+             UNION ALL SELECT id, deleted_at FROM pages
+               WHERE id NOT IN (SELECT value FROM json_each(@gone)) AND (instr(coalesce(props, ''), @id) > 0 OR instr(coalesce(cover, ''), @id) > 0))
+           ORDER BY deleted_at IS NOT NULL LIMIT 1`,
+        );
+        const gone = JSON.stringify(targets);
+        for (const id of targets) {
+          for (const f of this.db.prepare('SELECT id FROM files WHERE page_id = ?').all(id) as { id: string }[]) {
+            const keep = user.get({ id: f.id, gone }) as { id: string } | undefined;
+            if (keep) this.db.prepare('UPDATE files SET page_id = ? WHERE id = ?').run(keep.id, f.id);
+            else this.db.prepare('DELETE FROM files WHERE id = ?').run(f.id);
+          }
+        }
+      }
       // A live page inside a trashed one (shouldn't happen, but never delete it): move it to the top level.
       for (const id of targets) this.db.prepare('UPDATE pages SET parent_id = NULL WHERE parent_id = ? AND deleted_at IS NULL').run(id);
       // Children before parents, so no row ever points at a deleted page.
@@ -780,6 +803,7 @@ export class Store extends EventEmitter {
       }
     })();
     this.changed();
+    this.emit('trashEmptied');
     return targets.length;
   }
 

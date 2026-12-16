@@ -236,6 +236,8 @@ export function pruneList(names: string[], days: number, recent: number): string
 
 export class Snapshots {
   dir: string;
+  /** Runs after each snapshot and pruning (app.ts frees attachment bytes no snapshot needs any more). */
+  onTaken?: () => void;
   private timer: NodeJS.Timeout | null = null;
   constructor(private store: Store, dataDir: string, private keep = 14, private everyMs = 24 * 3600 * 1000, private recent = 10) {
     this.dir = path.join(dataDir, 'backups');
@@ -268,6 +270,11 @@ export class Snapshots {
       throw e;
     }
     this.prune();
+    try {
+      this.onTaken?.();
+    } catch (e) {
+      console.error('[snapshot] after-snapshot step failed:', e);
+    }
     return name;
   }
 
