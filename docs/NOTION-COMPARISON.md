@@ -14,7 +14,7 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 | Plain-file copy of your notes | Manual export only, can take up to 30 hours, link expires in 7 days ([help](https://www.notion.com/help/export-your-content)) | Live Markdown + CSV copy on disk, updated seconds after each change | Have |
 | Automatic backups | None you control | Daily full database snapshot, 14 kept, plus "take one now" | Have |
 | Full export | Zip, async, owner only | One-click zip: Markdown, CSV, files, full database | Have |
-| Self-host your data | No | Yes, one folder | Have (Docker file untested) |
+| Self-host your data | No | Yes, one folder | Have (Docker image and compose built and checked end to end) |
 
 ## 2. Switching from Notion
 
@@ -94,8 +94,7 @@ Last updated: 2026-12-16 (session 1). Notion facts are from notion.com pages fet
 | Hosted | Free / $10 Plus / $20 Business per seat per month ([pricing](https://www.notion.com/pricing)) | Not built. Price not set |
 
 ## Biggest gaps, in the order I'd close them
-1. Docker image tested end to end + 5-minute self-host guide.
-2. Notion API importer (one click, keeps icons, relations, comments). Import Notion relations into the new relation type.
-3. Page mentions with live titles, backlinks, sibling reordering in the sidebar.
-4. Two-way relations, rollups, formulas.
-5. Multi-user + the hosted version.
+1. Notion API importer (one click, keeps icons, relations, comments). Import Notion relations into the new relation type.
+2. Page mentions with live titles, backlinks, sibling reordering in the sidebar.
+3. Two-way relations, rollups, formulas.
+4. Multi-user + the hosted version.

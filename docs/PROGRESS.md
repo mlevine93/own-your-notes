@@ -19,19 +19,27 @@ Built:
 
 Tested:
 - `npx vitest run`: 24/24 (new: views validation + relation CSV export).
-- `npx playwright test`: 15/15 in Chrome (new: board drag + reload, calendar add/drag + reload, relation + multi-select + CSV).
+- `npx playwright test`: 15/15 in Chrome, twice in a row (new: board drag + reload, calendar add/drag + reload, relation + multi-select + CSV).
 - Fixed while testing: Playwright's dragTo cancels HTML5 drags in a sideways-scrolling board, so tests drag with real mouse steps.
+
+- Docker: the daemon does start in this container (`sudo dockerd &`). Image built from the unchanged Dockerfile (only a proxy build-arg, needed by this sandbox), run with a mounted data folder, and docker compose brought up to (healthy). `scripts/docker-check.mjs` checks a running container in a browser: 401 without sign-in, sign in, write, restart, page still there, Markdown copy, backup, export. Both Notion fixtures imported inside the container, via the API and via the CLI.
+- Dockerfile no longer needs a compiler (better-sqlite3 ships prebuilt binaries; `npm ci --ignore-scripts` + a load check).
+- Server refuses to start on a network address with no password, or with the compose placeholder `change-me`.
+- docs/SELF-HOSTING.md written; every step in it was run except the Caddy/nginx HTTPS examples (marked untested).
+- Found by a failing test: the badge said "Saved on this device" before IndexedDB had the edit, so closing the tab instantly could lose the last letters. Now the badge waits for the write, and the browser asks before closing during those few milliseconds.
+- Launch materials (drafts, nothing posted): README rewritten (also removed an old claim that table/file blocks were tested; they aren't), docs/launch/LANDING.md, docs/launch/LAUNCH-COPY.md, and a launch plan doc (Claude Docs: https://claude.ai/artifact/2CofWjPAnmRmk13MS3vdVQ).
 
 Not tested / gaps:
 - Touch "Move to" picker on board cards has no test. Calendar drag doesn't work on phones (open the row instead).
 - Relations are one-way. Notion relations still import as text.
-- Docker: still never built here (no daemon).
+- Image is ~550 MB and runs as root.
+- Hosted version, sign-up and billing: not built.
 
 Next, in order:
-1. Docker image + 5-minute self-host guide (try to build; if impossible here, say so plainly).
-2. Prepare launch materials (README, landing copy, one-line promise). Nothing published.
-3. Notion API importer; map Notion relations to the relation type.
-4. Page mentions with live titles, backlinks, sibling reorder.
+1. Mack: accent color, approve launch copy, OK a small server for a private beta (spending needs his approval).
+2. Notion API importer; map Notion relations to the relation type.
+3. Page mentions with live titles, backlinks, sibling reorder.
+4. Measure a 10,000-page workspace.
 
 ## Session 1 — 2026-12-16
 Inputs missing: the master brief, launch strategy and acceptance tests Mack mentioned never arrived. Built against his kickoff message and his build-playbook / own-your-style skills. Re-check everything below against the brief when it lands.
