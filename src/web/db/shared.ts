@@ -1,7 +1,7 @@
 // Types and helpers shared by the database screen and its views.
 import type { Column, View, DbInfo, ViewType } from '../../shared/dbcore';
 import type { Computer } from '../../shared/dbcore';
-import type { TreeItem } from '../api';
+import type { CellComments, TreeItem } from '../api';
 import { navigate } from '../router';
 
 export type Row = { id: string; title: string; icon?: string | null; cover?: string | null; props: Record<string, any>; head_rev: number; position: number; created_at: number; updated_at: number; created_by?: string | null; edited_by?: string | null };
@@ -26,6 +26,8 @@ export type ViewProps = {
   onEditCol: (c: Column) => void;
   onAddOption: (colId: string, opt: string) => void;
   tree: TreeItem[];
+  /** open comments per row and property (table cells show a count) */
+  comments?: CellComments;
   /** rows added in this screen: always drawn, even past the "Load more" limit */
   fresh?: Set<string>;
   /** reload rows and the sidebar after something added rows elsewhere (a button) */

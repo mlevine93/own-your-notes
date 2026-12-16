@@ -1,4 +1,4 @@
-// Inbox: someone @-mentioned you, replied in a thread you're part of, asked for or gave you access. Nothing is emailed.
+// Inbox: mentions, replies, access requests, assignments and edits to pages you follow. Emailed too only when the server has email set up.
 import { useCallback, useEffect, useState } from 'react';
 import { api, type InboxItem } from './api';
 import { navigate } from './router';
@@ -37,6 +37,7 @@ const WHAT: Record<InboxItem['kind'], string> = {
   access_granted: 'gave you access to',
   assigned: 'added you to',
   button: 'sent you a note about',
+  edit: 'edited',
 };
 
 export function Inbox() {
@@ -77,7 +78,7 @@ export function Inbox() {
           </button>
         )}
       </div>
-      <p className="muted">When someone @-mentions you, replies in a thread you’re part of, or asks for access to a page you manage, it shows up here.</p>
+      <p className="muted">When someone @-mentions you, replies in a thread you’re part of, asks for access to a page you manage, or edits a page you follow, it shows up here. You follow pages you make or comment on; use Follow on any page to change that.</p>
       {err && <p className="bad" role="alert">{err}</p>}
       {items && !items.length && <p className="muted inbox-empty">Nothing here yet.</p>}
       <ul className="inbox-list">

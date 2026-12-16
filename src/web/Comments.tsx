@@ -2,9 +2,10 @@
 // page. Stored on the server next to the page, never inside it, so edits, restores and imports can't
 // lose them. Other people's new comments show up within a few seconds (the open page asks again).
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { api, type PersonInfo, type Thread, type ThreadList } from './api';
+import { api, type PersonInfo, type Reaction, type Thread, type ThreadList } from './api';
 import { getPeople, loadPeople, usePeople } from './mention';
 import { when } from './HistoryPanel';
+import { EmojiGrid } from './EmojiGrid';
 
 const POLL_MS = 4000;
 const TOKEN = /<@([A-Za-z0-9_-]{1,64})>/g;
@@ -225,6 +226,63 @@ export function Composer({
   );
 }
 
+const QUICK = ['👍', '❤️', '🎉', '😄', '👀', '✅', '🙏', '🔥'];
+
+/** Emoji reactions under a comment: click one to add or take back yours. */
+function Reactions({ reactions, me, may, name, onToggle }: { reactions: Reaction[]; me: string; may: boolean; name: (id: string) => string; onToggle: (emoji: string, on: boolean) => void }) {
+  const [picking, setPicking] = useState(false);
+  if (!reactions.length && !may) return null;
+  return (
+    <div className="c-reactions">
+      {reactions.map((r) => {
+        const mine = r.users.includes(me);
+        const who = r.users.map(name).join(', ');
+        return (
+          <button
+            key={r.emoji}
+            type="button"
+            className={`c-react${mine ? ' mine' : ''}`}
+            aria-pressed={mine}
+            aria-label={`${r.emoji} ${r.users.length}: ${who}`}
+            title={who}
+            disabled={!may}
+            onClick={() => onToggle(r.emoji, !mine)}
+          >
+            <span aria-hidden="true">{r.emoji}</span> {r.users.length}
+          </button>
+        );
+      })}
+      {may && (
+        <span className="c-react-add-wrap">
+          <button type="button" className="c-react c-react-add" aria-label="Add reaction" aria-expanded={picking} onClick={() => setPicking((v) => !v)}>
+            <span aria-hidden="true">☺+</span>
+          </button>
+          {picking && (
+            <EmojiGrid
+              label="Choose a reaction"
+              allowRemove={false}
+              onClose={() => setPicking(false)}
+              onPick={(e) => {
+                setPicking(false);
+                if (e && !reactions.find((r) => r.emoji === e)?.users.includes(me)) onToggle(e, true);
+              }}
+              extra={
+                <div className="c-quick" aria-label="Quick reactions">
+                  {QUICK.map((e) => (
+                    <button key={e} type="button" className="emoji" aria-label={`React with ${e}`} onClick={() => { setPicking(false); if (!reactions.find((r) => r.emoji === e)?.users.includes(me)) onToggle(e, true); }}>
+                      {e}
+                    </button>
+                  ))}
+                </div>
+              }
+            />
+          )}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function Avatar({ p }: { p?: PersonInfo }) {
   const name = p?.name ?? 'Someone';
   const ini = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => [...w][0]!.toUpperCase()).join('') || '?';
@@ -314,6 +372,15 @@ export function ThreadView({
             })()
           ) : (
             <Body text={c.body} people={list.people} />
+          )}
+          {editing !== c.id && (
+            <Reactions
+              reactions={c.reactions ?? []}
+              me={list.me}
+              may={mayComment}
+              name={(id) => person(id)?.name ?? 'Someone'}
+              onToggle={(emoji, on) => void run(() => api.react(pageId, thread.id, c.id, emoji, on))}
+            />
           )}
           {c.authorId === list.me && mayComment && editing !== c.id && (
             <div className="c-own">
@@ -524,7 +591,9 @@ export function useCommentHighlights(container: React.RefObject<HTMLElement | nu
 }
 
 /** "On removed text": from the editor when it's showing (always current), else from the last saved version. */
-export const isRemoved = (t: Thread, found: Set<string> | null) => !!t.blockId && (found ? !found.has(t.id) : t.removed);
+/** Threads on a database row's property have blockId `prop:<column id>`. */
+export const PROP = 'prop:';
+export const isRemoved = (t: Thread, found: Set<string> | null) => !!t.blockId && (t.blockId.startsWith(PROP) ? t.removed : found ? !found.has(t.id) : t.removed);
 
 /** What's selected in the editor, as an anchor for a new comment. */
 export function selectionAnchor(root: HTMLElement | null): Anchor | null {

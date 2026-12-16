@@ -7,8 +7,12 @@
 // - Anyone with comment access can start a thread or reply. Only the author edits or deletes
 //   a comment (deleting is a soft delete). The thread's author, or anyone who can edit the page,
 //   resolves and reopens it.
-// - The inbox gets an item when someone @-mentions you in a page or a comment, or replies in a
-//   thread you started or wrote in. Only people who can open the page are told. No email is sent.
+// - A thread can also be on one property of a database row (blockId `prop:<column id>`).
+// - People react to comments with emoji (one of each emoji per person).
+// - The inbox gets an item when someone @-mentions you in a page or a comment, replies in a
+//   thread you started or wrote in, or edits a page you follow (you follow pages you make or
+//   comment on, and can turn it on or off). Only people who can open the page are told.
+//   Listeners on `inboxEvents` (email, in app.ts) hear about each new item.
 import type { Store } from './store.js';
 import { BadRequest, NotFound } from './store.js';
 import { Access, Forbidden, atLeast, type Role } from './access.js';
@@ -30,6 +34,47 @@ export type ThreadRow = {
 export type Person = { id: string; name: string; color: string };
 
 const MENTION = /<@([A-Za-z0-9_-]{1,64})>/g;
+export const PROP_ANCHOR = 'prop:';
+const EMOJI = /^(?=.*\p{Extended_Pictographic})[^\s\p{L}\p{N}]{1,16}$/u;
+/** Edits by the same person after you read the last notice: quiet for this long. */
+const EDIT_QUIET_MS = 30 * 60_000;
+
+/** `db` says which server's database the item is in (several servers can share one process in tests). */
+export type InboxEvent = { db: Store['db']; userId: string; kind: string; pageId: string; actorId: string | null; snippet: string };
+/** Called after each new inbox item is stored (outside the write), e.g. to send an email. */
+export const inboxEvents = new Set<(e: InboxEvent) => void>();
+function fire(e: InboxEvent) {
+  for (const l of inboxEvents) {
+    try {
+      l(e);
+    } catch (err) {
+      console.error('Inbox listener failed:', err);
+    }
+  }
+}
+/** Store an inbox item and tell the listeners. Used by every kind of notice. */
+export function recordInbox(
+  db: Store['db'],
+  now: number,
+  userId: string,
+  item: { kind: string; pageId: string; threadId?: string | null; commentId?: string | null; actorId: string | null; snippet: string },
+) {
+  const snippet = item.snippet.length > SNIPPET ? item.snippet.slice(0, SNIPPET - 1).trimEnd() + '…' : item.snippet;
+  db.prepare('INSERT INTO inbox (id, user_id, kind, page_id, thread_id, comment_id, actor_id, snippet, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+    crypto.randomUUID(),
+    userId,
+    item.kind,
+    item.pageId,
+    item.threadId ?? null,
+    item.commentId ?? null,
+    item.actorId,
+    snippet,
+    now,
+  );
+  // After the surrounding write is done, so a slow listener never holds it.
+  const e = { db, userId, kind: item.kind, pageId: item.pageId, actorId: item.actorId, snippet };
+  if (inboxEvents.size) setTimeout(() => fire(e), 0);
+}
 const MAX_BODY = 10_000;
 const SNIPPET = 160;
 
@@ -61,6 +106,24 @@ function blockLine(b: any): string {
     else if (o.type === 'math') s += String(o.props?.latex ?? '');
   });
   return s;
+}
+/** The text of the first block an edit changed or added (for the follower's notice), else ''. */
+export function changedLine(before: unknown[], after: unknown[]): string {
+  const old = new Map<string, string>();
+  const walk = (bs: any[], f: (b: any) => void) => {
+    for (const b of bs ?? []) {
+      f(b);
+      walk(b?.children ?? [], f);
+    }
+  };
+  walk(before as any[], (b) => old.set(b?.id, blockLine(b)));
+  let found = '';
+  walk(after as any[], (b) => {
+    if (found) return;
+    const line = blockLine(b);
+    if (line.trim() && old.get(b?.id) !== line) found = line;
+  });
+  return found;
 }
 function findBlock(blocks: any[], id: string): any | undefined {
   for (const b of blocks ?? []) {
@@ -126,8 +189,22 @@ export class Comments {
       if (!by.has(r.thread_id)) by.set(r.thread_id, []);
       by.get(r.thread_id)!.push(r);
     }
+    const reacts = this.db
+      .prepare(
+        `SELECT r.comment_id, r.user_id, r.emoji FROM comment_reactions r JOIN comments c ON c.id = r.comment_id
+         JOIN comment_threads t ON t.id = c.thread_id WHERE t.page_id = ? ORDER BY r.created_at, r.rowid`,
+      )
+      .all(pageId) as { comment_id: string; user_id: string; emoji: string }[];
+    const reactBy = new Map<string, { emoji: string; users: string[] }[]>();
+    for (const r of reacts) {
+      if (!reactBy.has(r.comment_id)) reactBy.set(r.comment_id, []);
+      const list = reactBy.get(r.comment_id)!;
+      const e = list.find((x) => x.emoji === r.emoji) ?? (list.push({ emoji: r.emoji, users: [] }), list[list.length - 1]);
+      e.users.push(r.user_id);
+    }
     const ids = new Set<string>();
     const doc = content ?? this.store.get(pageId).content;
+    const cols = this.propColumns(pageId);
     const out = threads.map((t) => {
       const cs = by.get(t.id) ?? [];
       ids.add(t.created_by);
@@ -135,6 +212,7 @@ export class Comments {
       for (const c of cs) {
         ids.add(c.author_id);
         for (const m of bodyMentions(c.body)) ids.add(m);
+        for (const r of reactBy.get(c.id) ?? []) for (const u of r.users) ids.add(u);
       }
       return {
         id: t.id,
@@ -144,13 +222,45 @@ export class Comments {
         createdAt: t.created_at,
         resolvedAt: t.resolved_at,
         resolvedBy: t.resolved_by,
-        removed: t.block_id ? !anchorPresent(doc, t.block_id, t.quote) : false,
-        comments: cs.map((c) => ({ id: c.id, authorId: c.author_id, body: c.body, createdAt: c.created_at, editedAt: c.edited_at })),
+        removed: !t.block_id ? false : t.block_id.startsWith(PROP_ANCHOR) ? !cols.has(t.block_id.slice(PROP_ANCHOR.length)) : !anchorPresent(doc, t.block_id, t.quote),
+        comments: cs.map((c) => ({ id: c.id, authorId: c.author_id, body: c.body, createdAt: c.created_at, editedAt: c.edited_at, reactions: reactBy.get(c.id) ?? [] })),
       };
     });
     const people: Record<string, Person> = {};
     for (const id of ids) people[id] = this.person(id)!;
     return { threads: out, people };
+  }
+
+  /**
+   * Open comment threads on a database's rows, for the table: per row, per property id ('' for
+   * threads on the row page itself), how many and the oldest one's id.
+   */
+  cellCounts(dbId: string) {
+    const rows = this.db
+      .prepare(
+        `SELECT t.page_id, t.block_id, COUNT(*) AS n, MIN(t.created_at) AS first_at,
+                (SELECT t2.id FROM comment_threads t2 WHERE t2.page_id = t.page_id AND COALESCE(t2.block_id, '') = COALESCE(t.block_id, '')
+                   AND t2.deleted_at IS NULL AND t2.resolved_at IS NULL ORDER BY t2.created_at, t2.rowid LIMIT 1) AS first
+         FROM comment_threads t JOIN pages p ON p.id = t.page_id
+         WHERE p.parent_id = ? AND p.deleted_at IS NULL AND t.deleted_at IS NULL AND t.resolved_at IS NULL
+         GROUP BY t.page_id, t.block_id`,
+      )
+      .all(dbId) as { page_id: string; block_id: string | null; n: number; first: string }[];
+    const out: Record<string, Record<string, { n: number; first: string }>> = {};
+    for (const r of rows) {
+      const key = r.block_id?.startsWith(PROP_ANCHOR) ? r.block_id.slice(PROP_ANCHOR.length) : '';
+      const cur = ((out[r.page_id] ??= {})[key] ??= { n: 0, first: r.first });
+      cur.n += r.n;
+    }
+    return out;
+  }
+
+  /** Property ids of the database a row page sits in (empty for other pages). */
+  private propColumns(pageId: string): Set<string> {
+    const row = this.store.row(pageId);
+    const parent = row?.parent_id ? this.store.row(row.parent_id) : undefined;
+    if (parent?.kind !== 'database') return new Set();
+    return new Set((JSON.parse(parent.schema ?? '[]') as Column[]).map((c) => c.id));
   }
 
   /** Start a thread with its first comment. */
@@ -159,6 +269,7 @@ export class Comments {
     const blockId = typeof input.blockId === 'string' && input.blockId ? input.blockId.slice(0, 100) : null;
     const quote = blockId && typeof input.quote === 'string' ? input.quote.slice(0, 1000) : null;
     if (!this.store.row(pageId)) throw new NotFound('Page not found');
+    if (blockId?.startsWith(PROP_ANCHOR) && !this.propColumns(pageId).has(blockId.slice(PROP_ANCHOR.length))) throw new BadRequest('That property isn’t on this row');
     const id = crypto.randomUUID();
     const cid = crypto.randomUUID();
     const t = this.now();
@@ -167,6 +278,7 @@ export class Comments {
         .prepare('INSERT INTO comment_threads (id, page_id, block_id, quote, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)')
         .run(id, pageId, blockId, quote, userId, t);
       this.db.prepare('INSERT INTO comments (id, thread_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)').run(cid, id, userId, body, t);
+      this.autoFollow(pageId, userId);
       this.notifyComment(pageId, id, cid, userId, body, bodyMentions(body), false);
     })();
     return { threadId: id, commentId: cid };
@@ -178,6 +290,7 @@ export class Comments {
     const cid = crypto.randomUUID();
     this.db.transaction(() => {
       this.db.prepare('INSERT INTO comments (id, thread_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)').run(cid, threadId, userId, body, this.now());
+      this.autoFollow(pageId, userId);
       this.notifyComment(pageId, threadId, cid, userId, body, bodyMentions(body), true);
     })();
     return { threadId, commentId: cid };
@@ -228,11 +341,57 @@ export class Comments {
     return !!u && !u.disabled_at && !!this.access.role(userId, pageId);
   }
   private add(userId: string, item: { kind: string; pageId: string; threadId?: string | null; commentId?: string | null; actorId: string | null; snippet: string }) {
+    recordInbox(this.db, this.now(), userId, { ...item, snippet: cut(item.snippet) });
+  }
+
+  // ---------- following pages ----------
+
+  /** Follow (or stop following) a page by choice. */
+  setFollow(pageId: string, userId: string, on: boolean) {
+    if (!this.store.row(pageId)) throw new NotFound('Page not found');
     this.db
-      .prepare(
-        'INSERT INTO inbox (id, user_id, kind, page_id, thread_id, comment_id, actor_id, snippet, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      )
-      .run(crypto.randomUUID(), userId, item.kind, item.pageId, item.threadId ?? null, item.commentId ?? null, item.actorId, cut(item.snippet), this.now());
+      .prepare('INSERT INTO page_follows (page_id, user_id, follow, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(page_id, user_id) DO UPDATE SET follow = excluded.follow')
+      .run(pageId, userId, on ? 1 : 0, this.now());
+  }
+  /** Making or commenting on a page follows it, unless the person turned following off there. */
+  autoFollow(pageId: string, userId: string) {
+    this.db.prepare('INSERT OR IGNORE INTO page_follows (page_id, user_id, follow, created_at) VALUES (?, ?, 1, ?)').run(pageId, userId, this.now());
+  }
+  following(pageId: string, userId: string): boolean {
+    return !!(this.db.prepare('SELECT follow FROM page_follows WHERE page_id = ? AND user_id = ?').get(pageId, userId) as { follow: number } | undefined)?.follow;
+  }
+  /**
+   * Someone edited a page: one notice per follower. While a notice is unread it is brought up to
+   * date instead of adding another; after it is read, the same person's edits stay quiet for 30 minutes.
+   */
+  private notifyFollowers(pageId: string, actorId: string, snippet: string) {
+    const rows = this.db.prepare('SELECT user_id FROM page_follows WHERE page_id = ? AND follow = 1 AND user_id <> ?').all(pageId, actorId) as { user_id: string }[];
+    const t = this.now();
+    for (const { user_id: uid } of rows) {
+      if (!this.canSee(uid, pageId)) continue;
+      const unread = this.db.prepare("SELECT id FROM inbox WHERE user_id = ? AND page_id = ? AND kind = 'edit' AND read_at IS NULL").get(uid, pageId) as { id: string } | undefined;
+      if (unread) {
+        this.db.prepare('UPDATE inbox SET actor_id = ?, snippet = ?, created_at = ? WHERE id = ?').run(actorId, cut(snippet), t, unread.id);
+        continue;
+      }
+      const recent = this.db
+        .prepare("SELECT 1 FROM inbox WHERE user_id = ? AND page_id = ? AND kind = 'edit' AND actor_id = ? AND created_at > ?")
+        .get(uid, pageId, actorId, t - EDIT_QUIET_MS);
+      if (recent) continue;
+      this.add(uid, { kind: 'edit', pageId, actorId, snippet });
+    }
+  }
+
+  // ---------- reactions ----------
+
+  react(pageId: string, threadId: string, commentId: string, userId: string, emojiIn: unknown, on: boolean) {
+    const emoji = typeof emojiIn === 'string' ? emojiIn.trim() : '';
+    if (!EMOJI.test(emoji)) throw new BadRequest('Pick an emoji');
+    this.thread(pageId, threadId);
+    this.comment(threadId, commentId);
+    if (on) this.db.prepare('INSERT OR IGNORE INTO comment_reactions (comment_id, user_id, emoji, created_at) VALUES (?, ?, ?, ?)').run(commentId, userId, emoji, this.now());
+    else this.db.prepare('DELETE FROM comment_reactions WHERE comment_id = ? AND user_id = ? AND emoji = ?').run(commentId, userId, emoji);
+    return { ok: true };
   }
 
   private notifyComment(pageId: string, threadId: string, commentId: string, actorId: string, body: string, mentioned: Set<string>, isReply: boolean) {
@@ -309,6 +468,7 @@ export class Comments {
    * content before this save, so saving again never tells anyone twice.
    */
   pageSaved(pageId: string, actorId: string | null, before: unknown[], after: unknown[]) {
+    if (actorId && JSON.stringify(before) !== JSON.stringify(after)) this.notifyFollowers(pageId, actorId, changedLine(before, after));
     const had = mentionedPeople(before);
     const now = mentionedPeople(after);
     const added = [...now].filter((id) => !had.has(id) && id !== actorId);
@@ -337,6 +497,22 @@ export class Comments {
   }
 
   /** This person's inbox, newest first: only pages they can still open. */
+  /** Words for one kind of notice, as in "Ana mentioned you in Plan". */
+  static what(kind: string): string {
+    return (
+      {
+        mention: 'mentioned you in',
+        comment_mention: 'mentioned you in a comment on',
+        reply: 'replied to a comment on',
+        access_request: 'asked for access to',
+        access_granted: 'gave you access to',
+        assigned: 'added you to',
+        button: 'sent you a note about',
+        edit: 'edited',
+      } as Record<string, string>
+    )[kind] ?? 'updated';
+  }
+
   inbox(userId: string, limit = 100) {
     const rows = this.db
       .prepare(
@@ -354,7 +530,7 @@ export class Comments {
       unread: vis.filter((r) => !r.read_at).length,
       items: vis.slice(0, limit).map((r) => ({
         id: r.id as string,
-        kind: r.kind as 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted',
+        kind: r.kind as string,
         pageId: r.page_id as string,
         pageTitle: (r.page_title as string) || 'Untitled',
         pageIcon: r.page_icon as string | null,

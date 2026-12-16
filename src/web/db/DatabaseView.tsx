@@ -1,7 +1,8 @@
 // A database: its views as tabs, the toolbar (search, filters, sorts, columns) and the chosen view.
 import { usePeople, peopleMap, useMe } from './people';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type TreeItem } from '../api';
+import { api, type CellComments, type TreeItem } from '../api';
+import { useCellReporter } from '../follow';
 import { Computer, applyView, type Column, type View, type DbInfo, type ViewType } from '../../shared/dbcore';
 import { VIEW_LABEL, newId, type Row, type SaveRow, type AddRow, type ViewProps } from './shared';
 import { ColumnEditor } from './cells';
@@ -53,6 +54,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
     setErr(unreachable(e) ? 'Can’t reach the server, so that change wasn’t saved. With no connection you can change values in rows; new rows, properties and views need the connection.' : (e as Error).message);
   /** Set when the server can't be reached: what is shown is this device's copy. */
   const [offline, setOffline] = useState<string | null>(null);
+  const [cellComments, setCellComments] = useState<CellComments>({});
   const show = (d: DbCopy) => {
     setSchema(d.page.schema ?? []);
     const vs = d.page.views?.length ? d.page.views : [{ id: 'table', name: 'Table', type: 'table' as const }];
@@ -71,6 +73,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
       ...added.map((a) => overlay({ id: a.id, title: '', props: a.add.props, head_rev: 0, position: 0, created_at: a.add.at, updated_at: a.add.at, created_by: me, edited_by: me })),
     ]);
     setRelated(d.related ?? []);
+    setCellComments(d.comments ?? {});
     setTitle(d.page.title);
     return { waiting, added };
   };
@@ -253,6 +256,8 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
     setViewId(v.id);
   };
 
+  // Which cell this person is in, for the others on the page (table view).
+  const cellReporter = useCellReporter();
   const viewProps = (v: View): ViewProps => ({
     dbId: id,
     view: v,
@@ -269,10 +274,11 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: s
     tree,
     fresh: fresh.current,
     reload: () => { void load(); onTreeChange(); },
+    comments: cellComments,
   });
 
   return (
-    <section className={inline ? 'db inline' : 'db'} aria-label={inline ? `Database ${title || 'Untitled'}` : 'Database'}>
+    <section className={inline ? 'db inline' : 'db'} aria-label={inline ? `Database ${title || 'Untitled'}` : 'Database'} {...cellReporter}>
       <div className="view-tabs" role="tablist" aria-label="Views">
         {views.map((v) => (
           <button key={v.id} role="tab" aria-selected={v.id === view?.id} className={v.id === view?.id ? 'on' : ''} onClick={() => setViewId(v.id)} onDoubleClick={() => setEditView(v)}>

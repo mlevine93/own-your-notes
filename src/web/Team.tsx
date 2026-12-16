@@ -482,7 +482,7 @@ function TeamSettings({ session, onSession }: { session: Session; onSession: () 
 
       {ws.role !== 'guest' && <Teamspaces wsId={ws.id} members={members} me={me.id} />}
 
-      <AccountCard me={me} onSaved={onSession} />
+      <AccountCard me={me} onSaved={onSession} mailNotices={session.mailNotices} />
     </div>
   );
 }
@@ -600,8 +600,9 @@ function TeamManage({ team, members, onChange, run }: { team: Teamspace; members
   );
 }
 
-function AccountCard({ me, onSaved }: { me: NonNullable<Session['me']>; onSaved: () => void }) {
+function AccountCard({ me, onSaved, mailNotices }: { me: NonNullable<Session['me']>; onSaved: () => void; mailNotices?: boolean }) {
   const [name, setName] = useState(me.name);
+  const [mail, setMail] = useState(me.emailNotify !== false);
   const [cur, setCur] = useState('');
   const [pw, setPw] = useState('');
   const [msg, setMsg] = useState('');
@@ -631,6 +632,21 @@ function AccountCard({ me, onSaved }: { me: NonNullable<Session['me']>; onSaved:
         <input className="field" type="password" autoComplete="new-password" aria-label="New password" placeholder="New password" value={pw} onChange={(e) => setPw(e.target.value)} />
         <button className="btn-secondary" disabled={(me.hasPassword !== false && !cur) || !pw}>{me.hasPassword === false ? 'Set a password' : 'Change password'}</button>
       </form>
+      {mailNotices && me.email && (
+        <label className="inline-lbl">
+          <input
+            type="checkbox"
+            checked={mail}
+            onChange={async (e) => {
+              const on = e.target.checked;
+              setMail(on);
+              if (await run(() => api.account({ emailNotify: on }))) setMsg(on ? 'You’ll get an email for each new inbox item.' : 'No more emails about inbox items.');
+              else setMail(!on);
+            }}
+          />
+          <span>Email me about mentions, replies and other inbox items</span>
+        </label>
+      )}
       {msg && <p className="small" role="status">{msg}</p>}
       {err && <div className="error-banner" role="alert">{err}</div>}
       <button

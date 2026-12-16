@@ -52,7 +52,14 @@ td .cell.ro { min-height: 40px; }
 
 /* row properties on a row's own page */
 .row-props { display: grid; gap: 2px; margin: 0 0 18px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 8px 0; }
-.row-prop { display: grid; grid-template-columns: minmax(110px, 180px) minmax(0, 1fr); align-items: center; gap: 8px; min-height: 40px; }
+.row-prop { display: grid; grid-template-columns: minmax(110px, 180px) minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 40px; }
+.prop-c { display: inline-flex; gap: 2px; align-items: center; }
+.prop-c button { border: 0; background: none; font: inherit; font-size: 13px; padding: 6px 8px; border-radius: 8px; cursor: pointer; color: var(--ink-2); min-height: 32px; }
+.prop-c button:hover { background: var(--canvas); color: var(--ink); }
+.prop-c .prop-c-count { color: var(--ink); font-weight: 700; }
+.prop-c .prop-c-add { opacity: 0; }
+.row-prop:hover .prop-c-add, .row-prop:focus-within .prop-c-add, .prop-c-add:focus-visible { opacity: 1; }
+@media (hover: none) { .prop-c .prop-c-add { opacity: .55; } }
 .row-prop > .name { color: var(--ink-2); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row-prop > .val { min-width: 0; border-radius: 8px; }
 .row-prop > .val:hover { background: var(--canvas); }
@@ -63,6 +70,7 @@ td .cell.ro { min-height: 40px; }
 
 @media (max-width: 600px) {
   .row-prop { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .row-prop .prop-c { justify-self: end; margin-top: -6px; }
   .row-prop > .name { font-size: 13px; padding: 4px 10px 0; }
   .file-linkform { flex-wrap: wrap; }
 }

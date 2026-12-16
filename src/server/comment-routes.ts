@@ -35,6 +35,19 @@ export function commentRoutes(app: Hono, store: Store, access: Access, me: (c: C
     if (typeof b.resolved !== 'boolean') throw new BadRequest('resolved must be true or false');
     return c.json(comments.resolve(c.req.param('id'), c.req.param('thread'), me(c), role(c), b.resolved));
   });
+  app.put('/api/pages/:id/comments/:thread/:comment/reactions', async (c) => {
+    const b = await body(c);
+    if (typeof b.on !== 'boolean') throw new BadRequest('on must be true or false');
+    return c.json(comments.react(c.req.param('id'), c.req.param('thread'), c.req.param('comment'), me(c), b.emoji, b.on));
+  });
+  // Following: edits by others to a page you follow reach your inbox.
+  app.get('/api/pages/:id/follow', (c) => c.json({ following: comments.following(c.req.param('id'), me(c)) }));
+  app.put('/api/pages/:id/follow', async (c) => {
+    const b = await body(c);
+    if (typeof b.on !== 'boolean') throw new BadRequest('on must be true or false');
+    comments.setFollow(c.req.param('id'), me(c), b.on);
+    return c.json({ following: b.on });
+  });
   app.patch('/api/pages/:id/comments/:thread/:comment', async (c) => {
     const b = await body(c);
     return c.json(comments.edit(c.req.param('id'), c.req.param('thread'), c.req.param('comment'), me(c), b.body));

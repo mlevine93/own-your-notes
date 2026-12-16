@@ -1,14 +1,19 @@
 // A database row's properties, shown and edited on the row's own page (under its title).
 import { usePeople, peopleMap } from './people';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, type TreeItem } from '../api';
+import { api, type Thread, type TreeItem } from '../api';
 import { Computer, type Column, type DbInfo } from '../../shared/dbcore';
 import { Cell } from './cells';
 import type { Row } from './shared';
 
-export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange }: {
+export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange, threads, onComment, onOpenThread }: {
   rowId: string;
   dbId: string;
+  /** The row page's comment threads: ones on a property show next to it. */
+  threads?: Thread[];
+  /** Start a comment on one property (missing where commenting isn't possible). */
+  onComment?: (colId: string, colName: string) => void;
+  onOpenThread?: (t: Thread) => void;
   /** the sidebar tree (relation cells show linked titles from it); fetched when not given */
   tree?: TreeItem[];
   /** called after a change that renames or relinks pages */
@@ -80,7 +85,7 @@ export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange }: {
   return (
     <section className="row-props" aria-label="Properties">
       {cols.map((c) => (
-        <div key={c.id} className="row-prop" data-col={c.name}>
+        <div key={c.id} className="row-prop" data-col={c.name} data-col-id={c.id}>
           <span className="name" title={c.name}>{c.name}</span>
           <div className="val">
             <Cell
@@ -96,9 +101,30 @@ export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange }: {
               onRefresh={() => { void load(); loadTree(); onTreeChange?.(); }}
             />
           </div>
+          <PropComments col={c} threads={threads} onComment={onComment} onOpenThread={onOpenThread} />
         </div>
       ))}
       {err && <div className="error-banner" role="alert">{err} <button className="link" onClick={() => setErr(null)}>Dismiss</button></div>}
     </section>
+  );
+}
+
+/** Comments on one property: a count that opens them, and a button to start one. */
+function PropComments({ col, threads, onComment, onOpenThread }: { col: Column; threads?: Thread[]; onComment?: (colId: string, colName: string) => void; onOpenThread?: (t: Thread) => void }) {
+  const open = (threads ?? []).filter((t) => t.blockId === `prop:${col.id}` && !t.resolvedAt);
+  if (!open.length && !onComment) return null;
+  return (
+    <span className="prop-c">
+      {open.length > 0 && (
+        <button type="button" className="prop-c-count" aria-label={`${open.length} ${open.length === 1 ? 'comment' : 'comments'} on ${col.name}`} onClick={() => onOpenThread?.(open[0])}>
+          💬 {open.length}
+        </button>
+      )}
+      {onComment && (
+        <button type="button" className="prop-c-add" aria-label={`Comment on ${col.name}`} title={`Comment on ${col.name}`} onClick={() => onComment(col.id, col.name)}>
+          💬
+        </button>
+      )}
+    </span>
   );
 }
