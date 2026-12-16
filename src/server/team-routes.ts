@@ -3,6 +3,7 @@ import type { Context, Hono } from 'hono';
 import { Access, Forbidden, LINK_SUBJECTS, ROLES, type Role, type WsRole } from './access.js';
 import { BadRequest, NotFound, type Store } from './store.js';
 import { askedWorkspace } from './routes.js';
+import { recordInbox } from './comments.js';
 
 export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string) {
   const access = new Access(store);
@@ -136,9 +137,7 @@ export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string) 
 
   // ----- asking for access -----
   const inbox = (userId: string, kind: string, pageId: string, actorId: string, snippet: string) =>
-    store.db
-      .prepare('INSERT INTO inbox (id, user_id, kind, page_id, actor_id, snippet, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(crypto.randomUUID(), userId, kind, pageId, actorId, snippet.slice(0, 200), Date.now());
+    recordInbox(store.db, Date.now(), userId, { kind, pageId, actorId, snippet: snippet.slice(0, 200) });
   /** Opening a page you can't see: can you ask for access (and did you already)? Only people in its workspace learn it exists. */
   app.get('/api/access/:pageId', (c) => {
     const id = c.req.param('pageId');

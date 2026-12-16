@@ -55,6 +55,14 @@ Not done / gaps:
 - No SAML or SCIM. Email reset and Google-style sign-in tested only against local stand-ins.
 - The Markdown mirror and backups hold every workspace in one folder (server admin only).
 
+## Teams thread, part 3: reactions, property comments, following, email notices, cell presence — 2026-12-16
+- Reactions: comment_reactions table; PUT /api/pages/:id/comments/:thread/:comment/reactions {emoji, on} (comment access, emoji only).
+- Comments on a row's property: thread blockId `prop:<column id>` (refused if the column isn't on the row's database); /api/databases/:id now returns `comments` (open threads per row and property) for table counts.
+- Following: page_follows (follow=0 remembers an explicit unfollow). Makers and commenters auto-follow. Comments.pageSaved adds kind 'edit': one notice per page per follower, updated while unread, 30 min quiet per editor after it's read. GET/PUT /api/pages/:id/follow (view access).
+- Email: every inbox item goes through recordInbox() and the `inboxEvents` listeners; app.ts emails when OYN_SMTP_URL and OYN_PUBLIC_URL are set (users.email_notify, toggled in People > Your account). Tested only with a local stand-in SMTP server.
+- Presence: awareness field `cell` (src/web/follow.tsx); table cells outline others; clicking an avatar follows that person on this page.
+- Gaps: following doesn't move you to another page; no push notifications; comment text is still plain.
+
 ## Teams thread, part 2: teamspaces, link sharing, access requests — 2026-12-16
 - Teamspaces (tables teamspaces, team_members; grants as `team:<id>` in page_perms): own sidebar section (`team:<id>` section from Access.visible), "+" makes a page there (team gets edit, maker full), open or closed, owners/members, managed in People. Removing someone from the workspace or making them a guest takes them out of its teamspaces. Admins see team pages under the team.
 - Link access (`wslink` / `anylink` in page_perms): opens the page for anyone in the workspace / anyone signed in on this server; never full; not listed in sidebars; one link setting per page.

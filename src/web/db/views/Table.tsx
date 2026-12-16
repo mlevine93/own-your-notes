@@ -5,10 +5,12 @@ import { Cell, CellInput } from '../cells';
 import { calcFns, calcText } from '../FilterBar';
 import { useRowLimit, firstRows, MoreRows } from '../MoreRows';
 import '../toolbar.css';
+import { askToOpenThread } from '../../Comments';
+import { useOthersCells } from '../../follow';
 
 /* ---------- table ---------- */
 
-export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp, fresh, reload }: ViewProps) {
+export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp, fresh, reload, comments }: ViewProps) {
   const [limit, more] = useRowLimit(view.id);
   // Names already used in each person column, worked out once per change rather than once per
   // cell (per cell made a 10,000-row table take 40 seconds to show).
@@ -51,20 +53,34 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
   const collapsed = new Set(view.collapsed ?? []);
   const toggle = (key: string) => patchView({ collapsed: collapsed.has(key) ? [...collapsed].filter((k) => k !== key) : [...collapsed, key] });
 
+  const here = useOthersCells();
   const rowEl = (r: Row) => (
     <tr key={r.id}>
-      {cols.map((c) => (
-        <td key={c.id} className={c.type === 'number' ? 'num' : ''}>
+      {cols.map((c) => {
+        const who = here.get(`${r.id}:${c.id}`);
+        return (
+        <td
+          key={c.id}
+          data-cell={`${r.id}:${c.id}`}
+          className={[c.type === 'number' ? 'num' : '', who ? 'cell-here' : ''].filter(Boolean).join(' ')}
+          style={who ? ({ '--here': who[0].color } as React.CSSProperties) : undefined}
+        >
+          {who && <span className="cell-here-name" aria-label={`${who.map((u) => u.name).join(', ')} ${who.length === 1 ? 'is' : 'are'} here`}>{who.map((u) => u.name).join(', ')}</span>}
           {c.type === 'title' ? (
             <div className="title-cell">
               <CellInput value={r.title} onCommit={(v) => saveRow(r.id, { title: v })} placeholder="Untitled" />
               <a className="open" href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>Open</a>
+              <CellComment rowId={r.id} c={comments?.[r.id]?.['']} what="this row" />
             </div>
           ) : (
-            <Cell col={c} value={comp.value(r.id, c)} onCommit={(v) => saveRow(r.id, { props: { [c.id]: v } })} tree={tree} onAddOption={onAddOption} rowId={r.id} comp={comp} allValues={people.get(c.id)} onSetProps={(props) => saveRow(r.id, { props })} onRefresh={reload} />
+            <div className={comments?.[r.id]?.[c.id] ? 'cell-with-c' : undefined}>
+              <Cell col={c} value={comp.value(r.id, c)} onCommit={(v) => saveRow(r.id, { props: { [c.id]: v } })} tree={tree} onAddOption={onAddOption} rowId={r.id} comp={comp} allValues={people.get(c.id)} onSetProps={(props) => saveRow(r.id, { props })} onRefresh={reload} />
+              <CellComment rowId={r.id} c={comments?.[r.id]?.[c.id]} what={c.name} />
+            </div>
           )}
         </td>
-      ))}
+        );
+      })}
     </tr>
   );
   const calcValue = (c: Column, rs: Row[], fn: RollupFn) => calcText(fn, aggregate(fn, rs.map((r) => comp.value(r.id, c)), kindOfId(c)), c);
@@ -171,5 +187,23 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
       </div>
       <button className="btn-secondary add-row" onClick={() => void addRow()}>New row</button>
     </>
+  );
+}
+
+/** A count of open comments in a cell; opens the row with its comments. */
+function CellComment({ rowId, c, what }: { rowId: string; c?: { n: number; first: string }; what: string }) {
+  if (!c) return null;
+  return (
+    <a
+      className="cell-c"
+      href={`/p/${rowId}`}
+      aria-label={`${c.n} ${c.n === 1 ? 'comment' : 'comments'} on ${what}`}
+      onClick={(e) => {
+        askToOpenThread(rowId, c.first);
+        open(e, rowId);
+      }}
+    >
+      💬 {c.n}
+    </a>
   );
 }

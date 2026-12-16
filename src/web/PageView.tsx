@@ -26,6 +26,7 @@ import { keepPage, keptPage, unreachable } from './offline';
 import { currentPresenceUser, getSessionMe, type PresenceUser } from './presence';
 import { WhosHere } from './WhosHere';
 import { ROLE_TEXT, ShareButton } from './Team';
+import { LiveContext } from './follow';
 import { setSyncedView } from './synced';
 import { useEditorAi, AiButton } from './EditorAi';
 
@@ -84,6 +85,12 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
     const a = selectionAnchor(docRef.current);
     if (!a) return;
     setDraft(a);
+    setActiveThread(null);
+    setShowComments(true);
+  }, []);
+  /** A comment on one property of a database row (shown next to it, and in the Comments panel). */
+  const startPropComment = useCallback((colId: string, colName: string) => {
+    setDraft({ blockId: `prop:${colId}`, quote: colName });
     setActiveThread(null);
     setShowComments(true);
   }, []);
@@ -238,6 +245,11 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         }}
         onReload={() => setReloadKey((k) => k + 1)}
         onLive={setProvider}
+        rowComments={{
+          threads: threads.data?.threads,
+          onComment: !DEMO && threads.data && ['comment', 'edit', 'full'].includes(threads.data.role) ? startPropComment : undefined,
+          onOpenThread: pickThread,
+        }}
       />
       </div>
       {!page.template && <PageDiscussion pageId={page.id} threads={threads} active={activeThread} />}
@@ -250,7 +262,8 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           active={activeThread}
           onPick={(t) => {
             setActiveThread(t.id);
-            if (t.blockId) docRef.current?.querySelector(`.bn-block[data-id="${CSS.escape(t.blockId)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            if (t.blockId?.startsWith('prop:')) docRef.current?.querySelector(`.row-prop[data-col-id="${CSS.escape(t.blockId.slice(5))}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            else if (t.blockId) docRef.current?.querySelector(`.bn-block[data-id="${CSS.escape(t.blockId)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
           }}
           onDraftDone={(tid) => {
             setDraft(null);
@@ -462,6 +475,12 @@ function PublishButton({ page }: { page: Page }) {
 
 function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistory }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onComments: () => void; commentCount: number; onHistory: () => void }) {
   const [open, setOpen] = useState(false);
+  // Following: edits by others reach your inbox. Only with accounts (one person has no one to hear from).
+  const accounts = !DEMO && !!getSessionMe();
+  const [following, setFollowing] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (open && accounts) api.following(page.id).then((r) => setFollowing(r.following)).catch(() => undefined);
+  }, [open, accounts, page.id]);
   // Siblings as the sidebar shows them, for Move up / Move down (handy on phones, where dragging is awkward).
   const me = tree.find((t) => t.id === page.id);
   const sibs = me && !me.is_row ? tree.filter((t) => !t.is_row && (t.parent_id ?? null) === (me.parent_id ?? null)) : [];
@@ -500,6 +519,19 @@ function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistor
           >
             History
           </button>
+          {accounts && following !== null && (
+            <button
+              role="menuitemcheckbox"
+              aria-checked={following}
+              title="When others edit a page you follow, it shows up in your inbox"
+              onClick={async () => {
+                const r = await api.follow(page.id, !following).catch(() => null);
+                if (r) setFollowing(r.following);
+              }}
+            >
+              {following ? '✓ Following' : 'Follow'}
+            </button>
+          )}
           {!DEMO && <a role="menuitem" href={`/api/pages/${page.id}/markdown`} download={`${page.title || 'Untitled'}.md`}>Download as Markdown</a>}
           {!DEMO && page.kind === 'database' && <a role="menuitem" href={`/api/databases/${page.id}/csv`}>Download as CSV</a>}
           <button
@@ -669,9 +701,10 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
   return { live, ready, offlineEmpty };
 }
 
-function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment }: {
+function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment, rowComments }: {
   page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void; onReload: () => void;
   onLive: (p: HocuspocusProvider | null) => void; onComment: () => void;
+  rowComments?: { threads?: Thread[]; onComment?: (colId: string, colName: string) => void; onOpenThread: (t: Thread) => void };
 }) {
   // The preview has no server to sync through; DEMO is fixed at build time, so the hook order never changes.
   // eslint-disable-next-line react-hooks/rules-of-hooks
@@ -811,9 +844,22 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment }: {
           titleDown(e);
         }}
       />
-      {page.kind === 'database' && <DatabaseView id={page.id} tree={tree} onTreeChange={onTreeChange} />}
+      {page.kind === 'database' && (
+        <LiveContext.Provider value={provider}>
+          <DatabaseView id={page.id} tree={tree} onTreeChange={onTreeChange} />
+        </LiveContext.Provider>
+      )}
       {page.parent_id && tree.find((t) => t.id === page.parent_id)?.kind === 'database' && (
-        <RowProps key={page.id} rowId={page.id} dbId={page.parent_id} tree={tree} onTreeChange={onTreeChange} />
+        <RowProps
+          key={page.id}
+          rowId={page.id}
+          dbId={page.parent_id}
+          tree={tree}
+          onTreeChange={onTreeChange}
+          threads={rowComments?.threads}
+          onComment={rowComments?.onComment}
+          onOpenThread={rowComments?.onOpenThread}
+        />
       )}
       {DEMO ? (
         <LocalEditor key={page.id} page={page} tree={tree} onTreeChange={onTreeChange} onSaveState={onSaveState} onComment={onComment} />

@@ -581,3 +581,130 @@ test('a button that notifies the people in a row: they get it in their inbox', a
   await o.ctx.close();
   await m.ctx.close();
 });
+
+test('comments get emoji reactions; commenting follows a page and others’ edits reach the inbox', async ({ browser }) => {
+  const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
+  await o.page.goto('/');
+  await o.page.getByRole('button', { name: 'New page in Workspace' }).click();
+  await o.page.getByLabel('Page title').fill('Weekly sync');
+  await o.page.keyboard.press('Enter');
+  await expect(editor(o.page)).toBeFocused();
+  await o.page.keyboard.type('Agenda');
+  await waitSaved(o.page);
+  const url = o.page.url();
+
+  const m = await signIn(browser, 'maya@example.com', 'maya-password-2');
+  await m.page.goto(url);
+  const mDisc = m.page.getByRole('region', { name: 'Discussion' });
+  await mDisc.getByLabel('Add a comment to this page').fill('Looks good to me');
+  await mDisc.getByRole('button', { name: 'Comment' }).click();
+  await expect(mDisc.locator('.c-thread')).toContainText('Looks good to me');
+
+  // The owner reacts with 👍 from the quick row.
+  await o.page.reload();
+  const oDisc = o.page.getByRole('region', { name: 'Discussion' });
+  await expect(oDisc).toContainText('Looks good to me');
+  await oDisc.getByRole('button', { name: 'Add reaction' }).click();
+  await o.page.getByRole('dialog', { name: 'Choose a reaction' }).getByRole('button', { name: 'React with 👍' }).click();
+  await expect(oDisc.getByRole('button', { name: '👍 1: Olive Owner' })).toHaveAttribute('aria-pressed', 'true');
+  await shot(o.page, '48-reactions.png');
+
+  // Maya sees it (within a few seconds) and adds hers by clicking the same chip.
+  await expect(mDisc.getByRole('button', { name: '👍 1: Olive Owner' })).toHaveAttribute('aria-pressed', 'false', { timeout: 10_000 });
+  await mDisc.getByRole('button', { name: '👍 1: Olive Owner' }).click();
+  await expect(mDisc.getByRole('button', { name: /^👍 2: / })).toHaveAttribute('aria-pressed', 'true');
+  await mDisc.getByRole('button', { name: /^👍 2: / }).click();
+  await expect(mDisc.getByRole('button', { name: '👍 1: Olive Owner' })).toHaveAttribute('aria-pressed', 'false');
+
+  // Maya follows the page because she commented: the owner's edit reaches her inbox.
+  await editor(o.page).click();
+  await o.page.keyboard.press('Control+End');
+  await o.page.keyboard.press('Enter');
+  await o.page.keyboard.type('Decision: go ahead');
+  await waitSaved(o.page);
+  await expect(async () => {
+    await m.page.goto('/inbox');
+    // One notice for the page, brought up to date with the latest edit while unread.
+    await expect(m.page.locator('.inbox-item', { hasText: 'edited' })).toContainText('Olive Owner edited Weekly sync', { timeout: 1000 });
+    await expect(m.page.locator('.inbox-item', { hasText: 'edited' })).toContainText('Decision: go ahead', { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(m.page.locator('.inbox-item', { hasText: 'edited' })).toHaveCount(1);
+  // She turns following off from the page's More menu.
+  await m.page.locator('.inbox-item', { hasText: 'edited' }).click();
+  await m.page.getByRole('button', { name: 'More' }).click();
+  const fol = m.page.getByRole('menuitemcheckbox', { name: '✓ Following' });
+  await expect(fol).toHaveAttribute('aria-checked', 'true');
+  await fol.click();
+  await expect(m.page.getByRole('menuitemcheckbox', { name: 'Follow' })).toHaveAttribute('aria-checked', 'false');
+  await m.page.keyboard.press('Escape');
+
+  // Follow a person: Maya's screen keeps the owner's cursor in view while they write far down the page.
+  await m.page.reload();
+  await expect(editor(m.page)).toContainText('Decision');
+  await editor(o.page).click();
+  await o.page.keyboard.press('Control+End');
+  for (let i = 0; i < 40; i++) await o.page.keyboard.press('Enter');
+  await o.page.keyboard.type('Bottom line');
+  const caret = m.page.locator('.bn-collaboration-cursor__label', { hasText: 'Olive Owner' });
+  await expect(caret).toHaveCount(1, { timeout: 10_000 });
+  await m.page.evaluate(() => window.scrollTo(0, 0));
+  await expect(caret).not.toBeInViewport();
+  await m.page.getByRole('button', { name: 'Follow Olive Owner' }).click();
+  await expect(caret).toBeInViewport({ timeout: 5000 });
+  await o.page.keyboard.type(' and more');
+  await expect(m.page.locator('.follow-pill')).toContainText('Following Olive Owner');
+  await o.ctx.close();
+  await m.ctx.close();
+});
+
+test('database: see which cell someone is in, follow them, and comment on one property of a row', async ({ browser }) => {
+  const o = await fresh(browser, { storageState: JSON.parse(ownerState) });
+  await o.page.goto('/');
+  await o.page.getByRole('button', { name: 'New database' }).click();
+  await o.page.getByLabel('Page title').fill('Pipeline');
+  await o.page.getByRole('button', { name: 'Add column' }).click();
+  await o.page.getByLabel('Name', { exact: true }).fill('Stage');
+  await o.page.getByRole('button', { name: 'Save' }).click();
+  await o.page.getByRole('button', { name: 'New row' }).click();
+  const row = o.page.locator('.db-table tbody tr').first();
+  await row.locator('input').first().fill('Austin');
+  await row.locator('input').first().press('Enter');
+  await o.page.getByRole('button', { name: 'Share' }).click();
+  await o.page.getByRole('dialog', { name: 'Share' }).getByLabel('Access for everyone in the workspace').selectOption('edit');
+  await o.page.keyboard.press('Escape');
+  const url = o.page.url();
+
+  const m = await signIn(browser, 'maya@example.com', 'maya-password-2');
+  await m.page.goto(url);
+  await expect(m.page.locator('.db-table tbody tr')).toHaveCount(1);
+  // The owner clicks into the Stage cell: Maya sees the cell outlined with the owner's name.
+  await o.page.locator('.db-table tbody tr').first().locator('td').nth(1).locator('input').first().click();
+  await expect(m.page.locator('.cell-here-name')).toHaveText('Olive Owner', { timeout: 10_000 });
+  // Maya follows the owner from the avatar; Stop ends it.
+  await m.page.getByRole('button', { name: 'Follow Olive Owner' }).click();
+  await expect(m.page.getByRole('status').filter({ hasText: 'Following Olive Owner' })).toBeVisible();
+  await m.page.locator('.follow-pill').getByRole('button', { name: 'Stop' }).click();
+  await expect(m.page.locator('.follow-pill')).toHaveCount(0);
+  // Leaving the cell clears the outline.
+  await o.page.getByLabel('Page title').click();
+  await expect(m.page.locator('.cell-here-name')).toHaveCount(0, { timeout: 10_000 });
+
+  // The owner comments on the row's Stage property from the row page.
+  await o.page.locator('.db-table tbody tr').first().getByRole('link', { name: 'Open' }).click();
+  await o.page.getByRole('button', { name: 'Comment on Stage' }).click();
+  const panel = o.page.getByRole('complementary', { name: 'Comments' });
+  await expect(panel.locator('.c-draft')).toContainText('Stage');
+  await panel.getByLabel('New comment').fill('Is this still LOI?');
+  await panel.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(o.page.getByRole('button', { name: '1 comment on Stage' })).toBeVisible();
+  await shot(o.page, '49-property-comment.png');
+
+  // In the table, Maya sees a count in that cell; it opens the row with the thread.
+  await m.page.reload();
+  const badge = m.page.getByRole('link', { name: '1 comment on Stage' });
+  await expect(badge).toBeVisible();
+  await badge.click();
+  await expect(m.page.getByRole('complementary', { name: 'Comments' })).toContainText('Is this still LOI?');
+  await o.ctx.close();
+  await m.ctx.close();
+});

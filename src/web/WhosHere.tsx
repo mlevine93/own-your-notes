@@ -1,4 +1,5 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useFollow } from './follow';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { initials, othersHere, type PresenceUser } from './presence';
 
@@ -25,6 +26,10 @@ export function WhosHere({ provider }: { provider: HocuspocusProvider }) {
     aw.on('change', read);
     return () => aw.off('change', read);
   }, [provider]);
+  // Click someone to follow them: the page keeps their cursor (or the cell they're in) in view.
+  const [following, setFollowing] = useState<PresenceUser | null>(null);
+  const stop = useCallback(() => setFollowing(null), []);
+  useFollow(provider, following, stop);
   if (!people.length) return null;
   const shown = people.slice(0, SHOWN);
   const rest = people.slice(SHOWN);
@@ -32,13 +37,27 @@ export function WhosHere({ provider }: { provider: HocuspocusProvider }) {
   return (
     <ul className="here" aria-label={label}>
       {shown.map((p) => (
-        <li key={p.id} className="here-avatar" style={{ background: p.color }} title={p.name} aria-label={p.name} data-person={p.id}>
-          <span aria-hidden="true">{initials(p.name)}</span>
+        <li key={p.id} className={`here-avatar${following?.id === p.id ? ' following' : ''}`} style={{ background: p.color }} title={p.name} data-person={p.id}>
+          <button
+            type="button"
+            className="here-btn"
+            aria-pressed={following?.id === p.id}
+            aria-label={following?.id === p.id ? `Stop following ${p.name}` : `Follow ${p.name}`}
+            onClick={() => setFollowing(following?.id === p.id ? null : p)}
+          >
+            <span aria-hidden="true">{initials(p.name)}</span>
+          </button>
         </li>
       ))}
       {rest.length > 0 && (
         <li className="here-avatar here-more" title={rest.map((p) => p.name).join(', ')} aria-label={`${rest.length} more: ${rest.map((p) => p.name).join(', ')}`}>
           <span aria-hidden="true">+{rest.length}</span>
+        </li>
+      )}
+      {following && (
+        <li className="follow-pill" role="status">
+          <span>Following <strong>{following.name}</strong></span>
+          <button type="button" className="link" onClick={stop}>Stop</button>
         </li>
       )}
     </ul>

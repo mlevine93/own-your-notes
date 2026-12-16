@@ -22,7 +22,7 @@ import { pageRoutes, askedWorkspace } from './routes.js';
 import { Ai, aiRoutes, type AiTopup } from './ai.js';
 import { teamRoutes } from './team-routes.js';
 import { Access, Forbidden, atLeast } from './access.js';
-import { Comments } from './comments.js';
+import { Comments, inboxEvents } from './comments.js';
 import { Throttle } from './throttle.js';
 import { createMailer } from './mail.js';
 import { Oidc, type OidcConfig } from './oidc.js';
@@ -107,6 +107,23 @@ export function createApp(opts: AppOptions) {
   };
 
   const comments = new Comments(store, access);
+  // Email about inbox items: only when the server has email and a fixed public address, and only to
+  // people who haven't turned it off. Sending happens after the write; a failure is logged, never retried.
+  const mailNotices = mailer.configured && !!opts.publicUrl;
+  if (mailNotices) {
+    inboxEvents.add((e) => {
+      if (e.db !== db || !access.accountsOn()) return;
+      const u = access.user(e.userId);
+      if (!u?.email || u.disabled_at || u.email_notify === 0) return;
+      const page = store.row(e.pageId);
+      if (!page) return;
+      const actor = e.actorId ? access.user(e.actorId)?.name ?? 'Someone' : 'Someone';
+      const title = page.title || 'Untitled';
+      const link = `${opts.publicUrl!.replace(/\/+$/, '')}/p/${page.id}`;
+      const text = [`${actor} ${Comments.what(e.kind)} “${title}”.`, e.snippet ? `\n“${e.snippet}”` : '', `\nOpen it: ${link}`, '\nYou get these because email notices are on for your account. Turn them off under People > Your account.'].join('\n');
+      mailer.send(u.email, `${actor} ${Comments.what(e.kind)} “${title}”`, text).catch((err) => console.error('Could not email a notice:', (err as Error).message));
+    });
+  }
   const collab = new Collab(
     store,
     (cookieHeader) => whoFromCookies(cookieHeader),
@@ -155,7 +172,8 @@ export function createApp(opts: AppOptions) {
       accounts,
       signedIn: !!userId,
       // `me` only exists once accounts are on; before that every device is the same owner.
-      me: accounts && u ? { ...access.publicUser(u), isAdmin: !!u.is_admin, hasPassword: !!access.userByEmail(u.email ?? '')?.password } : null,
+      me: accounts && u ? { ...access.publicUser(u), isAdmin: !!u.is_admin, hasPassword: !!access.userByEmail(u.email ?? '')?.password, emailNotify: u.email_notify !== 0 } : null,
+      mailNotices: mailNotices && accounts,
       isAdmin: !!u?.is_admin,
       mailResets,
       oidc: oidc && accounts ? { name: oidc.name } : null,
@@ -380,6 +398,7 @@ export function createApp(opts: AppOptions) {
     if ((b.password !== undefined || b.email !== undefined) && !firstPassword) {
       if (!verifyPassword(String(b.currentPassword ?? ''), full.password)) throw new BadRequest('Your current password isn’t right.');
     }
+    if (typeof b.emailNotify === 'boolean') db.prepare('UPDATE users SET email_notify = ? WHERE id = ?').run(b.emailNotify ? 1 : 0, id);
     access.updateUser(id, {
       ...(b.name !== undefined ? { name: b.name } : {}),
       ...(b.email !== undefined ? { email: b.email } : {}),

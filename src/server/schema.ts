@@ -333,6 +333,28 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE pages ADD COLUMN edited_by TEXT;
   UPDATE pages SET edited_by = created_by;
   `,
+  `
+  -- Emoji reactions on comments: one row per person, comment and emoji.
+  CREATE TABLE comment_reactions (
+    comment_id TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    emoji      TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (comment_id, user_id, emoji)
+  );
+  -- Pages a person follows: edits by others reach their inbox. follow = 0 means they turned it off,
+  -- so commenting again doesn't quietly follow the page again.
+  CREATE TABLE page_follows (
+    page_id    TEXT NOT NULL,
+    user_id    TEXT NOT NULL,
+    follow     INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (page_id, user_id)
+  );
+  CREATE INDEX page_follows_page ON page_follows(page_id, follow);
+  -- Email about inbox items (only sent when the server has email set up).
+  ALTER TABLE users ADD COLUMN email_notify INTEGER NOT NULL DEFAULT 1;
+  `,
 ];
 
 export function migrate(db: Migratable) {

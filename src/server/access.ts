@@ -30,6 +30,8 @@ const linkRole = (r: Role): Role => (r === 'full' ? 'edit' : r);
 export type User = {
   id: string;
   email: string | null;
+  /** 0 = no emails about inbox items. */
+  email_notify?: number;
   name: string;
   color: string | null;
   is_admin: number;
@@ -78,7 +80,7 @@ export class Access {
     return !!this.db.prepare('SELECT 1 FROM users WHERE password IS NOT NULL LIMIT 1').get();
   }
   user(id: string): User | undefined {
-    return this.db.prepare('SELECT id, email, name, color, is_admin, created_at, disabled_at FROM users WHERE id = ?').get(id) as User | undefined;
+    return this.db.prepare('SELECT id, email, name, color, is_admin, created_at, disabled_at, email_notify FROM users WHERE id = ?').get(id) as User | undefined;
   }
   userByEmail(email: string): (User & { password: string | null }) | undefined {
     return this.db.prepare('SELECT * FROM users WHERE email = ? COLLATE NOCASE').get(email.trim()) as any;

@@ -79,7 +79,10 @@ export type Page = {
 };
 
 export type PersonInfo = { id: string; name: string; color: string };
-export type CommentItem = { id: string; authorId: string; body: string; createdAt: number; editedAt: number | null };
+/** Open comments on a database's rows: row id → property id ('' = the row page) → count and first thread. */
+export type CellComments = Record<string, Record<string, { n: number; first: string }>>;
+export type Reaction = { emoji: string; users: string[] };
+export type CommentItem = { id: string; authorId: string; body: string; createdAt: number; editedAt: number | null; reactions?: Reaction[] };
 export type Thread = {
   id: string;
   blockId: string | null;
@@ -94,7 +97,7 @@ export type Thread = {
 export type ThreadList = { threads: Thread[]; people: Record<string, PersonInfo>; me: string; role: 'view' | 'comment' | 'edit' | 'full' };
 export type InboxItem = {
   id: string;
-  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted' | 'assigned' | 'button';
+  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted' | 'assigned' | 'button' | 'edit';
   pageId: string;
   pageTitle: string;
   pageIcon: string | null;
@@ -144,9 +147,11 @@ export type Session = {
   accounts?: boolean;
   isAdmin?: boolean;
   mailResets?: boolean;
+  /** The server emails inbox notices (email set up and a public address). */
+  mailNotices?: boolean;
   /** Sign-in with Google or another provider, when the server has it set up. */
   oidc?: { name: string } | null;
-  me?: { id: string; name: string; color: string; email?: string | null; isAdmin?: boolean; hasPassword?: boolean } | null;
+  me?: { id: string; name: string; color: string; email?: string | null; isAdmin?: boolean; hasPassword?: boolean; emailNotify?: boolean } | null;
   workspaces?: Workspace[];
   /** map view tiles (null = no background map) */
   map?: { tiles: string | null; attribution: string };
@@ -158,7 +163,7 @@ export const api = {
   login: (password: string, email?: string) => req('POST', '/api/login', email !== undefined ? { email, password } : { password }),
   logout: () => req('POST', '/api/logout'),
   setup: (b: { name: string; email: string; password: string }) => req('POST', '/api/setup', b),
-  account: (b: { name?: string; email?: string; password?: string; currentPassword?: string }) => req<Person>('PATCH', '/api/account', b),
+  account: (b: { name?: string; email?: string; password?: string; currentPassword?: string; emailNotify?: boolean }) => req<Person>('PATCH', '/api/account', b),
   inviteInfo: (token: string) =>
     req<{ usable: boolean; workspace: string; role: WsRole; page: string | null; pageRole: Role | null; inviter: string; email: string | null; signedIn: boolean; me: Person | null; oidc: string | null }>('GET', `/api/invites/${encodeURIComponent(token)}`),
   acceptInvite: (token: string, b: { name?: string; email?: string; password?: string } = {}) =>
@@ -222,7 +227,7 @@ export const api = {
   trashList: () => req<any[]>('GET', '/api/trash'),
   emptyTrash: (ids?: string[]) => req<{ deleted: number }>('POST', '/api/trash/empty', { confirm: 'DELETE', ids }),
   search: (q: string) => req<{ id: string; title: string; kind: string; snippet: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}`),
-  database: (id: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[] }>('GET', `/api/databases/${id}`),
+  database: (id: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[]; comments?: CellComments }>('GET', `/api/databases/${id}`),
   setSchema: (id: string, schema: Column[]) => req('PUT', `/api/databases/${id}/schema`, { schema }),
   setViews: (id: string, views: View[], keepalive = false) => req('PUT', `/api/databases/${id}/views`, { views }, { keepalive }),
   status: () => req<any>('GET', '/api/status'),
@@ -237,6 +242,9 @@ export const api = {
   reply: (pageId: string, threadId: string, body: string) => req<{ threadId: string; commentId: string }>('POST', `/api/pages/${pageId}/comments/${threadId}/replies`, { body }),
   editComment: (pageId: string, threadId: string, commentId: string, body: string) => req('PATCH', `/api/pages/${pageId}/comments/${threadId}/${commentId}`, { body }),
   deleteComment: (pageId: string, threadId: string, commentId: string) => req('DELETE', `/api/pages/${pageId}/comments/${threadId}/${commentId}`),
+  react: (pageId: string, threadId: string, commentId: string, emoji: string, on: boolean) => req('PUT', `/api/pages/${pageId}/comments/${threadId}/${commentId}/reactions`, { emoji, on }),
+  following: (pageId: string) => req<{ following: boolean }>('GET', `/api/pages/${pageId}/follow`),
+  follow: (pageId: string, on: boolean) => req<{ following: boolean }>('PUT', `/api/pages/${pageId}/follow`, { on }),
   resolveThread: (pageId: string, threadId: string, resolved: boolean) => req('POST', `/api/pages/${pageId}/comments/${threadId}/resolve`, { resolved }),
   inbox: () => req<{ unread: number; items: InboxItem[] }>('GET', '/api/inbox'),
   inboxRead: (b: { ids?: string[]; all?: boolean; read?: boolean }) => req('POST', '/api/inbox/read', b),

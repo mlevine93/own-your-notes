@@ -38,7 +38,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     const method = c.req.method;
     let need: Role = 'edit';
     if (method === 'GET' || method === 'HEAD') need = 'view';
-    else if (sub === '/favorite' || sub === '/duplicate') need = 'view';
+    else if (sub === '/favorite' || sub === '/duplicate' || sub === '/follow') need = 'view';
     else if (sub.startsWith('/comments')) need = 'comment';
     else if (sub === '/publish' || sub.startsWith('/sharing')) need = 'full';
     c.set('role' as never, access.need(me(c), id, need) as never);
@@ -103,6 +103,8 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     // Top-level pages start private unless made in the Workspace section; templates are for everyone.
     // Synced blocks show up on other people's pages, so they're shared with the workspace too.
     if (!parentId) access.placeNewPage(page.id, userId, template || b.kind === 'synced' || b.section === 'workspace' ? 'workspace' : (team as `team:${string}` | null) ?? 'private');
+    // You follow pages you make: others' edits to them reach your inbox.
+    if (page.kind === 'page' && !template) comments.autoFollow(page.id, userId);
     return c.json(page, 201);
   });
   app.get('/api/pages/:id', async (c) => {
@@ -303,7 +305,8 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
   });
 
   // ----- databases -----
-  app.get('/api/databases/:id', (c) => c.json(store.database(c.req.param('id'))));
+  // Open comments per row and property, for the little counts in table cells.
+  app.get('/api/databases/:id', (c) => c.json({ ...store.database(c.req.param('id')), comments: comments.cellCounts(c.req.param('id')) }));
   app.put('/api/databases/:id/schema', async (c) => {
     const b: any = await c.req.json();
     store.setSchema(c.req.param('id'), b.schema as Column[]);
