@@ -42,7 +42,8 @@ Latest gates (commit e98ecd4): tsc clean, vitest 103/103, Playwright 29/29, slop
 
 Not done / not tested:
 - Synced blocks inside the in-browser preview (it uses the plain editor) not covered by a test.
-- Notion import of synced blocks; icons and covers from the zip export.
+- Done later in session 5: Notion account import keeps synced blocks synced; HTML export import keeps emoji icons and covers (unit tests; header markup taken from the class names in the real export's CSS, the fixture itself has no icons).
+- Still open: synced blocks from the HTML export; picture icons.
 
 ## API + Claude/ChatGPT connector thread — 2026-12-16
 Mack: "Should we build a claude and chatgpt plugin for this?" then "Yes." Built on branch claude/project-thread-yegpq0.

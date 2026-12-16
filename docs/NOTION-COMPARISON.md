@@ -25,7 +25,7 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Nested zip exports ("Part-1.zip") | n/a | Unpacked automatically | Have |
 | Keep sidebar order | n/a | Uses the export's index.html | Partial (untested on a large workspace) |
 | Import straight from a Notion account (API) | n/a | Paste a connection's API token: pages, blocks, databases (typed columns, relations, board view for status), files, emoji icons, page links. Tested against a stand-in built from Notion's official SDK types; not yet run on a real workspace | Partial |
-| Keep page icons and covers | n/a | API import brings emoji icons and covers (not yet covered by a test). Zip import: not yet | Partial |
+| Keep page icons and covers | n/a | API import and HTML export import bring emoji icons and covers (covers inside the export are uploaded, links stay links). Picture icons aren't kept (warning). Markdown & CSV export has neither | Have (unit tests) |
 | Relations, rollups, formulas | n/a | API import: relations become real relation columns; rollup and formula values come in as text. Zip import: text | Partial |
 | Comments | n/a | Not imported | Missing |
 | Math equations | n/a | Block and inline equations (KaTeX), click to edit; API and HTML import keep them as equations; Markdown copy uses ```math and $`…`$ | Have (unit + browser test) |
@@ -49,7 +49,7 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Dark mode | Yes | Light, Dark, or follow the device | Have (browser test) |
 | Columns | Yes | `/2 columns` to `/4 columns`; imported column widths kept; stack on phones; Markdown copy lists each column in order | Have (unit + browser test) |
 | Table of contents | Yes | `/table of contents`, follows edits, click to jump; imported from API and HTML | Have (browser test) |
-| Synced blocks | Yes | `/synced block` makes one; typing `/sync…` offers existing ones. Edit on any page and every copy changes (live). Unsync keeps a plain copy. Markdown copy shows the content in each page. Notion import of synced blocks: not yet | Partial (unit + browser test; import missing) |
+| Synced blocks | Yes | `/synced block` makes one; typing `/sync…` offers existing ones. Edit on any page and every copy changes (live). Unsync keeps a plain copy. Markdown copy shows the content in each page. API import keeps them synced (original and copies share one content); HTML export import: not yet | Partial (unit + browser test; HTML import missing) |
 
 ## 4. Databases
 
@@ -105,7 +105,7 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 - Editor, organizing, data safety, import quality, this file: the foundation thread.
 
 ## Biggest editor gaps left, in order
-1. Notion import of synced blocks (API and HTML) and icons/covers from the zip export.
+1. Synced blocks from Notion's HTML export (needs a real export that has one to see the markup).
 2. Browser tests for table and file blocks.
 3. Offline copies of databases.
 4. Run the API import and the Claude/ChatGPT connector against real accounts (needs a public server; waits on Mack's go).

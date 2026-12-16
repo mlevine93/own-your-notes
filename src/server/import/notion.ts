@@ -26,6 +26,8 @@ type Node = {
   newId: string;
   order: number;
   props?: Record<string, PropValue>;
+  icon?: string | null; // emoji from the HTML export's page header
+  cover?: string | null; // a link, or an uploaded copy of a picture inside the export
 };
 
 export type ImportReport = {
@@ -242,6 +244,13 @@ export class NotionImporter {
         const doc = dom.window.document;
         const t = doc.querySelector('.page-title')?.textContent?.trim();
         if (t) n.title = t;
+        // Page icon and cover from the header (the Markdown export has neither).
+        const head = doc.querySelector('.page-header-icon');
+        const emoji = head?.querySelector('.icon:not(img)')?.textContent?.trim();
+        if (emoji) n.icon = emoji;
+        else if (head?.querySelector('img')) this.report.warnings.push(`"${n.title}" has a picture as its icon; only emoji icons are kept, so it has no icon here.`);
+        const coverSrc = doc.querySelector('img.page-cover-image')?.getAttribute('src')?.trim();
+        if (coverSrc) n.cover = /^https?:\/\//i.test(coverSrc) ? coverSrc : (this.resolveLink(coverSrc, baseDir, n.newId) ?? null);
         for (const tr of doc.querySelectorAll('table.properties tr')) {
           const k = tr.querySelector('th')?.textContent?.trim();
           const v = tr.querySelector('td')?.textContent?.trim() ?? '';
@@ -406,6 +415,8 @@ export class NotionImporter {
           parentId: parentNewId,
           kind: n.kind,
           title: n.title,
+          icon: n.icon ?? null,
+          cover: n.cover ?? null,
           content: blocks,
           props,
           schema,
