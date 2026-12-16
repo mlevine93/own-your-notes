@@ -84,11 +84,11 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Feature | Notion | Own Your Notes | Status |
 |---|---|---|---|
 | Web | Yes | Yes | Have |
-| Phone layout | Native apps | Responsive web, tested at 390px | Partial |
-| Desktop / mobile apps | Yes | No (installable web app is the cheap next step) | Missing |
+| Phone layout | Native apps | Installable phone app (PWA): home-screen install, opens offline, safe-area insets, 16px fields, 44px tap targets; Share to Notes from Android's share sheet (iOS doesn't allow it for web apps) | Partial (browser tests at 390px with touch; not yet tried on a real phone) |
+| Desktop / mobile apps | Yes | Desktop app (Tauri) for Mac, Windows, Linux: runs your notes on the computer or connects to your server; phone app is the installable web app | Partial (Linux built and tested; Mac/Windows build workflow written, not run; unsigned) |
 | API, integrations | Yes | Documented REST API (pages, blocks, databases, rows, search) with personal tokens or OAuth; see docs/API.md. Unit tests + browser test | Have |
 | Claude / ChatGPT connector (MCP) | Notion's hosted MCP server | Built into every server at /mcp: OAuth sign-in for Claude and ChatGPT, 12 tools (search, read, write pages and rows). Tested with the official MCP client, MCP Inspector and Claude Code's connection check; not yet run against claude.ai or chatgpt.com (needs a public server) | Partial |
-| AI | Business plan, $20/seat ([pricing](https://www.notion.com/pricing)) | None | Missing |
+| AI | Business plan, $20/seat ([pricing](https://www.notion.com/pricing)) | Bring your own Claude key, no plan needed: Ask your notes with cited sources, Ask AI in the editor (rewrite, fix, shorten, translate, summarize, action items, continue, write anything), Fill a database column with AI. Key stays on your server | Have (unit + browser tests against a stand-in for Claude; not yet run with a real key) |
 
 ## 7. Price
 
@@ -101,7 +101,7 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 - Databases (more views, property types, multi-rule filters, inline databases): "Match Notion's database features" thread.
 - Users, permissions, comments, publish to web: "Add teams, sharing and comments" thread.
 - Public API and a Claude/ChatGPT connector: "Build Claude and ChatGPT plugin" thread.
-- Phone and desktop apps, AI: "Build phone, desktop apps and AI" thread.
+- Phone and desktop apps, AI: built in the "Build phone, desktop apps and AI" thread (PR from claude/project-thread-8nd2l8).
 - Editor, organizing, data safety, import quality, this file: the foundation thread.
 
 ## Biggest editor gaps left, in order

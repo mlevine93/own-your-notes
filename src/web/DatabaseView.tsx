@@ -1,3 +1,5 @@
+import { FillDialog, FILLABLE } from './Ai';
+import { DEMO } from './demo';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, type Column, type TreeItem, type View } from './api';
 import { navigate } from './router';
@@ -36,6 +38,7 @@ export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: Tre
   const [err, setErr] = useState<string | null>(null);
   const [editCol, setEditCol] = useState<Column | null>(null);
   const [editView, setEditView] = useState<View | null>(null);
+  const [fillCol, setFillCol] = useState<Column | null>(null);
   const [addOpen, setAddOpen] = useState(false);
 
   const load = () =>
@@ -216,8 +219,13 @@ export function DatabaseView({ id, tree, onTreeChange }: { id: string; tree: Tre
             void saveSchema(schema.filter((x) => x.id !== c.id));
             setEditCol(null);
           }}
+          onFill={(c) => {
+            setEditCol(null);
+            setFillCol(c);
+          }}
         />
       )}
+      {fillCol && <FillDialog dbId={id} col={fillCol} onClose={() => setFillCol(null)} onDone={() => void load()} />}
       {editView && (
         <ViewEditor
           view={editView}
@@ -620,8 +628,8 @@ function RelationCell({ col, value, onCommit, tree }: { col: Column; value: any;
 
 /* ---------- editors ---------- */
 
-function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose }: {
-  col: Column; tree: TreeItem[]; dbId: string; isNew: boolean; onSave: (c: Column) => void; onRemove: (c: Column) => void; onClose: () => void;
+function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose, onFill }: {
+  col: Column; tree: TreeItem[]; dbId: string; isNew: boolean; onSave: (c: Column) => void; onRemove: (c: Column) => void; onClose: () => void; onFill: (c: Column) => void;
 }) {
   const [name, setName] = useState(col.name);
   const [type, setType] = useState(col.type);
@@ -665,6 +673,7 @@ function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose }: {
         <div className="row-btns">
           <button type="submit" className="btn-primary">Save</button>
           <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          {!DEMO && !isNew && FILLABLE.includes(col.type) && <button type="button" className="btn-secondary" onClick={() => onFill(col)}>✦ Fill with AI</button>}
           {!isNew && col.type !== 'title' && <button type="button" className="btn-quiet danger" onClick={() => onRemove(col)}>Hide column</button>}
         </div>
       </form>

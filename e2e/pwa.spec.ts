@@ -1,4 +1,4 @@
-// Installable app: manifest and icons, service worker, offline reading, Keep all offline, Share to Notes,
+// Installable app: manifest and icons, service worker, offline start and pictures, Share to Notes,
 // Install app, New version ready, and the phone layout. Runs against the built server (dist/web/sw.js).
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import fs from 'node:fs';
@@ -353,10 +353,8 @@ test('phone: 16px fields, finger-sized targets, status bar follows the theme, no
   await shot(page, 'pwa-phone-database.png');
 
   await page.goto('/safety');
-  await expect(page.getByLabel('Keep all pages available offline')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await noSideways();
-  await page.locator('.offline-card').scrollIntoViewIfNeeded();
-  await shot(page, 'pwa-phone-offline-card.png');
 
   await page.goto('/share?title=Recipe&text=Lemon%20pasta%20https%3A%2F%2Fexample.com%2Fa-very-long-link-that-should-wrap-on-a-phone-screen');
   await expect(page.getByLabel('Title')).toHaveValue('Recipe');

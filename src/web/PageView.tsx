@@ -18,6 +18,7 @@ import { EmojiGrid } from './EmojiGrid';
 import { useTheme } from './theme';
 import { keepPage, keptPage, unreachable } from './offline';
 import { setSyncedView } from './synced';
+import { useEditorAi } from './EditorAi';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -491,6 +492,7 @@ function Editor({ page, tree, onTreeChange, onSaveState }: {
         <div className="head-actions">
           {!icon && <button type="button" className="btn-quiet" onClick={() => setPicker('icon')}>Add icon</button>}
           {!cover && <button type="button" className="btn-quiet" onClick={() => setPicker('cover')}>Add cover</button>}
+          {!DEMO && <button type="button" className="btn-quiet" onClick={() => navigate(`/ask/${page.id}`)}>Ask AI about this page</button>}
         </div>
         {picker === 'icon' && (
           <EmojiGrid
@@ -637,18 +639,23 @@ function LiveEditor({ page, tree, live, onTreeChange }: { page: Page; tree: Tree
     ],
   });
 
-  const slashItems = makeSlashItems(editor, page, tree, onTreeChange);
+  const ai = useEditorAi(editor, page.id);
+  const slashItems = makeSlashItems(editor, page, tree, onTreeChange, ai.slashItem);
 
   return (
-    <BlockNoteView editor={editor} theme={theme} slashMenu={false}>
-      <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
-      <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
-    </BlockNoteView>
+    <>
+      <BlockNoteView editor={editor} theme={theme} slashMenu={false} formattingToolbar={!ai.toolbar}>
+        <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
+        <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
+        {ai.toolbar}
+      </BlockNoteView>
+      {ai.dialog}
+    </>
   );
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange: () => void) {
+function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange: () => void, aiItem?: object | null) {
   return async (query: string) => {
     const custom = [
       {
@@ -755,6 +762,7 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
     const defaults: any[] = [...getDefaultReactSlashMenuItems(editor)];
     const at = defaults.map((d) => d.group).lastIndexOf('Basic blocks') + 1;
     defaults.splice(at || defaults.length, 0, custom.shift());
+    if (aiItem) defaults.unshift(aiItem);
     return [...filterSuggestionItems(defaults, query), ...custom.filter((c) => c.group === 'Link to page' || (c as { synced?: boolean }).synced || filterSuggestionItems([c as never], query).length)];
   };
 }
@@ -904,12 +912,15 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tr
     }
   };
   useEffect(() => () => { if (timer.current) void save(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const slashItems = makeSlashItems(editor, page, tree, onTreeChange);
+  const ai = useEditorAi(editor, page.id);
+  const slashItems = makeSlashItems(editor, page, tree, onTreeChange, ai.slashItem);
   return (
+    <>
     <BlockNoteView
       editor={editor}
       theme={theme}
       slashMenu={false}
+      formattingToolbar={!ai.toolbar}
       onChange={() => {
         onSaveState('saving');
         window.clearTimeout(timer.current);
@@ -918,7 +929,10 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState }: { page: Page; tr
     >
       <SuggestionMenuController triggerCharacter="/" getItems={slashItems as never} />
       <SuggestionMenuController triggerCharacter="@" getItems={mentionItems(editor, page, tree) as never} />
+      {ai.toolbar}
     </BlockNoteView>
+    {ai.dialog}
+    </>
   );
 }
 

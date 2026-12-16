@@ -1,0 +1,69 @@
+// Talking to the server's AI routes. Answers stream in as one JSON object per line.
+import { ApiError } from './api';
+
+export type AiModel = { id: string; name: string; note: string };
+export type AiSettings = { configured: boolean; fromEnv: boolean; keyHint: string | null; model: string; models: AiModel[] };
+export type AiLine =
+  | { type: 'text'; text: string }
+  | { type: 'status'; text: string }
+  | { type: 'sources'; sources: { n: number; id: string; title: string }[] }
+  | { type: 'start'; total: number }
+  | { type: 'row'; id: string; title: string; value?: unknown; error?: string }
+  | { type: 'progress'; done: number; failed: number; total: number }
+  | { type: 'error'; error: string }
+  | { type: 'done' };
+
+async function json<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, { method, credentials: 'same-origin', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new ApiError(res.status, data.error || res.statusText, data);
+  return data as T;
+}
+
+export const aiApi = {
+  settings: () => json<AiSettings>('GET', '/api/ai/settings'),
+  save: (b: { apiKey?: string | null; model?: string }) => json<AiSettings>('PUT', '/api/ai/settings', b),
+  checkpoint: (pageId: string) => json<{ ok: true }>('POST', '/api/ai/checkpoint', { pageId }),
+  test: () => json<{ ok: boolean; model?: string; error?: string }>('POST', '/api/ai/test'),
+};
+
+/** POST and read the streamed lines. Resolves when the answer ends; an error line becomes a thrown Error. */
+export async function aiStream(url: string, body: unknown, onLine: (l: AiLine) => void, signal?: AbortSignal) {
+  const res = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+  if (!res.ok || !res.body) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, data.error || (res.status === 0 ? 'No connection' : res.statusText), data);
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let failed: string | null = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buf += dec.decode(value, { stream: true });
+    let i: number;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      const l = JSON.parse(line) as AiLine;
+      if (l.type === 'error') failed = l.error;
+      else onLine(l);
+    }
+    if (done) break;
+  }
+  if (failed) throw new Error(failed);
+}
+
+/** "[2]" citations in an answer, split out so they can become links. */
+export function splitCitations(text: string): (string | number)[] {
+  const out: (string | number)[] = [];
+  let last = 0;
+  for (const m of text.matchAll(/\[(\d{1,3})\]/g)) {
+    if (m.index! > last) out.push(text.slice(last, m.index));
+    out.push(Number(m[1]));
+    last = m.index! + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}

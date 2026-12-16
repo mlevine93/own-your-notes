@@ -19,7 +19,13 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
-      command: `rm -rf .data-e2e && OYN_DATA_DIR=.data-e2e PORT=${port} OYN_NOTION_API_URL=http://127.0.0.1:${port + 1} node dist/server.js`,
+      // stand-in for api.anthropic.com (test/fake-anthropic.ts)
+      command: `npx tsx test/fake-anthropic.ts ${port + 2}`,
+      url: `http://127.0.0.1:${port + 2}/health`,
+      reuseExistingServer: false,
+    },
+    {
+      command: `rm -rf .data-e2e && OYN_DATA_DIR=.data-e2e PORT=${port} OYN_NOTION_API_URL=http://127.0.0.1:${port + 1} OYN_ANTHROPIC_BASE_URL=http://127.0.0.1:${port + 2} node dist/server.js`,
       url: `http://127.0.0.1:${port}/api/health`,
       reuseExistingServer: false,
     },
