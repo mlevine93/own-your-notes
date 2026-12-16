@@ -526,3 +526,89 @@ test('relation and multi-select columns: link a row from another database, tag i
   await r2.locator('.link-pill').click();
   await expect(page.getByLabel('Page title')).toHaveValue('Oak Ridge');
 });
+
+test('publish a page with a page inside; strangers can read it without signing in; unpublish takes it down', async ({ page, browser, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Launch notes');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Ship date is Friday');
+  await waitSaved(page);
+  const rootUrl = page.url();
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Add a page inside' }).click();
+  await expect(page).not.toHaveURL(rootUrl);
+  await expect(page.getByLabel('Page title')).toHaveValue('');
+  await page.getByLabel('Page title').fill('Launch FAQ');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Pricing stays free');
+  await waitSaved(page);
+  await page.goto(rootUrl);
+  await expect(editor(page)).toContainText('Ship date');
+
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Publish to the web' });
+  await expect(panel.getByLabel('Include pages inside')).toBeChecked();
+  await panel.getByRole('button', { name: 'Publish to the web' }).click();
+  const link = panel.getByLabel('Public link');
+  await expect(link).toHaveValue(/\/pub\/launch-notes-[a-z0-9]{6}$/);
+  const url = await link.inputValue();
+  await expect(page.getByRole('button', { name: 'Published' })).toBeVisible();
+  await shot(page, '20-publish-panel.png');
+
+  await panel.getByRole('button', { name: 'Copy link' }).click();
+  await expect(panel.getByRole('button', { name: 'Copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+
+  const pageId = rootUrl.split('/p/')[1];
+  await panel.getByLabel('Let search engines list it').check();
+  await expect.poll(async () => (await (await page.request.get(`/api/pages/${pageId}/publish`)).json()).indexable).toBe(true);
+
+  const [opened] = await Promise.all([context.waitForEvent('page'), panel.getByRole('link', { name: 'Open' }).click()]);
+  await opened.waitForLoadState();
+  expect(opened.url()).toBe(url);
+  await opened.close();
+
+  // A stranger: fresh browser, no cookies, phone set to dark mode.
+  const stranger = await browser.newContext({ colorScheme: 'dark' });
+  const pub = await stranger.newPage();
+  await expect.poll(async () => { await pub.goto(url); return pub.locator('article').textContent(); }, { timeout: 15_000 }).toContain('Ship date is Friday');
+  await expect(pub.getByRole('heading', { level: 1 })).toHaveText('Launch notes');
+  await expect(pub.locator('meta[name="robots"]')).toHaveCount(0);
+  expect(await pub.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgb(15, 21, 27)');
+  await pub.getByRole('link', { name: 'Launch FAQ' }).click();
+  await expect(pub.getByRole('heading', { level: 1 })).toHaveText('Launch FAQ');
+  await expect(pub.locator('article')).toContainText('Pricing stays free');
+  await expect(pub.locator('.crumbs a', { hasText: 'Launch notes' })).toBeVisible();
+  const subUrl = pub.url();
+  await shot(pub, '21-public-page.png');
+
+  // Turn off pages inside: the page inside is no longer public.
+  await panel.getByLabel('Include pages inside').uncheck();
+  await expect.poll(async () => (await stranger.request.get(subUrl)).status()).toBe(404);
+
+  await panel.getByRole('button', { name: 'Unpublish' }).click();
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeVisible();
+  const gone = await pub.goto(url);
+  expect(gone?.status()).toBe(404);
+  await expect(pub.getByRole('heading', { level: 1 })).toHaveText('This page isn’t published');
+  await stranger.close();
+});
+
+test('publish panel fits a phone screen', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open pages' }).click();
+  await page.locator('.tree a', { hasText: 'Launch notes' }).click();
+  await expect(editor(page)).toContainText('Ship date');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Publish to the web' });
+  await expect(panel.getByRole('button', { name: 'Publish to the web' })).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(400); // let the drawer finish closing
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+  await shot(page, '22-publish-phone.png');
+  await ctx.close();
+});
