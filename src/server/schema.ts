@@ -260,6 +260,16 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE api_tokens ADD COLUMN user_id TEXT NOT NULL DEFAULT 'owner';
   CREATE INDEX api_tokens_user ON api_tokens(user_id);
   `,
+  `
+  -- Each person's own Claude API key, encrypted with a secret that is kept outside the database (aikeys.ts).
+  CREATE TABLE ai_keys (
+    user_id    TEXT PRIMARY KEY REFERENCES users(id),
+    cipher     TEXT NOT NULL,
+    hint       TEXT NOT NULL,                       -- last 4 characters, the only part ever shown again
+    model      TEXT,
+    updated_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 export function migrate(db: Migratable) {
