@@ -1,7 +1,7 @@
 # Own Your Notes vs Notion: feature by feature
 
 Status key: **Have** = built and covered by an automated test. **Partial** = works but with a named gap. **Missing** = not built.
-Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, offline reading, synced blocks, API + connector merge). Notion facts are from notion.com pages fetched 2026-12-16 unless noted.
+Last updated: 2026-12-16, 19:45 UTC (everything merged today: API + connector, databases, inline databases from import, 10,000-row databases, phone and desktop apps, AI with your own key, per-person AI keys, accounts, workspaces, sharing and guests, comments, mentions, inbox, publishing, presence, sign in with Google-style providers, API tokens per person). Notion facts are from notion.com pages fetched 2026-12-16 unless noted.
 
 ## 1. Never losing notes
 
@@ -27,7 +27,7 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Import straight from a Notion account (API) | n/a | Paste a connection's API token: pages, blocks, databases (typed columns, relations, board view for status), files, emoji icons, page links. Tested against a stand-in built from Notion's official SDK types; not yet run on a real workspace | Partial |
 | Keep page icons and covers | n/a | API import and HTML export import bring emoji icons and covers (covers inside the export are uploaded, links stay links). Picture icons aren't kept (warning). Markdown & CSV export has neither | Have (unit tests) |
 | Relations, rollups, formulas | n/a | API import: every Notion property type maps to a real column (formula, rollup, status, person, files, created/edited time, two-way relations). Formulas and rollups are kept live only when our result matches Notion's on every row; otherwise Notion's values are kept and the report says why. Zip import: Notion's export has no formulas, so they arrive as values with a warning | Partial (API path unit-tested against a stand-in, not a real workspace) |
-| Comments | n/a | Not imported | Missing |
+| Comments | n/a | Not imported (comments made here are kept; Notion's are not brought over yet) | Missing |
 | Math equations | n/a | Block and inline equations (KaTeX), click to edit; API and HTML import keep them as equations; Markdown copy uses ```math and $`…`$ | Have (unit + browser test) |
 
 ## 3. Writing and organizing
@@ -74,11 +74,14 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 
 | Feature | Notion | Own Your Notes | Status |
 |---|---|---|---|
-| Multiple users, workspaces | Yes | One password, one user | Missing |
+| Multiple users, workspaces | Yes; teamspaces; SSO/SCIM on Enterprise | Accounts with email + password (scrypt, server-side sessions), switched on by the owner in People; until then the app works exactly as before. Several workspaces per server with a switcher; members, admins, owners; invite links (one use, 7 days; the app sends no email, you copy the link). Forgot password: the server admin makes a one-use reset link (24 hours) in People and sends it themselves; if the person running the server sets an SMTP server (`OYN_SMTP_URL`, any provider, nothing paid needed), people can email themselves a link from the sign-in screen instead. A reset signs out every other device. Sign-out sends unsent edits, then clears this browser's offline copy (for shared computers). Sign in with Google or any OpenID Connect provider (the self-hoster makes their own free client; existing accounts match by verified email, new people need an invite or an allowed email domain). No SAML or SCIM, no teamspaces inside a workspace | Partial (unit + browser tests; email reset and Google-style sign-in tested against local stand-ins, not real Gmail or Google) |
 | Real-time co-editing | Yes | Page bodies merge live between devices and after offline edits (Yjs) | Have (browser tests: two devices, offline then reconnect) |
-| Comments, mentions | Yes | No | Missing |
-| Permissions, guests | Yes | No | Missing |
-| Publish page to web | Notion Sites | No | Missing |
+| Who's here, live cursors | Avatars of people on the page; colored cursors with names | Round initials avatars in the page bar for everyone else on the page ("+N" past 4, past 3 on narrow phones), same person in two tabs shown once; remote cursors and selections with a name label in that person's color. Until accounts exist, each device is named after its browser ("Chrome on Mac"). Page bodies only: titles and database cells show no cursors; no "follow" or click-to-jump | Partial (browser test: two devices see each other, cursor label, second tab, phone in dark mode, leave; unit tests: colors, names, dedupe, presence through the server) |
+| Comments | Comments on selected text and on the whole page; reply, edit, delete, resolve; reactions; comments sidebar | Select text and choose Comment in the formatting toolbar (people with comment-only access too): the text is highlighted and the thread opens in a Comments panel beside the page (in the More menu on phones). Comments on the whole page sit at its foot under Discussion. Reply, edit and delete your own (deleted comments are only marked deleted), resolve and reopen (the thread's author or anyone who can edit), Open/Resolved lists. If the commented text is edited away the thread stays, marked "On removed text". Others see new comments within about 4 seconds without reloading. Comments are kept in the database, not in the page, so edits and restores never lose them; the full export's notes.db has them. No reactions, no comments on database cells, comment text is plain (no formatting) | Partial (unit tests: who can post, edit, delete, resolve; soft delete; removed text. Browser tests: comment on selected text, reply, edit, resolve, reopen, delete, reload, page discussion, phone in dark mode, a comment-only person commenting on a read-only page) |
+| @-mention people | Mention a person in a page or comment; they get a notification | Type @ in a page: people of the workspace are listed above pages; the chip shows the person's current name, and Markdown, search and published pages get "@Name". In a comment box, @ lists people too | Have (browser tests: page chip kept after reload and in the Markdown file, mention in a comment; unit tests: Markdown follows renames, live document keeps it) |
+| Inbox | Notifications for mentions, replies, page changes; email and mobile push | Inbox in the sidebar with an unread count: someone @-mentioned you in a page or a comment, or replied in a thread you started or wrote in. Only people who can open the page are told; saving a page again never repeats a notification; opening an item goes to the page and the comment; Mark all as read. No email or push (the app sends no email), no notifications for page edits, the count refreshes every 30 seconds | Partial (unit tests: mention, reply, no repeat on re-save, no notice without access, items hidden after access is removed. Browser test: two people on one server: commenter mentions the owner, the owner's inbox opens the thread, reply appears live, Mark all as read) |
+| Permissions, guests | Page access: full / edit / comment / view, per person or for the whole workspace, inherited by pages inside; private pages; guests | Same four levels, per person or everyone in the workspace, inherited by pages inside; sidebar sections Workspace / Shared with you / Private; viewers and commenters get a read-only editor (enforced on the live connection too). Changing or removing someone's access updates their open page right away (it turns read-only, editable, or closes). A page inside a shared page can be made private again ("Only the people listed here can open it" in Share): access from the pages above stops there. Guests: invite by email from Share, they see only that page and what's inside. No page is ever stranded: if nobody left in the workspace has full access to a page, its owners and admins do. API tokens and Claude/ChatGPT sign-ins act as the person who made them: same pages, same access; a turned-off person's tokens stop working. Not yet: link-sharing to anyone in the workspace, access requests | Partial (unit + browser tests) |
+| Publish page to web | Notion Sites: custom domains, site themes, analytics | Publish a page (and optionally every page inside it) to a read-only link at /pub/... on your own server: no sign-in for readers, no scripts, search engines kept out unless you allow them, unpublish takes it down at once. Only people who can reach your server can open it, so a server with no password (this computer only) needs a password or a reverse proxy first. No custom domains, themes or visitor counts | Partial (unit + browser tests) |
 
 ## 6. Platforms
 
@@ -87,9 +90,9 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Web | Yes | Yes | Have |
 | Phone layout | Native apps | Installable phone app (PWA): home-screen install, opens offline, safe-area insets, 16px fields, 44px tap targets; Share to Notes from Android's share sheet (iOS doesn't allow it for web apps) | Partial (browser tests at 390px with touch; not yet tried on a real phone) |
 | Desktop / mobile apps | Yes | Desktop app (Tauri) for Mac, Windows, Linux: runs your notes on the computer or connects to your server; phone app is the installable web app | Partial (Linux built and tested; Mac/Windows build workflow written, not run; unsigned) |
-| API, integrations | Yes | Documented REST API (pages, blocks, databases, rows, search) with personal tokens or OAuth; see docs/API.md. Unit tests + browser test | Have |
+| API, integrations | Yes | Documented REST API (pages, blocks, databases, rows, search) with personal tokens or OAuth; see docs/API.md. With accounts on, every person makes their own tokens, and a token reaches only what that person can open | Have (unit + browser tests) |
 | Claude / ChatGPT connector (MCP) | Notion's hosted MCP server | Built into every server at /mcp: OAuth sign-in for Claude and ChatGPT, 12 tools (search, read, write pages and rows). Tested with the official MCP client, MCP Inspector and Claude Code's connection check; not yet run against claude.ai or chatgpt.com (needs a public server) | Partial |
-| AI | Business plan, $20/seat ([pricing](https://www.notion.com/pricing)) | Bring your own Claude key, no plan needed: Ask your notes with cited sources, Ask AI in the editor (rewrite, fix, shorten, translate, summarize, action items, continue, write anything), Fill a database column with AI. Key stays on your server | Have (unit + browser tests against a stand-in for Claude; not yet run with a real key) |
+| AI | Business plan, $20/seat ([pricing](https://www.notion.com/pricing)) | Bring your own Claude key, no plan needed: Ask your notes with cited sources, Ask AI in the editor (rewrite, fix, shorten, translate, summarize, action items, continue, write anything), Fill a database column with AI. Key stays on your server. With accounts on, each person can add their own key (stored encrypted, only the last 4 characters ever shown again), and the server admin chooses whether others may use the server's key. AI only reads pages the asker can open | Have (unit + browser tests against a stand-in for Claude; not yet run with a real key) |
 
 ## 7. Price
 
@@ -99,10 +102,12 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Hosted | Free / $10 Plus / $20 Business per seat per month ([pricing](https://www.notion.com/pricing)) | Not built. Price not set |
 
 ## Who is closing what (parallel work since 2026-12-16)
-- Databases: views, property types, filters, inline databases built in the "Match Notion's database features" thread (PR pending review).
-- Users, permissions, comments, publish to web: "Add teams, sharing and comments" thread.
-- Public API and a Claude/ChatGPT connector: "Build Claude and ChatGPT plugin" thread.
-- Phone and desktop apps, AI: built in the "Build phone, desktop apps and AI" thread (PR from claude/project-thread-8nd2l8).
+Merged into main today: API + connector (PR 2), teams/sharing/comments (PR 3), databases (PR 4, 6, 7), phone/desktop apps + AI (PR 5), per-person AI keys (PR 8). Still open:
+- Databases thread: Person linked to workspace accounts, calendar drag on phones, offline databases.
+- Teams thread: SAML/SCIM, access requests, link-sharing to the whole workspace, teamspaces.
+- QA thread ("Stress-test Own Your Notes like a Notion veteran"): finds and fixes rough edges in daily use.
+- Hosted launch and pricing thread: plan only, nothing bought.
+- Website: PR 1, private preview, not deployed.
 - Editor, organizing, data safety, import quality, this file: the foundation thread.
 
 ## Biggest editor gaps left, in order

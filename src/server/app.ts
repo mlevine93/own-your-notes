@@ -17,8 +17,15 @@ import { importNotionFolder, type ImportReport } from './import/notion.js';
 import { NotionApiImporter, explain, type ApiImportProgress } from './import/notion-api.js';
 import { layout, pageMarkdown, databaseCsv } from './render.js';
 import { Collab } from './collab.js';
-import { pageRoutes } from './routes.js';
+import { pageRoutes, askedWorkspace } from './routes.js';
 import { Ai, aiRoutes } from './ai.js';
+import { teamRoutes } from './team-routes.js';
+import { Access, Forbidden, atLeast } from './access.js';
+import { Comments } from './comments.js';
+import { createMailer } from './mail.js';
+import { Oidc, type OidcConfig } from './oidc.js';
+import { PasswordResets, RESET_HOURS, Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
+import { PublicPages, PUB_CSS, pubHeaders } from './publish-html.js';
 import { Tokens, parseScopes } from './api/tokens.js';
 import { apiV1 } from './api/v1.js';
 import { mcpRoutes } from './api/mcp.js';
@@ -36,6 +43,13 @@ export type AppOptions = {
    * Needed for Claude / ChatGPT sign-in (OAuth). Without it the address is taken from each request.
    */
   publicUrl?: string;
+  /** Optional SMTP server for password reset emails, e.g. smtps://user:pass@smtp.example.com:465 */
+  smtpUrl?: string;
+  mailFrom?: string;
+  /** Optional sign-in with Google or another OpenID Connect provider. Needs publicUrl. */
+  oidc?: OidcConfig;
+  /** Tests only: how the server reaches the sign-in provider. */
+  oidcFetch?: typeof fetch;
   /** Tests only: talk to a stand-in for api.notion.com. */
   /** Tests only: a stand-in for api.anthropic.com. */
   anthropicBaseUrl?: string;
@@ -64,14 +78,32 @@ export function createApp(opts: AppOptions) {
     return good.length === got.length && timingSafeEqual(good, got);
   };
 
+  const access = new Access(store);
+  const sessions = new Sessions(db);
+  const resets = new PasswordResets(db);
+  const mailer = createMailer(opts.smtpUrl, opts.mailFrom);
+  // Reset emails need a fixed public address, so a forged Host header can't point the link elsewhere.
+  const mailResets = mailer.configured && !!opts.publicUrl;
+  const oidc = opts.oidc && opts.publicUrl ? new Oidc(opts.oidc, opts.publicUrl, opts.oidcFetch) : null;
+  if (opts.oidc && !opts.publicUrl) console.log('OYN_OIDC_ISSUER is set but OYN_PUBLIC_URL is not: sign-in with an outside provider stays off until you set the public address.');
+  if (mailer.configured && !opts.publicUrl) console.log('OYN_SMTP_URL is set but OYN_PUBLIC_URL is not: reset emails stay off until you set the public address.');
+  // Before accounts are turned on, the app works as it always did: one owner, guarded by
+  // OYN_PASSWORD if set (else only reachable from this computer). After, everyone signs in.
+  const legacyOk = (cookieHeader?: string) => !opts.password || verify(cookieValue(cookieHeader, 'oyn'));
+  const whoFromCookies = (cookieHeader?: string): string | null =>
+    access.accountsOn() ? sessions.user(cookieValue(cookieHeader, SESSION_COOKIE)) : legacyOk(cookieHeader) ? 'owner' : null;
+  const who = (c: Context): string => c.get('userId' as never) as string;
+  const startSession = (c: Context, userId: string) => {
+    setCookie(c, SESSION_COOKIE, sessions.create(userId), { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 60 * 60 * 24 * SESSION_DAYS });
+  };
+
+  const comments = new Comments(store, access);
   const collab = new Collab(
     store,
-    (cookieHeader) => {
-      if (!opts.password) return true;
-      const m = (cookieHeader ?? '').match(/(?:^|;\s*)oyn=([^;]+)/);
-      return !!m && verify(decodeURIComponent(m[1]));
-    },
+    (cookieHeader) => whoFromCookies(cookieHeader),
     opts.collabDebounceMs ?? 1500,
+    (userId, pageId) => access.role(userId, pageId),
+    (pageId, userId, before, after) => comments.pageSaved(pageId, userId, before, after),
   );
 
   const app = new Hono();
@@ -88,63 +120,292 @@ export function createApp(opts: AppOptions) {
   app.onError((err, c) => {
     if (err instanceof NotFound) return c.json({ error: err.message }, 404);
     if (err instanceof BadRequest) return c.json({ error: err.message }, 400);
+    if (err instanceof Forbidden) return c.json({ error: err.message }, 403);
     console.error(err);
     return c.json({ error: 'Something went wrong on the server. Your notes were not changed.' }, 500);
   });
 
-  // ----- auth (only when a password is configured) -----
-  app.get('/api/session', (c) => c.json({ needsPassword: !!opts.password, signedIn: !opts.password || verify(getCookie(c, 'oyn')) }));
+  // Sharing, membership or a move changed: open live editors get the new access right away.
+  app.use('/api/*', async (c, next) => {
+    await next();
+    if (c.req.method !== 'GET' && c.res.status < 400 && /\/sharing|\/members\/|\/move$|\/workspaces\/[^/]+\/members/.test(c.req.path)) collab.recheck();
+  });
+
+  // ----- sign-in -----
+  app.get('/api/session', (c) => {
+    const accounts = access.accountsOn();
+    const userId = whoFromCookies(c.req.header('cookie'));
+    const u = userId ? access.user(userId) : undefined;
+    return c.json({
+      needsPassword: !accounts && !!opts.password,
+      accounts,
+      signedIn: !!userId,
+      // `me` only exists once accounts are on; before that every device is the same owner.
+      me: accounts && u ? { ...access.publicUser(u), isAdmin: !!u.is_admin, hasPassword: !!access.userByEmail(u.email ?? '')?.password } : null,
+      isAdmin: !!u?.is_admin,
+      mailResets,
+      oidc: oidc && accounts ? { name: oidc.name } : null,
+      workspaces: userId ? access.workspacesOf(userId) : [],
+    });
+  });
   app.post('/api/login', async (c) => {
-    const { password }: any = await c.req.json().catch(() => ({ password: "" }));
+    const b: any = await c.req.json().catch(() => ({}));
+    if (access.accountsOn()) {
+      const u = typeof b.email === 'string' ? access.userByEmail(b.email) : undefined;
+      if (!u || u.disabled_at || !verifyPassword(String(b.password ?? ''), u.password)) return c.json({ error: 'Wrong email or password' }, 401);
+      startSession(c, u.id);
+      return c.json({ ok: true });
+    }
     if (!opts.password) return c.json({ ok: true });
-    const a = Buffer.from(String(password ?? ''));
-    const b = Buffer.from(opts.password);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) return c.json({ error: 'Wrong password' }, 401);
+    const a = Buffer.from(String(b.password ?? ''));
+    const pw = Buffer.from(opts.password);
+    if (a.length !== pw.length || !timingSafeEqual(a, pw)) return c.json({ error: 'Wrong password' }, 401);
     setCookie(c, 'oyn', sign(`u:${Date.now()}`), { httpOnly: true, sameSite: 'Lax', path: '/', maxAge: 60 * 60 * 24 * 90 });
     return c.json({ ok: true });
   });
   app.post('/api/logout', (c) => {
+    sessions.end(getCookie(c, SESSION_COOKIE));
+    deleteCookie(c, SESSION_COOKIE, { path: '/' });
     deleteCookie(c, 'oyn', { path: '/' });
     return c.json({ ok: true });
   });
+
+  // Invite links work before sign-in: they show who invited you, then make your account.
+  app.get('/api/invites/:token', async (c) => {
+    const inv = await access.invite(c.req.param('token'));
+    if (!inv) return c.json({ error: 'This invite link isn’t valid. Ask for a new one.' }, 404);
+    const userId = whoFromCookies(c.req.header('cookie'));
+    return c.json({
+      usable: inv.usable,
+      workspace: inv.workspace,
+      role: inv.role,
+      page: inv.page,
+      pageRole: inv.page_role,
+      inviter: inv.inviter,
+      email: inv.email,
+      signedIn: !!userId && access.accountsOn(),
+      me: userId && access.accountsOn() ? access.publicUser(access.user(userId)!) : null,
+      oidc: oidc ? oidc.name : null,
+    });
+  });
+  app.post('/api/invites/:token/accept', async (c) => {
+    if (!access.accountsOn()) throw new BadRequest('This server doesn’t have accounts turned on.');
+    const token = c.req.param('token');
+    let userId = whoFromCookies(c.req.header('cookie'));
+    if (!userId) {
+      const inv = await access.invite(token);
+      if (!inv?.usable) throw new BadRequest('This invite link has expired or was already used. Ask for a new one.');
+      const b: any = await c.req.json().catch(() => ({}));
+      checkPassword(b.password);
+      const u = access.createUser({ name: b.name, email: b.email, passwordHash: hashPassword(b.password) });
+      userId = u.id;
+      try {
+        const r = await access.accept(token, userId);
+        startSession(c, userId);
+        return c.json(r);
+      } catch (e) {
+        db.prepare('DELETE FROM users WHERE id = ?').run(userId); // nothing else points at it yet
+        throw e;
+      }
+    }
+    return c.json(await access.accept(token, userId));
+  });
+
+  // ----- sign in with Google / another OpenID Connect provider -----
+  const OIDC_COOKIE = 'oyn_oidc';
+  const signinError = (c: Context, msg: string) => c.redirect(`/?signin_error=${encodeURIComponent(msg)}`);
+  app.get('/api/oidc/start', async (c) => {
+    if (!oidc || !access.accountsOn()) return signinError(c, 'Sign-in with an outside account isn’t set up on this server.');
+    try {
+      const { url, state } = await oidc.start(c.req.query('invite') || null);
+      setCookie(c, OIDC_COOKIE, state, { httpOnly: true, sameSite: 'Lax', path: '/api/oidc', maxAge: 600, secure: opts.publicUrl!.startsWith('https:') });
+      return c.redirect(url);
+    } catch (e) {
+      console.error('Sign-in provider:', (e as Error).message);
+      return signinError(c, `Couldn’t reach ${oidc.name}. Try again in a moment.`);
+    }
+  });
+  app.get('/api/oidc/callback', async (c) => {
+    if (!oidc || !access.accountsOn()) return signinError(c, 'Sign-in with an outside account isn’t set up on this server.');
+    const state = c.req.query('state') ?? '';
+    const cookieState = getCookie(c, OIDC_COOKIE);
+    deleteCookie(c, OIDC_COOKIE, { path: '/api/oidc' });
+    if (c.req.query('error')) return signinError(c, `${oidc.name} sign-in was cancelled.`);
+    // The state must come back to the same browser that started, or someone could sign you in as them.
+    if (!state || state !== cookieState) return signinError(c, 'This sign-in didn’t start in this browser. Try again.');
+    let result;
+    try {
+      result = await oidc.finish(state, c.req.query('code') ?? '');
+    } catch (e) {
+      return signinError(c, (e as Error).message);
+    }
+    const { claims, invite } = result;
+    let user = access.userByIdentity(claims.issuer, claims.sub);
+    if (!user) {
+      if (!claims.email || !claims.emailVerified) return signinError(c, `${oidc.name} didn’t confirm an email address for this account, so it can’t be matched to anyone here.`);
+      const byEmail = access.userByEmail(claims.email);
+      const inv = invite ? await access.invite(invite) : null;
+      const domainOk = oidc.domains.includes(claims.email.split('@')[1] ?? '');
+      if (byEmail) user = byEmail;
+      else if (inv?.usable || (domainOk && access.firstWorkspace())) {
+        user = access.createUser({ name: claims.name?.trim() || claims.email.split('@')[0], email: claims.email, passwordHash: null });
+        if (!inv?.usable) access.addMember(access.firstWorkspace()!, user.id, 'member');
+      } else {
+        return signinError(c, `There’s no account here for ${claims.email}. Ask the person who runs this server for an invite link.`);
+      }
+      access.linkIdentity(user.id, claims.issuer, claims.sub, claims.email);
+    }
+    if (user.disabled_at) return signinError(c, 'This account is turned off.');
+    let to = '/';
+    if (invite) {
+      try {
+        const r = await access.accept(invite, user.id);
+        if (r.pageId) to = `/p/${r.pageId}`;
+      } catch (e) {
+        return signinError(c, (e as Error).message);
+      }
+    }
+    if (!access.workspacesOf(user.id).length) return signinError(c, 'You’re not in any workspace here yet. Ask for an invite link.');
+    startSession(c, user.id);
+    return c.redirect(to);
+  });
+
+  // ----- password reset: a link from the server admin, or by email when the server has SMTP set up -----
+  app.post('/api/password/forgot', async (c) => {
+    if (!mailResets) return c.json({ mail: false });
+    const b: any = await c.req.json().catch(() => ({}));
+    const u = typeof b.email === 'string' && access.accountsOn() ? access.userByEmail(b.email) : undefined;
+    if (u && !u.disabled_at && u.email) {
+      const { token } = resets.create(u.id, null);
+      const link = `${opts.publicUrl!.replace(/\/+$/, '')}/reset/${token}`;
+      await mailer
+        .send(u.email, 'Reset your Own Your Notes password', `Hi ${u.name},\n\nSomeone asked to reset your password. Open this link to pick a new one (it works once, for ${RESET_HOURS} hours):\n\n${link}\n\nIf it wasn't you, ignore this email. Your password stays the same.\n`)
+        .catch((e) => console.error('Could not send the reset email:', (e as Error).message));
+    }
+    // Same answer either way, so nobody can find out which emails have accounts.
+    return c.json({ mail: true });
+  });
+  app.get('/api/password/reset/:token', (c) => {
+    const id = resets.check(c.req.param('token'));
+    const u = id ? access.user(id) : undefined;
+    return c.json(u ? { usable: true, email: u.email, name: u.name } : { usable: false });
+  });
+  app.post('/api/password/reset/:token', async (c) => {
+    const token = c.req.param('token');
+    const id = resets.check(token);
+    if (!id) throw new BadRequest('This reset link has expired or was already used. Ask for a new one.');
+    const b: any = await c.req.json().catch(() => ({}));
+    access.updateUser(id, { passwordHash: hashPassword(b.password) });
+    resets.use(token);
+    sessions.endOthers(id); // every device signs in again with the new password
+    startSession(c, id);
+    return c.json({ ok: true });
+  });
+
   const guard = async (c: Context, next: () => Promise<void>) => {
-    if (opts.password && !verify(getCookie(c, 'oyn'))) return c.json({ error: 'Sign in first' }, 401);
+    const userId = whoFromCookies(c.req.header('cookie'));
+    if (!userId) return c.json({ error: 'Sign in first' }, 401);
+    c.set('userId' as never, userId as never);
     await next();
   };
+  const open = new Set(['/api/session', '/api/login', '/api/logout', '/api/health']);
   app.use('/api/*', async (c, next) => {
-    if (c.req.path === '/api/session' || c.req.path === '/api/login' || c.req.path === '/api/health') return next();
+    if (open.has(c.req.path) || c.req.path.startsWith('/api/invites/') || c.req.path.startsWith('/api/password/') || c.req.path.startsWith('/api/oidc/')) return next();
     // The public API checks its own bearer tokens (see api/v1.ts).
     if (c.req.path === '/api/v1' || c.req.path.startsWith('/api/v1/')) return next();
     return guard(c, next) as never;
   });
   app.use('/files/*', guard as never);
+  // Server-wide tools (backups, full export, imports) are for the person who runs the server.
+  const serverAdmin = async (c: Context, next: () => Promise<void>) => {
+    if (!access.user(who(c))?.is_admin) return c.json({ error: 'Only the person who runs this server can do that.' }, 403);
+    await next();
+  };
+  for (const p of ['/api/import/*', '/api/export', '/api/status', '/api/snapshots']) app.use(p, serverAdmin as never);
+
+  // Turn on accounts: the owner picks their email and password. From then on everyone signs in.
+  app.post('/api/setup', async (c) => {
+    if (access.accountsOn()) throw new BadRequest('Accounts are already on.');
+    if (who(c) !== 'owner') throw new Forbidden('Only the owner can turn on accounts.');
+    const b: any = await c.req.json().catch(() => ({}));
+    access.updateUser('owner', { name: b.name, email: b.email, passwordHash: hashPassword(b.password) });
+    startSession(c, 'owner');
+    if (opts.password) console.log('Accounts are on. OYN_PASSWORD is no longer used to sign in; people sign in with their own email and password.');
+    return c.json({ ok: true });
+  });
+  // The server admin can make a one-use reset link for anyone (for people who forgot their password).
+  app.post('/api/users/:id/reset-link', (c) => {
+    if (!access.user(who(c))?.is_admin) throw new Forbidden('Only the person who runs this server can make reset links.');
+    const u = access.user(c.req.param('id'));
+    if (!u || !access.accountsOn()) throw new NotFound('No such person');
+    const r = resets.create(u.id, who(c));
+    return c.json({ path: `/reset/${r.token}`, expires_at: r.expires_at });
+  });
+  app.patch('/api/account', async (c) => {
+    if (!access.accountsOn()) throw new BadRequest('Turn on accounts first.');
+    const b: any = await c.req.json().catch(() => ({}));
+    const id = who(c);
+    const full = access.userByEmail(access.user(id)!.email ?? '')!;
+    // People who only ever signed in with Google (or another provider) have no password yet: they can set one.
+    const firstPassword = !full.password && b.password !== undefined && b.email === undefined;
+    if ((b.password !== undefined || b.email !== undefined) && !firstPassword) {
+      if (!verifyPassword(String(b.currentPassword ?? ''), full.password)) throw new BadRequest('Your current password isn’t right.');
+    }
+    access.updateUser(id, {
+      ...(b.name !== undefined ? { name: b.name } : {}),
+      ...(b.email !== undefined ? { email: b.email } : {}),
+      ...(b.password !== undefined ? { passwordHash: hashPassword(b.password) } : {}),
+    });
+    if (b.password !== undefined) sessions.endOthers(id, getCookie(c, SESSION_COOKIE));
+    return c.json(access.publicUser(access.user(id)!));
+  });
 
   app.get('/api/health', (c) => c.json({ ok: true }));
 
-  // ----- access for other apps (Settings > Connect apps). Signed-in people only. -----
-  app.get('/api/tokens', (c) => c.json({ ...tokens.list(), baseUrl: baseUrl(c), mcpUrl: `${baseUrl(c)}/mcp`, publicUrlSet: !!opts.publicUrl }));
+  // ----- access for other apps (Settings > Connect apps). Each person sees and makes only their own; a token reaches only what its person can open. -----
+  app.get('/api/tokens', (c) => c.json({ ...tokens.list(who(c)), baseUrl: baseUrl(c), mcpUrl: `${baseUrl(c)}/mcp`, publicUrlSet: !!opts.publicUrl }));
   app.post('/api/tokens', async (c) => {
     const b: any = await c.req.json().catch(() => ({}));
     const days = Number(b.expiresInDays);
     const expiresAt = Number.isFinite(days) && days > 0 ? Date.now() + days * 86400_000 : null;
-    return c.json(tokens.createPersonal(String(b.name ?? ''), parseScopes(Array.isArray(b.scopes) ? b.scopes.join(' ') : b.scopes, ['read']), expiresAt), 201);
+    return c.json(tokens.createPersonal(String(b.name ?? ''), parseScopes(Array.isArray(b.scopes) ? b.scopes.join(' ') : b.scopes, ['read']), expiresAt, who(c)), 201);
   });
   app.delete('/api/tokens/:id', (c) => {
-    if (!tokens.revoke(c.req.param('id')) && !tokens.revokeGrant(c.req.param('id'))) throw new NotFound('Token not found');
+    if (!tokens.revoke(c.req.param('id'), who(c)) && !tokens.revokeGrant(c.req.param('id'), who(c))) throw new NotFound('Token not found');
     return c.json({ ok: true });
   });
 
   pageRoutes(app, store, {
+    userId: who,
     gen: (id) => collab.gen(id),
     refresh: (id) => collab.refresh(id),
     flush: (id) => collab.flush(id),
     beforeEmptyTrash: () => snapshots.take(),
   });
-  const apiDeps = { store, tokens, baseUrl, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
+  teamRoutes(app, store, who);
+  // A token or app sign-in acts as its person: same pages, same roles. A disabled or removed person's tokens reach nothing.
+  const apiAccess = {
+    role: (userId: string, pageId: string) => {
+      const u = access.user(userId);
+      if (access.accountsOn() && (!u || u.disabled_at)) return null;
+      return access.role(userId, pageId);
+    },
+    pickWorkspace: (userId: string) => access.pickWorkspace(userId),
+    placeNewPage: (pageId: string, userId: string, section: 'workspace' | 'private') => access.placeNewPage(pageId, userId, section),
+    accountsOn: () => access.accountsOn(),
+  };
+  const apiDeps = { store, tokens, baseUrl, access: apiAccess, refresh: (id: string) => collab.refresh(id), flush: (id: string) => collab.flush(id), beforeEmptyTrash: () => snapshots.take() };
   apiV1(app, apiDeps);
-  aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl }));
+  aiRoutes(app, new Ai({ store, dataDir: opts.dataDir, refresh: (id) => collab.refresh(id), flush: (id) => collab.flush(id), baseURL: opts.anthropicBaseUrl }), {
+    can: (c, id, need) => atLeast(access.role(who(c), id), need),
+    admin: (c) => !access.accountsOn() || !!access.user(who(c))?.is_admin,
+    user: (c) => who(c),
+    accounts: () => access.accountsOn(),
+  });
   mcpRoutes(app, apiDeps);
-  oauthRoutes(app, { ...apiDeps, password: opts.password, isSignedIn: (c: Context) => !opts.password || verify(getCookie(c, 'oyn')) });
+  oauthRoutes(app, { ...apiDeps, password: opts.password, signedInUser: (c: Context) => whoFromCookies(c.req.header('cookie')),
+    passwordSignIn: () => !!opts.password && !access.accountsOn(),
+  });
 
   app.get('/api/pages/:id/markdown', async (c) => {
     const id = c.req.param('id');
@@ -164,11 +425,13 @@ export function createApp(opts: AppOptions) {
     const f = form.get('file');
     if (!(f instanceof File)) throw new BadRequest('No file');
     if (f.size > 200 * 1024 * 1024) throw new BadRequest('Files up to 200 MB for now');
+    const pageId = (form.get('pageId') as string) || null;
+    if (pageId) access.need(who(c), pageId, 'edit');
     const row = files.put(Buffer.from(await f.arrayBuffer()), f.name || 'file', (form.get('pageId') as string) || null, f.type || undefined);
     return c.json({ id: row.id, url: Files.url(row) });
   });
-  app.get('/files/:id/:name', (c) => {
-    const f = files.get(c.req.param('id'));
+  const sendFile = (c: Context, id: string, cache: string) => {
+    const f = files.get(id);
     if (!f || !fs.existsSync(f.path)) return c.text('Not found', 404);
     const stream = Readable.toWeb(fs.createReadStream(f.path)) as ReadableStream;
     const safeInline = /^(image\/(png|jpeg|gif|webp)|video\/|audio\/|application\/pdf)/.test(f.mime);
@@ -176,13 +439,50 @@ export function createApp(opts: AppOptions) {
       'Content-Type': safeInline ? f.mime : 'application/octet-stream',
       'Content-Length': String(f.size),
       'Content-Disposition': `${safeInline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
-      'Cache-Control': 'private, max-age=31536000, immutable',
+      'Cache-Control': cache,
       'X-Content-Type-Options': 'nosniff',
     });
+  };
+  app.get('/files/:id/:name', (c) => {
+    const f = files.get(c.req.param('id'));
+    if (f?.page_id && store.row(f.page_id) && !access.role(who(c), f.page_id)) return c.text('Not found', 404);
+    return sendFile(c, c.req.param('id'), 'private, max-age=31536000, immutable');
   });
+
+  // ----- published pages: public, read-only, no sign-in (outside /api and /files, so the guard never sees them) -----
+  const pub = new PublicPages(store);
+  app.get('/pub/site.css', (c) => c.body(PUB_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' }));
+  app.get('/pub/:slug/files/:id/:name', (c) => {
+    if (!pub.fileAllowed(c.req.param('slug'), c.req.param('id'))) return c.text('Not found', 404, { 'Cache-Control': 'no-store' });
+    // Short cache, so unpublishing takes effect quickly.
+    return sendFile(c, c.req.param('id'), 'public, max-age=60');
+  });
+  const showPublic = async (c: Context, slug: string, sub?: string) => {
+    const r = await pub.render(slug, sub);
+    return c.body(r.html, r.status, pubHeaders(r.indexable));
+  };
+  app.get('/pub/:slug', (c) => showPublic(c, c.req.param('slug')));
+  app.get('/pub/:slug/:pageId', (c) => showPublic(c, c.req.param('slug'), c.req.param('pageId')));
+  app.get('/pub/*', (c) => showPublic(c, ''));
 
   // ----- import -----
   let importing = false;
+  /** Imported top-level pages land in the workspace the importer is looking at. */
+  const intoWorkspace = (c: Context, onlyImported = true) => {
+    const wsId = access.pickWorkspace(who(c), askedWorkspace(c));
+    const r = access.memberRole(wsId, who(c));
+    if (r !== 'owner' && r !== 'admin') throw new Forbidden('Only workspace owners and admins can import.');
+    const roots: string[] = [];
+    const onCreated = (id: string, parentId: string | null) => { if (!parentId) roots.push(id); };
+    store.on('created', onCreated);
+    return () => {
+      store.off('created', onCreated);
+      for (const id of roots) {
+        const row = store.row(id);
+        if (row && (row.source_ref || !onlyImported) && row.workspace_id !== wsId) store.setWorkspace(id, wsId);
+      }
+    };
+  };
   app.post('/api/import/notion', async (c) => {
     if (importing) return c.json({ error: 'An import is already running' }, 409);
     importing = true;
@@ -200,7 +500,12 @@ export function createApp(opts: AppOptions) {
       } catch (e) {
         throw new BadRequest(`That file could not be opened as a zip: ${(e as Error).message}`);
       }
-      report = await importNotionFolder(store, files, work);
+      const done = intoWorkspace(c, false);
+      try {
+        report = await importNotionFolder(store, files, work);
+      } finally {
+        done();
+      }
       return c.json(report);
     } finally {
       importing = false;
@@ -218,11 +523,19 @@ export function createApp(opts: AppOptions) {
     const token = (body.token ?? '').trim();
     if (!/^[\x21-\x7e]{20,300}$/.test(token)) throw new BadRequest('Paste the API token from your Notion connection’s Configuration tab.');
     importing = true;
+    let done: () => void;
+    try {
+      done = intoWorkspace(c);
+    } catch (e) {
+      importing = false;
+      throw e;
+    }
     const job = new NotionApiImporter(store, files, token, opts.notionApi);
     apiJob = job.progress;
     snapshots.take(); // safety copy before a large change
     job
       .run()
+      .finally(() => done())
       .catch((e) => {
         job.progress.phase = 'failed';
         job.progress.error = explain(e);

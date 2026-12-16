@@ -75,10 +75,10 @@ export function useEditorAi(editor: any, pageId: string) {
     />
   );
 
-  return { dialog, slashItem, toolbar };
+  return { dialog, slashItem, toolbar, askSelection: () => open(true) };
 }
 
-function AiButton({ onClick }: { onClick: () => void }) {
+export function AiButton({ onClick }: { onClick: () => void }) {
   const C = useComponentsContext()!;
   return (
     <C.FormattingToolbar.Button className="ai-tb" mainTooltip="Ask AI to rewrite, shorten, fix or translate" label="Ask AI" onClick={onClick}>

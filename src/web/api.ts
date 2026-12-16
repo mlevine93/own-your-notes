@@ -10,6 +10,32 @@ export type TreeItem = {
   favorite: number | null;
   updated_at: number;
   is_row: boolean;
+  role?: Role;
+  /** Top-level pages only: where they go in the sidebar once accounts are on. */
+  section?: 'workspace' | 'shared' | 'private';
+};
+export type Role = 'view' | 'comment' | 'edit' | 'full';
+export type WsRole = 'owner' | 'admin' | 'member' | 'guest';
+export type Workspace = { id: string; name: string; icon: string | null; role: WsRole };
+export type Person = { id: string; name: string; email: string | null; color: string };
+export type Member = Person & { role: WsRole; created_at: number };
+export type Invite = { id: string; role: WsRole; page_id: string | null; page_role: Role | null; page_title: string | null; email: string | null; created_at: number; expires_at: number };
+export type Sharing = {
+  restricted: boolean;
+  hasParent: boolean;
+  workspace: { id: string; name: string };
+  everyone: Role | null;
+  everyoneInherited: { role: Role; from: { id: string; title: string } } | null;
+  people: { user: Person; role: Role }[];
+  inherited: { user: Person; role: Role; from: { id: string; title: string } }[];
+  myRole: Role | null;
+  accounts: boolean;
+};
+
+/** The workspace this browser is looking at (sent with every request). */
+export const currentWs = {
+  get: () => localStorage.getItem('oyn:ws'),
+  set: (id: string | null) => (id ? localStorage.setItem('oyn:ws', id) : localStorage.removeItem('oyn:ws')),
 };
 import type { Column, View, DbInfo } from '../shared/dbcore';
 export type { Column, View, DbInfo };
@@ -30,8 +56,41 @@ export type Page = {
   created_at: number;
   updated_at: number;
   gen?: string;
+  /** Your access to this page: view, comment, edit or full. Missing on copies saved before accounts. */
+  role?: 'view' | 'comment' | 'edit' | 'full';
 };
 
+export type PersonInfo = { id: string; name: string; color: string };
+export type CommentItem = { id: string; authorId: string; body: string; createdAt: number; editedAt: number | null };
+export type Thread = {
+  id: string;
+  blockId: string | null;
+  quote: string | null;
+  createdBy: string;
+  createdAt: number;
+  resolvedAt: number | null;
+  resolvedBy: string | null;
+  removed: boolean;
+  comments: CommentItem[];
+};
+export type ThreadList = { threads: Thread[]; people: Record<string, PersonInfo>; me: string; role: 'view' | 'comment' | 'edit' | 'full' };
+export type InboxItem = {
+  id: string;
+  kind: 'mention' | 'comment_mention' | 'reply';
+  pageId: string;
+  pageTitle: string;
+  pageIcon: string | null;
+  threadId: string | null;
+  commentId: string | null;
+  actor: PersonInfo | null;
+  snippet: string;
+  createdAt: number;
+  readAt: number | null;
+};
+
+export type PublishStatus =
+  | { published: false }
+  | { published: true; slug: string; url: string; subpages: boolean; indexable: boolean; published_at: number };
 export type Scope = 'read' | 'write';
 export type PersonalToken = { id: string; name: string; hint: string; scopes: Scope[]; created_at: number; last_used_at: number | null; expires_at: number | null };
 export type ConnectedApp = { id: string; name: string; client_id: string; scopes: Scope[]; created_at: number; last_used_at: number | null };
@@ -46,7 +105,10 @@ export class ApiError extends Error {
 async function req<T>(method: string, url: string, body?: unknown, init: RequestInit = {}): Promise<T> {
   const res = await fetch(url, {
     method,
-    headers: body !== undefined && !(body instanceof Blob) && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {},
+    headers: {
+      ...(body !== undefined && !(body instanceof Blob) && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {}),
+      ...(currentWs.get() ? { 'X-Workspace': currentWs.get()! } : {}),
+    },
     body: body === undefined ? undefined : body instanceof Blob || body instanceof FormData ? body : JSON.stringify(body),
     credentials: 'same-origin',
     ...init,
@@ -57,9 +119,47 @@ async function req<T>(method: string, url: string, body?: unknown, init: Request
   return data as T;
 }
 
+/** `me` arrives with user accounts; without them it is missing and each device names itself (presence.ts). */
+export type Session = {
+  needsPassword: boolean;
+  signedIn: boolean;
+  accounts?: boolean;
+  isAdmin?: boolean;
+  mailResets?: boolean;
+  /** Sign-in with Google or another provider, when the server has it set up. */
+  oidc?: { name: string } | null;
+  me?: { id: string; name: string; color: string; email?: string | null; isAdmin?: boolean; hasPassword?: boolean } | null;
+  workspaces?: Workspace[];
+};
+
 export const api = {
-  session: () => req<{ needsPassword: boolean; signedIn: boolean }>('GET', '/api/session'),
-  login: (password: string) => req('POST', '/api/login', { password }),
+  session: () => req<Session>('GET', '/api/session'),
+  login: (password: string, email?: string) => req('POST', '/api/login', email !== undefined ? { email, password } : { password }),
+  logout: () => req('POST', '/api/logout'),
+  setup: (b: { name: string; email: string; password: string }) => req('POST', '/api/setup', b),
+  account: (b: { name?: string; email?: string; password?: string; currentPassword?: string }) => req<Person>('PATCH', '/api/account', b),
+  inviteInfo: (token: string) =>
+    req<{ usable: boolean; workspace: string; role: WsRole; page: string | null; pageRole: Role | null; inviter: string; email: string | null; signedIn: boolean; me: Person | null; oidc: string | null }>('GET', `/api/invites/${encodeURIComponent(token)}`),
+  acceptInvite: (token: string, b: { name?: string; email?: string; password?: string } = {}) =>
+    req<{ workspaceId: string; pageId: string | null }>('POST', `/api/invites/${encodeURIComponent(token)}/accept`, b),
+  workspaces: () => req<Workspace[]>('GET', '/api/workspaces'),
+  createWorkspace: (name: string) => req<Workspace>('POST', '/api/workspaces', { name }),
+  renameWorkspace: (id: string, name: string) => req('PATCH', `/api/workspaces/${id}`, { name }),
+  members: (ws: string) => req<Member[]>('GET', `/api/workspaces/${ws}/members`),
+  setMemberRole: (ws: string, user: string, role: WsRole) => req('PATCH', `/api/workspaces/${ws}/members/${user}`, { role }),
+  removeMember: (ws: string, user: string) => req('DELETE', `/api/workspaces/${ws}/members/${user}`),
+  invites: (ws: string) => req<Invite[]>('GET', `/api/workspaces/${ws}/invites`),
+  createInvite: (ws: string, b: { role: 'member' | 'admin'; email?: string }) => req<{ id: string; token: string; path: string; expires_at: number }>('POST', `/api/workspaces/${ws}/invites`, b),
+  revokeInvite: (ws: string, id: string) => req('DELETE', `/api/workspaces/${ws}/invites/${id}`),
+  setRestricted: (id: string, restricted: boolean) => req<Sharing>('PUT', `/api/pages/${id}/sharing`, { restricted }),
+  resetLink: (userId: string) => req<{ path: string; expires_at: number }>('POST', `/api/users/${userId}/reset-link`),
+  forgot: (email: string) => req<{ mail: boolean }>('POST', '/api/password/forgot', { email }),
+  resetInfo: (token: string) => req<{ usable: boolean; email?: string; name?: string }>('GET', `/api/password/reset/${encodeURIComponent(token)}`),
+  resetPassword: (token: string, password: string) => req('POST', `/api/password/reset/${encodeURIComponent(token)}`, { password }),
+  sharing: (id: string) => req<Sharing>('GET', `/api/pages/${id}/sharing`),
+  share: (id: string, subject: string, role: Role | null) => req<Sharing>('PUT', `/api/pages/${id}/sharing`, { subject, role }),
+  shareByEmail: (id: string, email: string, role: Role) =>
+    req<{ shared: true; user: Person } | { shared: false; invite: { path: string; expires_at: number } }>('POST', `/api/pages/${id}/sharing/invite`, { email, role }),
   tree: () => req<TreeItem[]>('GET', '/api/tree'),
   page: (id: string) => req<Page>('GET', `/api/pages/${id}`),
   /** The page without opening its live document (for the offline copy). */
@@ -67,7 +167,7 @@ export const api = {
   pageFresh: (id: string) => req<Page>('GET', `/api/pages/${id}?fresh=1`),
   pageCopy: (id: string) => req<Page>('GET', `/api/pages/${id}?copy=1`),
   backlinks: (id: string) => req<{ id: string; title: string; kind: string }[]>('GET', `/api/pages/${id}/backlinks`),
-  create: (b: { parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean }) => req<Page>('POST', '/api/pages', b),
+  create: (b: { section?: 'workspace' | 'private'; parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean }) => req<Page>('POST', '/api/pages', b),
   save: (id: string, b: { baseRev: number; title?: string; content?: any[]; props?: any; clientId: string }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PUT', `/api/pages/${id}`, b, { keepalive }),
   patch: (id: string, b: { title?: string; props?: any; icon?: string | null; cover?: string | null }, keepalive = false) =>
@@ -79,6 +179,9 @@ export const api = {
   synced: () => req<{ id: string; preview: string; updated_at: number; usedIn: { id: string; title: string }[] }[]>('GET', '/api/synced'),
   templates: () => req<{ id: string; title: string; icon: string | null; updated_at: number }[]>('GET', '/api/templates'),
   applyTemplate: (id: string, templateId: string) => req('POST', `/api/pages/${id}/apply-template`, { templateId }),
+  publishStatus: (id: string) => req<PublishStatus>('GET', `/api/pages/${id}/publish`),
+  publish: (id: string, o: { subpages?: boolean; indexable?: boolean }) => req<PublishStatus>('POST', `/api/pages/${id}/publish`, o),
+  unpublish: (id: string) => req<PublishStatus>('DELETE', `/api/pages/${id}/publish`),
   favorite: (id: string, on: boolean) => req('POST', `/api/pages/${id}/favorite`, { on }),
   trash: (id: string) => req('DELETE', `/api/pages/${id}`),
   restore: (id: string) => req('POST', `/api/pages/${id}/restore`),
@@ -96,6 +199,16 @@ export const api = {
   importNotion: (file: File) => req<any>('POST', '/api/import/notion', file),
   importNotionApi: (token: string) => req<any>('POST', '/api/import/notion-api', { token }),
   importNotionApiStatus: () => req<any>('GET', '/api/import/notion-api'),
+  people: () => req<(PersonInfo & { email: string | null; role: string })[]>('GET', '/api/people'),
+  comments: (pageId: string) => req<ThreadList>('GET', `/api/pages/${pageId}/comments`),
+  addThread: (pageId: string, b: { body: string; blockId?: string; quote?: string }) =>
+    req<{ threadId: string; commentId: string }>('POST', `/api/pages/${pageId}/comments`, b),
+  reply: (pageId: string, threadId: string, body: string) => req<{ threadId: string; commentId: string }>('POST', `/api/pages/${pageId}/comments/${threadId}/replies`, { body }),
+  editComment: (pageId: string, threadId: string, commentId: string, body: string) => req('PATCH', `/api/pages/${pageId}/comments/${threadId}/${commentId}`, { body }),
+  deleteComment: (pageId: string, threadId: string, commentId: string) => req('DELETE', `/api/pages/${pageId}/comments/${threadId}/${commentId}`),
+  resolveThread: (pageId: string, threadId: string, resolved: boolean) => req('POST', `/api/pages/${pageId}/comments/${threadId}/resolve`, { resolved }),
+  inbox: () => req<{ unread: number; items: InboxItem[] }>('GET', '/api/inbox'),
+  inboxRead: (b: { ids?: string[]; all?: boolean; read?: boolean }) => req('POST', '/api/inbox/read', b),
   tokens: () => req<Connections>('GET', '/api/tokens'),
   createToken: (b: { name: string; scopes: Scope[]; expiresInDays?: number }) => req<{ token: string; id: string; name: string; scopes: Scope[] }>('POST', '/api/tokens', b),
   revokeToken: (id: string) => req<{ ok: true }>('DELETE', `/api/tokens/${encodeURIComponent(id)}`),

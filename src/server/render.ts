@@ -3,7 +3,7 @@
 import path from 'node:path';
 import type { Store, PageRow, Column, PropValue } from './store.js';
 import { Computer, cellText } from '../shared/dbcore.js';
-import { blocksToMarkdown, rewriteUrls, mentionsToLinks, type Block } from './convert.js';
+import { blocksToMarkdown, rewriteUrls, mentionsToLinks, currentPersonNames, type Block } from './convert.js';
 import { MD_COLUMNS, MD_ROWS } from '../shared/dbblock.js';
 
 export function safeName(title: string): string {
@@ -214,6 +214,7 @@ export async function pageMarkdown(
     const r = store.row(pid);
     return r && !r.deleted_at ? r.title : undefined;
   });
+  currentPersonNames(content, (uid) => (store.db.prepare('SELECT name FROM users WHERE id = ?').get(uid) as { name: string } | undefined)?.name);
   rewriteUrls(content, (url) => {
     const pm = url.match(/^\/p\/([0-9a-f-]{36})/);
     if (pm) {

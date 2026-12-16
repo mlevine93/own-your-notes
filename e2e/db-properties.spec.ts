@@ -5,7 +5,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const DATA = `.data-e2e-${process.env.E2E_PORT || 3917}`;
+const DATA = `.data-e2e-${process.env.OYN_E2E_PORT || process.env.E2E_PORT || 3917}`;
 
 test.describe.configure({ mode: 'serial' });
 

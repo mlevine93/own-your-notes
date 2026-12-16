@@ -108,3 +108,8 @@ export async function keepAll(tree: TreeItem[], onProgress?: (done: number, tota
   }
 }
 
+/** Close this tab's handle on the reading copy, so it can be deleted (sign-out). */
+export async function closeOfflineCopy() {
+  if (dbp) (await dbp.catch(() => null))?.close();
+  dbp = null;
+}

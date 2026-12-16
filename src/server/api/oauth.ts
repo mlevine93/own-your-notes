@@ -74,7 +74,7 @@ type AuthRequest = {
   scopes: Scope[];
   resource: string;
 };
-type CodeEntry = AuthRequest & { exp: number; used: boolean; grantId: string | null };
+type CodeEntry = AuthRequest & { exp: number; used: boolean; grantId: string | null; userId: string };
 
 class OAuthError extends Error {
   constructor(public code: string, message: string, public status: 400 | 401 = 400) {
@@ -203,6 +203,14 @@ function setPageHeaders(c: Context, redirectOrigin?: string) {
   c.header('X-Frame-Options', 'DENY');
   c.header('Referrer-Policy', 'no-referrer');
   c.header('Cache-Control', 'no-store');
+}
+
+function signInFirst(c: Context, base: string) {
+  setPageHeaders(c);
+  return c.html(
+    pageHtml('Sign in first', `<h1>Sign in to Own Your Notes first</h1><p>This app will use your notes as you, so open <a href="${esc(base)}/">${esc(base)}</a> in this browser, sign in, then connect the app again.</p>`),
+    401,
+  );
 }
 
 function errorPage(c: Context, message: string, status: 400 | 404 = 400) {
@@ -478,7 +486,9 @@ ${needPassword ? '<label class="pw" for="pw">Your Own Your Notes password</label
     }
     const scopes = parseScopes(q.scope, ['read', 'write']);
     const req: AuthRequest = { clientId: client.id, redirectUri, state, codeChallenge: q.code_challenge, scopes, resource };
-    return consentPage(c, client, req, !deps.isSignedIn(c));
+    // With accounts on, the app's tokens act as the person signed in here, so they must sign in first.
+    if (!deps.signedInUser(c) && !deps.passwordSignIn()) return signInFirst(c, base);
+    return consentPage(c, client, req, !deps.signedInUser(c));
   });
 
   app.post('/oauth/authorize', async (c) => {
@@ -501,7 +511,10 @@ ${needPassword ? '<label class="pw" for="pw">Your Own Your Notes password</label
 
     if (f.action !== 'allow') return c.redirect(addParams(req.redirectUri, { error: 'access_denied', error_description: 'The person said no.', state: req.state, iss: base }), 302);
 
-    if (!deps.isSignedIn(c)) {
+    let userId = deps.signedInUser(c);
+    if (!userId) {
+      if (!deps.passwordSignIn()) return signInFirst(c, base);
+      userId = 'owner'; // the app password belongs to the owner (only while accounts are off)
       const want = Buffer.from(deps.password ?? '');
       const got = Buffer.from(f.password ?? '');
       if (!deps.password || want.length !== got.length || !timingSafeEqual(want, got)) return consentPage(c, client, req, true, 'Wrong password');
@@ -510,7 +523,7 @@ ${needPassword ? '<label class="pw" for="pw">Your Own Your Notes password</label
     const scopes: Scope[] = f.write === '1' ? ['read', 'write'] : ['read'];
     const code = randomToken();
     capMap(codes, MAX_CODES);
-    codes.set(sha256(code).toString('hex'), { ...req, scopes, exp: Date.now() + CODE_TTL_MS, used: false, grantId: null });
+    codes.set(sha256(code).toString('hex'), { ...req, scopes, exp: Date.now() + CODE_TTL_MS, used: false, grantId: null, userId });
     return c.redirect(addParams(req.redirectUri, { code, state: req.state, iss: base }), 302);
   });
 
@@ -585,7 +598,7 @@ ${needPassword ? '<label class="pw" for="pw">Your Own Your Notes password</label
         const grantId = randomUUID();
         entry.used = true;
         entry.grantId = grantId;
-        const pair = tokens.issuePair({ grantId, clientId: client.id, name: client.name || 'An app', scopes: entry.scopes, resource: entry.resource, accessTtlMs: ACCESS_TTL_MS, refreshTtlMs: REFRESH_TTL_MS });
+        const pair = tokens.issuePair({ grantId, clientId: client.id, name: client.name || 'An app', scopes: entry.scopes, resource: entry.resource, accessTtlMs: ACCESS_TTL_MS, refreshTtlMs: REFRESH_TTL_MS, userId: entry.userId });
         return tokenResponse(c, pair, entry.scopes);
       }
 
@@ -615,7 +628,7 @@ ${needPassword ? '<label class="pw" for="pw">Your Own Your Notes password</label
           tokens.revokeGrant(row.grant_id);
           throw new OAuthError('invalid_grant', 'The refresh token was already used.');
         }
-        const pair = tokens.issuePair({ grantId: row.grant_id, clientId: client.id, name: row.name, scopes, resource: row.resource, accessTtlMs: ACCESS_TTL_MS, refreshTtlMs: REFRESH_TTL_MS });
+        const pair = tokens.issuePair({ grantId: row.grant_id, clientId: client.id, name: row.name, scopes, resource: row.resource, accessTtlMs: ACCESS_TTL_MS, refreshTtlMs: REFRESH_TTL_MS, userId: row.user_id });
         return tokenResponse(c, pair, scopes);
       }
 

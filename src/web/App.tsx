@@ -1,23 +1,55 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, pending, type SaveState, type TreeItem } from './api';
+import { api, pending, type SaveState, type Session, type TreeItem } from './api';
+import { setSessionMe } from './presence';
 import { navigate, usePath } from './router';
 import { DEMO } from './demo';
 import { setTheme, useThemeChoice, resolvedTheme } from './theme';
 import { PageView } from './PageView';
+import { Inbox, useUnread } from './Inbox';
 import { when } from './HistoryPanel';
 import { ConnectApps } from './ConnectApps';
+import { AccountLogin, InvitePage, People, ResetPage, WorkspaceSwitcher } from './Team';
+import { currentWs } from './api';
 import { AiSettingsPage, AskPage } from './Ai';
 import { keepAll, keepTree, keptTree, unreachable } from './offline';
 import { InstallApp, NewPageRoute, ShareScreen, StandaloneBack, UpdateBanner } from './Pwa';
 
 export function App() {
-  const [session, setSession] = useState<{ needsPassword: boolean; signedIn: boolean } | null>(null);
-  useEffect(() => {
-    api.session().then(setSession).catch(() => setSession({ needsPassword: false, signedIn: true }));
-  }, []);
+  const [session, setSession] = useState<Session | null>(null);
+  // `me` (who is signed in) names this browser to others on the same page; read it again after signing in.
+  const load = useCallback(
+    (fallback: Session) =>
+      api
+        .session()
+        .then((s) => {
+          setSessionMe(s.me);
+          // Look at a workspace this person belongs to.
+          const ws = s.workspaces ?? [];
+          if (ws.length && !ws.some((w) => w.id === currentWs.get())) currentWs.set(ws[0].id);
+          setSession(s);
+        })
+        .catch(() => setSession(fallback)),
+    [],
+  );
+  useEffect(() => void load({ needsPassword: false, signedIn: true }), [load]);
+  const path = usePath();
   if (!session) return <div className="loading">Loading…</div>;
-  if (!session.signedIn) return <Login onDone={() => setSession({ ...session, signedIn: true })} />;
-  return <Shell />;
+  const reload = () => void load({ ...session, signedIn: true });
+  if (path.startsWith('/invite/') && !DEMO) return <InvitePage token={path.slice(8)} onJoined={reload} />;
+  if (path.startsWith('/reset/') && !DEMO) return <ResetPage token={path.slice(7)} onDone={reload} />;
+  if (!session.signedIn) return session.accounts ? <AccountSignIn onDone={reload} mailResets={session.mailResets} oidc={session.oidc?.name} /> : <Login onDone={reload} />;
+  return <Shell session={session} onSession={reload} />;
+}
+
+function AccountSignIn({ onDone, mailResets, oidc }: { onDone: () => void; mailResets?: boolean; oidc?: string }) {
+  return (
+    <div className="login">
+      <div className="login-stack">
+        <div className="brand"><Logo /> Own Your Notes</div>
+        <AccountLogin onDone={onDone} mailResets={mailResets} oidc={oidc} />
+      </div>
+    </div>
+  );
 }
 
 function Login({ onDone }: { onDone: () => void }) {
@@ -54,7 +86,7 @@ export function Logo() {
   );
 }
 
-function Shell() {
+function Shell({ session, onSession }: { session: Session; onSession: () => void }) {
   const path = usePath();
   const [tree, setTree] = useState<TreeItem[]>([]);
   const [save, setSave] = useState<{ s: SaveState; info?: string }>({ s: 'saved' });
@@ -135,10 +167,10 @@ function Shell() {
 
   // While a new page is being made, the old page is taken off screen so typing can't land in it.
   const [creating, setCreating] = useState(false);
-  const newPage = async (parentId: string | null = null, kind: 'page' | 'database' = 'page') => {
+  const newPage = async (parentId: string | null = null, kind: 'page' | 'database' = 'page', section?: 'workspace' | 'private') => {
     setCreating(true);
     try {
-      const p = await api.create({ parentId, kind, title: '' });
+      const p = await api.create({ parentId, kind, title: '', section });
       navigate(`/p/${p.id}`);
       void refresh();
     } finally {
@@ -151,13 +183,15 @@ function Shell() {
   else if (path.startsWith('/p/')) {
     const id = path.slice(3);
     main = <PageView key={id} id={id} tree={tree} onTreeChange={refresh} onSaveState={(s, info) => setSave({ s, info })} />;
-  } else if (path === '/trash') main = <Trash onChange={refresh} />;
+  } else if (path === '/inbox') main = <Inbox />;
+  else if (path === '/trash') main = <Trash onChange={refresh} />;
   else if (path === '/templates') main = <Templates onChange={refresh} />;
   else if (path === '/share' && !DEMO) main = <ShareScreen tree={tree} onSaved={refresh} />;
   else if (path === '/new' && !DEMO) main = <NewPageRoute onCreated={refresh} />;
   else if (path === '/import' && !DEMO) main = <Import onDone={refresh} />;
   else if (path === '/safety' && !DEMO) main = <Safety />;
   else if (path === '/connect' && !DEMO) main = <ConnectApps />;
+  else if (path === '/people' && !DEMO) main = <People session={session} onSession={onSession} />;
   else if (path === '/ai') main = <AiSettingsPage />;
   else if (path === '/ask') main = <AskPage />;
   else if (path.startsWith('/ask/')) {
@@ -171,22 +205,33 @@ function Shell() {
         <div className="side-head">
           <a className="brand" href="/" onClick={(e) => { e.preventDefault(); navigate('/'); }}><Logo /> Own Your Notes</a>
         </div>
+        <WorkspaceSwitcher session={session} />
         <button className="search-btn" onClick={() => setSearchOpen(true)}>
           Search <kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
+        <InboxLink />
         <button className="search-btn ask-btn" onClick={() => navigate('/ask')}>✦ Ask your notes</button>
         <div className="side-new">
           <button className="btn-primary" onClick={() => newPage()}>New page</button>
           <button className="btn-secondary" onClick={() => newPage(null, 'database')} title="New database">New database</button>
         </div>
-        <Tree tree={tree} current={path.startsWith('/p/') ? path.slice(3) : null} onNewChild={(id) => newPage(id)} onMoved={refresh} />
+        <Tree
+          tree={tree}
+          current={path.startsWith('/p/') ? path.slice(3) : null}
+          onNewChild={(id) => newPage(id)}
+          onMoved={refresh}
+          sections={!!session.accounts}
+          canAddShared={(session.workspaces ?? []).find((w) => w.id === currentWs.get())?.role !== 'guest'}
+          onNewIn={(sec) => newPage(null, 'page', sec)}
+        />
         <nav className="side-foot">
-          {!DEMO && <SideLink to="/import">Import from Notion</SideLink>}
+          {!DEMO && <SideLink to="/people">People</SideLink>}
+          {!DEMO && session.isAdmin && <SideLink to="/import">Import from Notion</SideLink>}
           <SideLink to="/templates">Templates</SideLink>
           <SideLink to="/trash">Trash</SideLink>
-          {!DEMO && <SideLink to="/safety">Backups and export</SideLink>}
+          {!DEMO && session.isAdmin && <SideLink to="/safety">Backups and export</SideLink>}
           {!DEMO && <SideLink to="/connect">Connect apps</SideLink>}
-          <SideLink to="/ai">AI settings</SideLink>
+          {(DEMO || !session.accounts || session.isAdmin) && <SideLink to="/ai">AI settings</SideLink>}
           <ThemePick />
           {!DEMO && <InstallApp />}
           {DEMO && <DemoNote />}
@@ -208,6 +253,16 @@ function Shell() {
   );
 }
 
+function InboxLink() {
+  const path = usePath();
+  const n = useUnread();
+  return (
+    <a href="/inbox" className={`inbox-link${path === '/inbox' ? ' here' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/inbox'); }}>
+      Inbox{n > 0 && <span className="inbox-count" aria-label={`${n} unread`}>{n}</span>}
+    </a>
+  );
+}
+
 function SideLink({ to, children }: { to: string; children: React.ReactNode }) {
   const path = usePath();
   return (
@@ -220,7 +275,24 @@ function SaveBadge({ s, info }: { s: SaveState; info?: string }) {
   return <span className={`save save-${s}`} title={info} role="status" aria-live="polite">{text}</span>;
 }
 
-function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; current: string | null; onNewChild: (id: string) => void; onMoved: () => void }) {
+function Tree({
+  tree,
+  current,
+  onNewChild,
+  onMoved,
+  sections = false,
+  canAddShared = true,
+  onNewIn,
+}: {
+  tree: TreeItem[];
+  current: string | null;
+  onNewChild: (id: string) => void;
+  onMoved: () => void;
+  /** Once accounts are on: top-level pages are grouped into Workspace, Shared and Private. */
+  sections?: boolean;
+  canAddShared?: boolean;
+  onNewIn?: (section: 'workspace' | 'private') => void;
+}) {
   const kids = useMemo(() => {
     const m = new Map<string | null, TreeItem[]>();
     for (const t of tree) {
@@ -283,9 +355,9 @@ function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; curren
 
   const favs = tree.filter((t) => t.favorite != null).sort((a, b) => a.favorite! - b.favorite!);
 
-  const render = (parent: string | null, depth: number): React.ReactNode => (
-    <ul className="tree" role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? 'All pages' : undefined}>
-      {(kids.get(parent) ?? []).map((t) => {
+  const render = (parent: string | null, depth: number, only?: TreeItem[], label = 'All pages'): React.ReactNode => (
+    <ul className="tree" role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? label : undefined}>
+      {(only ?? kids.get(parent) ?? []).map((t) => {
         const has = (kids.get(t.id) ?? []).length > 0;
         const isOpen = open.has(t.id);
         const zone = drag && drag !== t.id && hover?.id === t.id ? hover.zone : null;
@@ -359,8 +431,27 @@ function Tree({ tree, current, onNewChild, onMoved }: { tree: TreeItem[]; curren
           </ul>
         </section>
       )}
-      {favs.length > 0 && <h2 className="side-label">Pages</h2>}
-      {render(null, 0)}
+      {!sections && favs.length > 0 && <h2 className="side-label">Pages</h2>}
+      {!sections && render(null, 0)}
+      {sections &&
+        (['workspace', 'shared', 'private'] as const).map((sec) => {
+          const roots = (kids.get(null) ?? []).filter((t) => (t.section ?? 'private') === sec);
+          const name = sec === 'workspace' ? 'Workspace' : sec === 'shared' ? 'Shared with you' : 'Private';
+          const canAdd = sec === 'private' || (sec === 'workspace' && canAddShared);
+          if (!roots.length && sec === 'shared') return null;
+          if (!roots.length && sec === 'workspace' && !canAddShared) return null;
+          return (
+            <section key={sec} className="tree-sec" aria-label={name}>
+              <div className="side-label-row">
+                <h2 className="side-label">{name}</h2>
+                {canAdd && onNewIn && (
+                  <button className="add-child" aria-label={`New page in ${name}`} title={`New page in ${name}`} onClick={() => onNewIn(sec)}>+</button>
+                )}
+              </div>
+              {roots.length ? render(null, 0, roots, name) : <p className="side-empty">{sec === 'workspace' ? 'Pages here are shared with everyone in the workspace.' : 'Only you can see pages here.'}</p>}
+            </section>
+          );
+        })}
       {drag && <div className="drop-top" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void drop(null); }}>Drop here to move to the end of the top level</div>}
     </div>
   );

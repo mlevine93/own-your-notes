@@ -27,18 +27,41 @@ const same = (live: unknown, stored: unknown) => {
 export class Collab {
   hocuspocus: Hocuspocus;
   private wss = new WebSocketServer({ noServer: true });
+  private lastUser = new Map<string, string>();
 
-  constructor(private store: Store, private isAllowed: (cookieHeader: string | undefined) => boolean, debounceMs = 1500) {
+  /**
+   * `who` names the signed-in person for a WebSocket's cookies (true = the one owner, for tests).
+   * `role` says what they may do on a page: no role = can't open it; view or comment = read-only.
+   */
+  constructor(
+    private store: Store,
+    private who: (cookieHeader: string | undefined) => string | null | boolean,
+    debounceMs = 1500,
+    private role: (userId: string, pageId: string) => string | null = () => 'full',
+    /** Called after the live document was saved as a new version (used for @-mention notifications). */
+    private onSaved?: (pageId: string, userId: string | null, before: Block[], after: Block[]) => void,
+  ) {
     this.hocuspocus = new Hocuspocus({
       debounce: debounceMs,
       maxDebounce: 10_000,
       quiet: true,
-      // Access is checked at the WebSocket upgrade (same cookie as the rest of the app).
+      // Sign-in is checked at the WebSocket upgrade (same cookie as the rest of the app);
+      // access to each page is checked here, when the browser asks for that page.
+      onConnect: async ({ documentName, context, connectionConfig }) => {
+        const r = this.role((context as any)?.userId ?? 'owner', documentName);
+        if (!r) throw new Error('No access to this page');
+        if (r === 'view' || r === 'comment') connectionConfig.readOnly = true;
+      },
       onLoadDocument: async ({ documentName, document }) => {
         const row = this.store.row(documentName);
         if (!row || row.deleted_at) throw new Error('Page not found');
         this.load(documentName, document);
         return document;
+      },
+      // Who typed last on each page, so a saved @-mention names the person who wrote it.
+      onChange: async ({ documentName, context }) => {
+        const u = (context as any)?.userId;
+        if (u) this.lastUser.set(documentName, u);
       },
       onStoreDocument: async ({ documentName, document, lastContext }) => {
         this.persist(documentName, document, (lastContext as any)?.clientId);
@@ -91,9 +114,17 @@ export class Collab {
     if (!row) return;
     const blocks = ed().yDocToBlocks(doc, FRAGMENT) as Block[];
     let rev = row.head_rev;
-    if (!same(blocks, this.store.get(pageId).content)) {
+    const before = this.store.get(pageId).content;
+    if (!same(blocks, before)) {
       const r = this.store.save(pageId, { baseRev: row.head_rev, content: blocks, clientId: `live:${clientId ?? 'unknown'}` });
-      if (r.ok) rev = r.rev;
+      if (r.ok) {
+        rev = r.rev;
+        try {
+          this.onSaved?.(pageId, this.lastUser.get(pageId) ?? null, before, blocks);
+        } catch (e) {
+          console.error('Could not record mentions:', e); // the words are saved; never fail the save over this
+        }
+      }
     }
     this.saveState(pageId, doc, rev);
   }
@@ -120,7 +151,9 @@ export class Collab {
     server.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
       const url = new URL(req.url ?? '/', 'http://localhost');
       if (url.pathname !== '/collab') return;
-      if (!this.isAllowed(req.headers.cookie)) {
+      const who = this.who(req.headers.cookie);
+      const userId = who === true ? 'owner' : who || null;
+      if (!userId) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
         return;
@@ -129,7 +162,7 @@ export class Collab {
         const headers = new Headers();
         for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
         const request = new Request(`http://localhost${req.url}`, { headers });
-        const conn = this.hocuspocus.handleConnection(ws as never, request, { clientId: url.searchParams.get('client') ?? undefined });
+        const conn = this.hocuspocus.handleConnection(ws as never, request, { clientId: url.searchParams.get('client') ?? undefined, userId });
         ws.on('message', (data: Buffer | ArrayBuffer | Buffer[]) => {
           const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
           conn.handleMessage(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));
@@ -139,6 +172,27 @@ export class Collab {
         ws.on('error', () => undefined);
       });
     });
+  }
+
+  /**
+   * After sharing changes: people who lost access are disconnected, people who can now only read
+   * become read-only, and both are told so their page reloads with the new access.
+   */
+  recheck() {
+    for (const [name, doc] of this.hocuspocus.documents) {
+      for (const conn of [...doc.connections.keys()]) {
+        const userId = ((conn as any).context?.userId as string | undefined) ?? 'owner';
+        const r = this.role(userId, name);
+        const readOnly = r === 'view' || r === 'comment';
+        if (!r) {
+          conn.sendStateless('access-changed');
+          conn.close();
+        } else if (conn.readOnly !== readOnly) {
+          conn.readOnly = readOnly;
+          conn.sendStateless('access-changed');
+        }
+      }
+    }
   }
 
   /** Write every open document to storage now (used on shutdown). */
