@@ -26,7 +26,7 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Keep sidebar order | n/a | Uses the export's index.html | Partial (untested on a large workspace) |
 | Import straight from a Notion account (API) | n/a | Paste a connection's API token: pages, blocks, databases (typed columns, relations, board view for status), files, emoji icons, page links. Tested against a stand-in built from Notion's official SDK types; not yet run on a real workspace | Partial |
 | Keep page icons and covers | n/a | API import and HTML export import bring emoji icons and covers (covers inside the export are uploaded, links stay links). Picture icons aren't kept (warning). Markdown & CSV export has neither | Have (unit tests) |
-| Relations, rollups, formulas | n/a | API import: relations become real relation columns; rollup and formula values come in as text. Zip import: text | Partial |
+| Relations, rollups, formulas | n/a | API import: every Notion property type maps to a real column (formula, rollup, status, person, files, created/edited time, two-way relations). Formulas and rollups are kept live only when our result matches Notion's on every row; otherwise Notion's values are kept and the report says why. Zip import: Notion's export has no formulas, so they arrive as values with a warning | Partial (API path unit-tested against a stand-in, not a real workspace) |
 | Comments | n/a | Not imported | Missing |
 | Math equations | n/a | Block and inline equations (KaTeX), click to edit; API and HTML import keep them as equations; Markdown copy uses ```math and $`…`$ | Have (unit + browser test) |
 
@@ -58,15 +58,15 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Table view | Yes | Yes | Have |
 | Board view | Yes | Group by a Select or Checkbox field, drag cards between columns, "+ New" per column | Have (browser test: drag, reload) |
 | Calendar view | Yes | Month grid, drag a row to another day (keeps its time), "+" on a day | Have (browser test: add, drag, reload) |
-| Timeline, gallery, list, chart views | Yes | No | Missing |
+| Timeline, gallery, list, chart views | Yes | All four. Timeline: day/week/month scale, drag bars to move them or stretch their end date. Gallery: card image from the page cover, a files property, or none. List. Chart: bar, line, donut, count or sum/average of a number, grouped by any property | Have (browser tests for each view, incl. timeline on a phone) |
 | Drag on phones | Yes | Board cards get a "Move to" picker on touch screens; calendar drag is desktop-only | Partial (picker not covered by a test) |
-| Property types | ~20 | Text, number, checkbox, date, select, multi-select, link, relation | Partial |
+| Property types | ~20 | Text, number (number, %, currency formats), checkbox, date (with time and end date), select, multi-select, status, person, files, URL, email, phone, relation, rollup, formula, created time, edited time | Have (unit + browser tests). Missing: unique ID, button, verification, created by / edited by |
 | Multi-select | Yes | Pick or add options from the cell | Have (browser test) |
-| Relation | Yes | Link rows from any database; shows as clickable titles; CSV and Markdown copies show titles | Have (browser + unit test). One-way only: the other database doesn't show the link back yet |
-| Person, rollup, formula, files, status | Yes | No | Missing |
-| Sort, filter | Saved per view | Click-to-sort and text filter, saved per view | Partial (no multi-condition filters yet) |
+| Relation | Yes | Link rows from any database; one-way or two-way (the other database gets a paired column kept in step, each change saved as a version); CSV and Markdown copies show titles | Have (browser + unit test) |
+| Person, rollup, formula, files, status | Yes | Formula: Notion formulas 2.0 subset (if/ifs/let/map/filter, dates, text, lists, prop(), relations). Rollup: 23 calculations. Status: To-do / In progress / Complete groups. Files: uploads and links. Person: names | Partial: Person is free-text names, not workspace accounts yet (waits on the teams work) |
+| Sort, filter, group | Saved per view | Filter builder with and/or groups, relative dates (today, next week...), multi-level sort, group by any property with collapsible groups, column calculations (sum, average, % checked...), all saved per view | Have (unit + browser tests) |
 | Rows are pages | Yes | Yes | Have |
-| Inline databases | Yes | Full-page only | Missing |
+| Inline databases | Yes | Type /database in any page: a full database lives inside the page with every view. Markdown copy of the page includes its table | Partial: Notion zip import doesn't recreate inline databases inside pages yet |
 | Large databases | Users report slowdowns at ~5,000-10,000 rows ([review](https://dev.to/onsen/notion-review-2026-honest-opinion-after-3-years-of-daily-use-3322)) | Loads all rows at once; not measured past 270 | Unknown |
 
 ## 5. Collaboration and sharing
@@ -98,7 +98,7 @@ Last updated: 2026-12-16, 18:10 UTC (after math, table of contents, columns, off
 | Hosted | Free / $10 Plus / $20 Business per seat per month ([pricing](https://www.notion.com/pricing)) | Not built. Price not set |
 
 ## Who is closing what (parallel work since 2026-12-16)
-- Databases (more views, property types, multi-rule filters, inline databases): "Match Notion's database features" thread.
+- Databases: views, property types, filters, inline databases built in the "Match Notion's database features" thread (PR pending review).
 - Users, permissions, comments, publish to web: "Add teams, sharing and comments" thread.
 - Public API and a Claude/ChatGPT connector: "Build Claude and ChatGPT plugin" thread.
 - Phone and desktop apps, AI: "Build phone, desktop apps and AI" thread.

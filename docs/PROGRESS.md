@@ -8,6 +8,18 @@ Read this first in every new session. Newest session on top.
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
 
+## Database features thread — 2026-12-16
+Branch `claude/project-thread-mquwyg`, merged with main at 2a8996e. Verified: tsc clean, vitest 179/179, Playwright 48/48, slop check clean.
+- Shared engine in src/shared (no Node/DOM imports, so the preview build can use it): formula.ts (Notion formulas 2.0 subset), dbcore.ts (computed values, filters, sorts, grouping, rollups, calculations, validation).
+- New property types: status, person (names), files, URL/email/phone, formula, rollup, created/edited time, number formats, date ranges with time. Two-way relations (paired backCol, kept in step through saveInner so every change is a version).
+- New views: list, gallery, timeline, chart. Filter builder (and/or groups), multi-sort, grouping, column calculations.
+- Inline databases: /database block inside any page; Markdown mirror includes its table.
+- Mirror fix: database CSVs and row pages now refresh when any row changes (they could go stale before).
+- REST API accepts and returns every new type; computed columns refuse writes.
+- Notion API import maps every property type; formulas/rollups kept live only if they match Notion's values.
+- e2e: `E2E_PORT` picks the port and data folder (.data-e2e-<port>), so two suites can run at once.
+- Known gaps: Person isn't linked to workspace users yet (do after the teams PR lands); zip import doesn't create inline database blocks; renaming a select option doesn't update existing rows; date ranges wrap in narrow cells; timeline bars are narrow at week scale; nothing verified on a real Notion workspace.
+
 ## Session 5 — 2026-12-16 (evening, foundation thread)
 Merged PR #2 (API + Claude/ChatGPT connector) into main as integrator after tsc, vitest 101/101, Playwright 28/28 and the slop check passed.
 
