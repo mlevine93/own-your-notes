@@ -16,7 +16,8 @@ Not published anywhere yet. Publishing, a domain, and making the repo public all
 - Every claim about Notion links to Notion's own page. Re-check them before launch (last checked 2026-12-16).
 - Statuses on notion.html must match docs/NOTION-COMPARISON.md. Never mark something Have without a test.
 - No invented numbers, users, testimonials or prices.
-- Flat Own Your look: no shadows, no gradients (the check script fails on them). Coral `--accent` for the one main button.
+- Own Your family look: style.css follows ownyouremail.io's landing.css (layout, type, spacing, components) with only the colors swapped (teal mark and step circles, coral accent). No shadows or gradients.
+- No slop: the check fails on banned words (seamless, leverage, unlock, solution and the rest of Mack's slop list) and on em dashes.
 - Tables with `class="stack"` need `data-l="<column name>"` on every `<td>` so they read on phones.
 - Header nav and footer are repeated in each page; change all six.
 
@@ -25,7 +26,7 @@ Not published anywhere yet. Publishing, a domain, and making the repo public all
 node scripts/site-check.mjs /tmp/site-shots   # needs npm ci; Chrome at /usr/bin/google-chrome or CHROME_PATH
 ```
 Loads every page on desktop and a 390px phone: no console errors, images load, internal links and #anchors exist,
-no sideways scrolling, buttons 44px+ on phones, Copy buttons copy, FAQ opens, unknown paths get the 404 page.
+no sideways scrolling, buttons 44px+ on phones, no slop words or em dashes, Copy buttons copy, FAQ opens, unknown paths get the 404 page.
 
 ## Screenshots
 `img/` holds real app screenshots with sample notes: `npm run build && node scripts/site-shots.mjs /tmp/shots`,

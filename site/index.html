@@ -16,40 +16,62 @@
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap">
   <a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Own Your Notes</a>
-  <nav aria-label="Main"><a href="notion.html">Switch from Notion</a><a href="self-host.html">Self-host</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a></nav>
+  <nav aria-label="Main"><a href="notion.html">vs Notion</a><a href="self-host.html">Self-host</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a></nav>
 </div></header>
 <main id="main">
 <section class="hero"><div class="wrap">
-  <span class="pill">Open source. Free to self-host.</span>
+  <p class="pill">Open source · A Notion alternative</p>
   <h1>The notes app that <span class="hl">can't lose</span> your notes.</h1>
   <p class="lede">Every version kept forever. A plain Markdown copy on your own disk. Your Notion workspace moved over in one upload.</p>
   <div class="btns"><a class="btn main" href="notion.html">Import from Notion, free</a><a class="btn" href="self-host.html">Self-host it in 5 minutes</a></div>
   <p class="trust">Open source (AGPL-3.0). Runs on your computer or server. No account needed.</p>
-  <div class="frame"><img src="img/board.jpg" alt="Own Your Notes showing a content calendar database as a board with Idea, Drafting and Editing columns" width="2560" height="1600"><div class="cap"><span>A database as a board. Drag cards between columns.</span><span>Real app, sample notes</span></div></div>
+  <figure class="frame hero-shot"><img src="img/board.jpg" alt="Own Your Notes showing a content calendar database as a board with Idea, Drafting and Editing columns" width="2560" height="1600"><figcaption class="cap">A database as a board. Drag cards between columns.</figcaption></figure>
+  <p class="caption">Screens show the real app with sample notes.</p>
 </div></section>
 
-<section id="problem"><div class="wrap intro">
-  <h2>Your notes are only as safe as the company holding them.</h2>
-  <p>You've put years into Notion. Then you need last spring's version of a page, and the history stops at 7, 30 or 90 days depending on your plan (<a href="https://www.notion.com/pricing">Notion pricing</a>). Or you try to get everything out, and Notion says a big export can take up to 30 hours (<a href="https://www.notion.com/help/export-your-content">Notion help</a>).</p>
+<section id="problem"><div class="wrap">
+  <h2 class="center">Your notes are only as safe as the company holding them.</h2>
+  <div class="versus">
+    <div class="side bad">
+      <h3>Notion</h3>
+      <ul>
+        <li>Page history stops at 7, 30 or 90 days, depending on your plan</li>
+        <li>Getting everything out is a manual export that can take up to 30 hours</li>
+        <li>Deleted pages leave the trash for good after 30 days by default</li>
+        <li>Runs only on Notion's servers</li>
+      </ul>
+    </div>
+    <div class="side good">
+      <h3>Own Your Notes</h3>
+      <ul>
+        <li>Every version kept, with no time limit</li>
+        <li>Every page is already a .md file and every database a .csv, in your own folder</li>
+        <li>The trash only empties when you type DELETE, after a backup</li>
+        <li>Runs on your computer or your server</li>
+      </ul>
+    </div>
+  </div>
+  <p class="small center" style="margin-top:18px">Notion facts from <a href="https://www.notion.com/pricing">Notion pricing</a>, <a href="https://www.notion.com/help/export-your-content">exporting</a> and <a href="https://www.notion.com/help/duplicate-delete-and-restore-content">trash</a> help pages, read December 16, 2026. <a href="notion.html#compare">Full comparison</a></p>
 </div></section>
 
 <section id="promises"><div class="wrap">
-  <h2>Three promises</h2>
+  <h2 class="center">Three promises</h2>
   <div class="grid3">
-    <div class="card"><div class="num">1</div><h3>Nothing is ever lost</h3><p class="muted">Every save is a version you can restore, with no time limit. Two devices editing one page merge instead of overwriting. Offline edits are kept in your browser and sync later. The trash only empties when you type DELETE, after a backup.</p></div>
-    <div class="card"><div class="num">2</div><h3>Your notes are files you can read without us</h3><p class="muted">Every page is also a .md file and every database a .csv, in a folder you own, updated seconds after you type. If this app disappeared tomorrow, you'd still have everything.</p></div>
-    <div class="card"><div class="num">3</div><h3>Switching takes one upload</h3><p class="muted">Export from Notion, upload the .zip. Pages, sub-pages, databases as real tables, images, files and links come across. Anything that can't be converted is kept as text and listed, never dropped.</p></div>
+    <div class="card"><div class="num">1</div><h3>Nothing is ever lost</h3><p>Every save is a version you can restore, with no time limit. Two devices editing one page merge instead of overwriting. Offline edits are kept in your browser and sync later. The trash only empties when you type DELETE, after a backup.</p></div>
+    <div class="card"><div class="num">2</div><h3>Your notes are files you can read without us</h3><p>Every page is also a .md file and every database a .csv, in a folder you own, updated seconds after you type. If this app disappeared tomorrow, you'd still have everything.</p></div>
+    <div class="card"><div class="num">3</div><h3>Switching takes one upload</h3><p>Export from Notion, upload the .zip. Pages, sub-pages, databases as real tables, images, files and links come across. Anything that can't be converted is kept as text and listed, never dropped.</p></div>
   </div>
 </div></section>
 
-<section id="history"><div class="wrap grid2">
-  <div><h2>Every version. Forever.</h2><p class="muted">Open History on any page, click a version, see it exactly as it was, and restore it. Restoring adds a new version, so nothing in between is lost either.</p></div>
-  <div class="frame" style="margin:0"><img src="img/history.jpg" alt="History panel listing every saved version of a page with a Restore this version button" width="2560" height="1600" loading="lazy"></div>
-</div></section>
-
-<section id="files"><div class="wrap grid2">
-  <div><h2>Plain files, on your disk</h2><p class="muted">This is the folder the app writes, seconds after each change. Open it in any editor, sync it with Dropbox, keep it in git. A full database backup is also saved there every day, and the last 14 are kept.</p></div>
-  <pre class="files" aria-label="The Markdown folder and one page in it">data/markdown/
+<section id="features"><div class="wrap">
+  <h2 class="center">What you get today</h2>
+  <div class="row">
+    <div><h3>Every version. Forever.</h3><p>Open History on any page, click a version, see it exactly as it was, and restore it. Restoring adds a new version, so nothing in between is lost either.</p></div>
+    <figure class="frame"><img src="img/history.jpg" alt="History panel listing every saved version of a page with a Restore this version button" width="2560" height="1600" loading="lazy"></figure>
+  </div>
+  <div class="row">
+    <div><h3>Plain files, on your disk</h3><p>This is the folder the app writes, seconds after each change. Open it in any editor, sync it with Dropbox, keep it in git. A full database backup is also saved there every day, and the last 14 are kept.</p></div>
+    <pre class="files" aria-label="The Markdown folder and one page in it">data/markdown/
   Q1 plan.md
   Content calendar.csv
   Content calendar/
@@ -64,54 +86,56 @@
 * [x] Export the Notion workspace
 * [x] Import it and check the databases
 * [ ] Share the board with the team</pre>
+  </div>
+  <div class="row">
+    <div><h3>Works on your phone</h3><p>Open it in your phone's browser. The sidebar folds into a menu, and pages, search and databases all work.</p></div>
+    <div class="phone"><img src="img/phone.jpg" alt="A page open on a phone-sized screen" width="780" height="1560" loading="lazy"></div>
+  </div>
+  <ul class="also">
+    <li><strong>A Notion-style editor.</strong>/ commands, to-dos, toggles, code and images.</li>
+    <li><strong>Pages inside pages.</strong>Drag to move them in the sidebar.</li>
+    <li><strong>Links that follow renames.</strong>Type @ to link a page, and see a "Linked from" list on every page.</li>
+    <li><strong>Databases.</strong>Table, board and calendar views. Rows are pages.</li>
+    <li><strong>Real column types.</strong>Select, multi-select, date, number, checkbox, link and relation.</li>
+    <li><strong>Live editing.</strong>Two devices on one page merge as you type.</li>
+    <li><strong>Search.</strong>Full text, with Ctrl or Cmd + K.</li>
+    <li><strong>Backups.</strong>Daily copies in your own folder, and one-click export of everything.</li>
+    <li><strong>Not there yet.</strong>Multi-user workspaces, comments, formulas, rollups, native apps. <a href="notion.html#missing">Full list</a></li>
+  </ul>
 </div></section>
 
 <section id="switch"><div class="wrap">
-  <h2>Switch from Notion in three steps</h2>
+  <h2 class="center">Switch from Notion in three steps</h2>
   <div class="grid3">
-    <div class="card"><div class="num">1</div><h3>Export from Notion</h3><p class="muted">Settings, then General, then Export all workspace content. Pick Markdown &amp; CSV (or HTML).</p></div>
-    <div class="card"><div class="num">2</div><h3>Upload the .zip</h3><p class="muted">Click Import from Notion and pick the file. Your original .zip is kept in your data folder.</p></div>
-    <div class="card"><div class="num">3</div><h3>Check what came over</h3><p class="muted">You get a count of pages, databases, rows and files, plus a list of anything that needs a look.</p></div>
+    <div class="card"><div class="num">1</div><h3>Export from Notion</h3><p>Settings, then General, then Export all workspace content. Pick Markdown &amp; CSV (or HTML).</p></div>
+    <div class="card"><div class="num">2</div><h3>Upload the .zip</h3><p>Click Import from Notion and pick the file. Your original .zip is kept in your data folder.</p></div>
+    <div class="card"><div class="num">3</div><h3>Check what came over</h3><p>You get a count of pages, databases, rows and files, plus a list of anything that needs a look.</p></div>
   </div>
-  <p style="margin-top:18px"><a class="more" href="notion.html">What comes across, and the full Notion comparison →</a></p>
+  <p class="center" style="margin-top:22px"><a class="more" href="notion.html">What comes across, and the full Notion comparison</a></p>
 </div></section>
 
-<section id="features"><div class="wrap">
-  <h2>What you get today</h2>
-  <div class="grid2 top">
-    <ul class="dots">
-      <li>Notion-style editor with / commands, to-dos, toggles, code and images</li>
-      <li>Pages inside pages, drag to move in the sidebar</li>
-      <li>Links to other pages that follow renames, and a "Linked from" list on every page</li>
-      <li>Databases with table, board and calendar views</li>
-      <li>Select, multi-select, date, number, checkbox, link and relation columns</li>
-      <li>Live editing across your devices</li>
-      <li>Full-text search with Ctrl or Cmd + K</li>
-      <li>Daily backups in your own folder and one-click export of everything</li>
-      <li>Works in your phone's browser</li>
-    </ul>
-    <div class="phone"><img src="img/phone.jpg" alt="A page open on a phone-sized screen" width="780" height="1560" loading="lazy"></div>
+<section id="mack"><div class="wrap intro">
+  <div class="note-box">
+    <h2>Hey, I'm Mack</h2>
+    <p>I don't code. I built Own Your Notes anyway, with AI. It's the same deal as <a href="https://ownyouremail.io">Own Your Email</a>: open source, and free to run yourself.</p>
+    <p>Want a tool like this built for your business? <a href="https://macklevine.co">Get in touch</a>.</p>
+    <p class="sign">Mack Levine</p>
   </div>
-  <p class="muted" style="margin-top:22px">Not there yet, honestly: multi-user workspaces, comments, formulas and rollups, timeline and gallery views, native apps. <a href="notion.html#missing">See the full list</a>.</p>
 </div></section>
 
-<section id="compare"><div class="wrap">
-  <h2>Notion and Own Your Notes</h2>
-  <div class="tbl"><table class="stack">
-    <thead><tr><th>Feature</th><th>Notion</th><th>Own Your Notes</th></tr></thead>
-    <tbody>
-      <tr><td data-l="Feature">Page history</td><td data-l="Notion">7, 30 or 90 days by plan <a href="https://www.notion.com/pricing">source</a></td><td data-l="Own Your Notes">Every version, forever</td></tr>
-      <tr><td data-l="Feature">A copy you can read without the app</td><td data-l="Notion">Manual export, up to 30 hours <a href="https://www.notion.com/help/export-your-content">source</a></td><td data-l="Own Your Notes">Live .md and .csv files in your folder</td></tr>
-      <tr><td data-l="Feature">Deleted pages</td><td data-l="Notion">Trash keeps them 30 days by default <a href="https://www.notion.com/help/duplicate-delete-and-restore-content">source</a></td><td data-l="Own Your Notes">Kept until you type DELETE, after a backup</td></tr>
-      <tr><td data-l="Feature">Where it runs</td><td data-l="Notion">Notion's servers</td><td data-l="Own Your Notes">Your computer or server</td></tr>
-      <tr><td data-l="Feature">Price</td><td data-l="Notion">Plus $10, Business $20 per seat per month <a href="https://www.notion.com/pricing">source</a></td><td data-l="Own Your Notes">Free to self-host</td></tr>
-    </tbody>
-  </table></div>
-  <p><a class="more" href="notion.html#compare">Feature-by-feature comparison →</a></p>
+<section id="pricing"><div class="wrap">
+  <h2 class="center">Free to run yourself</h2>
+  <p class="center sub">Every feature, with no limits we add.</p>
+  <div class="price">
+    <div class="card pick"><h3>Run it yourself</h3><div class="big">Free</div><p>Everything, on your machine. Docker or Node.</p><a class="btn main" href="self-host.html">How to self-host</a></div>
+    <div class="card"><h3>Hosted</h3><div class="big">Later</div><p>We run it for you with off-site backups, and you can still download your Markdown folder any time. Not built yet, and the price isn't set.</p></div>
+    <div class="card"><h3>Commercial license</h3><div class="big">Ask</div><p>For companies that want to change it and run it without sharing their changes under AGPL.</p><a class="btn" href="pricing.html">Pricing details</a></div>
+  </div>
 </div></section>
 
-<section id="self-host"><div class="wrap grid2 top">
-  <div><h2>Self-host it in 5 minutes</h2><p class="muted">One container, one folder. Set your password in docker-compose.yml, then start it. The app won't start without a password on a network, so a fresh install can't be left open by accident.</p><p class="muted">Back up the data folder and you have everything.</p><p><a class="more" href="self-host.html">Read the full guide →</a></p></div>
+<section id="self-host"><div class="wrap grid2">
+  <div><h2>Open source. Run it yourself.</h2><p class="muted">One container, one folder. Set your password in docker-compose.yml, then start it. The app won't start without a password on a network, so a fresh install can't be left open by accident. Back up the data folder and you have everything.</p>
+  <div class="btns left"><a class="btn main" href="self-host.html">Read the guide</a><a class="btn" href="https://github.com/mlevine93/own-your-notes">View the code on GitHub</a></div></div>
   <pre>git clone https://github.com/mlevine93/own-your-notes.git
 cd own-your-notes
 docker compose up -d --build
@@ -119,33 +143,23 @@ docker compose up -d --build
 # open http://localhost:3000</pre>
 </div></section>
 
-<section id="pricing"><div class="wrap">
-  <h2>Pricing</h2>
-  <div class="price">
-    <div class="card pick"><h3>Self-host</h3><div class="big">Free</div><p class="muted">Everything, on your machine. Docker or Node.</p></div>
-    <div class="card"><h3>Hosted</h3><div class="big">Later</div><p class="muted">We run it for you with off-site backups, and you can still download your Markdown folder any time. Not built yet.</p></div>
-    <div class="card"><h3>Commercial license</h3><div class="big">Ask</div><p class="muted">For companies that want to change it and run it without sharing their changes under AGPL.</p></div>
-  </div>
-  <p style="margin-top:18px"><a class="more" href="pricing.html">Pricing details →</a></p>
-</div></section>
-
 <section id="faq"><div class="wrap intro">
-  <h2>Questions</h2>
+  <h2 class="center">Questions</h2>
   <details><summary>Is it really free?</summary><p>Yes. The code is AGPL-3.0. Self-hosting costs nothing but your own computer or server.</p></details>
   <details><summary>What happens to my notes if you stop working on this?</summary><p>You keep the Markdown folder and the database file. Both open without this app.</p></details>
   <details><summary>Does it import my Notion databases?</summary><p>Yes, from Notion's Markdown &amp; CSV or HTML export, as tables with typed columns. Formulas and rollups come across as text for now.</p></details>
   <details><summary>Can my team use it?</summary><p>Not yet. Today it's one person, one password. Multi-user is on the roadmap.</p></details>
 </div></section>
 
-<section><div class="wrap"><div class="cta">
+<section class="cta"><div class="wrap">
   <h2>Keep your notes for the next ten years.</h2>
-  <p class="muted">Import your Notion workspace and see everything come across.</p>
   <div class="btns"><a class="btn main" href="notion.html">Import from Notion, free</a></div>
-</div></div></section>
+  <p class="small">Your Notion workspace stays where it is. Import a copy and see what comes across.</p>
+</div></section>
 </main>
-<footer><div class="wrap cols">
-  <div><p style="margin:0 0 6px"><b style="color:var(--ink)">Own Your Notes</b>. Open source, AGPL-3.0.</p><p style="margin:0">Built by Mack Levine with AI. Want a tool like this for your business? <a href="https://macklevine.co">Get in touch</a></p></div>
-  <nav aria-label="Footer"><a href="index.html">Home</a><a href="notion.html">Switch from Notion</a><a href="self-host.html">Self-host</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">Source code</a></nav>
+<footer><div class="wrap">
+  <p>Made by Mack Levine. <a href="https://macklevine.co">Get in touch</a></p>
+  <p><a href="notion.html">Notion alternative</a><a href="self-host.html">Self-hosting guide</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a><a href="https://ownyouremail.io">Own Your Email</a></p>
 </div></footer>
 </body>
 </html>

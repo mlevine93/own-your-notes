@@ -27,6 +27,22 @@ const css = fs.readFileSync(path.join(root, 'style.css'), 'utf8');
 if (/box-shadow|text-shadow|gradient\(/i.test(css)) fail('style.css has a shadow or gradient (banned by the Own Your look)');
 const pages = fs.readdirSync(root).filter((f) => f.endsWith('.html'));
 
+// Slop guard (same list as Mack's site, from his outreach slop test): banned words and em dashes in visible copy.
+const BANNED = [
+  /\bI hope (this|you)\b/i, /\bwanted to reach out\b/i, /\bcame across\b/i, /\bquick question\b/i,
+  /\breach(ing)? out\b/i, /\bcircle back\b/i, /\btouch base\b/i, /\bleverag(e|es|ed|ing)\b/i, /\butiliz/i,
+  /\bsolutions?\b/i, /\bI'?d love to\b/i, /\bexcited to\b/i, /\bsynerg/i, /\balign(s|ed|ment)?\b/i,
+  /\bunlock(s|ed|ing)?\b/i, /\bsuperpower/i, /\bgame[- ]changer/i, /\bseamless/i, /\bempower/i, /\bunleash/i,
+  /\belevate/i, /\brevolutioni[sz]e/i, /\bcutting[- ]edge\b/i, /\bdelve\b/i, /\bAI-powered\b/i, /\bblazing/i,
+  /\bworld[- ]class\b/i, /\bnext[- ]gen/i, /\brobust\b/i, /\beffortless/i, /—|&mdash;/,
+];
+for (const f of pages) {
+  const src = fs.readFileSync(path.join(root, f), 'utf8');
+  const attrs = [...src.matchAll(/\b(?:alt|title|aria-label|content)="([^"]*)"/g)].map((m) => m[1]);
+  const text = src.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, '\n') + '\n' + attrs.join('\n');
+  for (const line of text.split('\n')) for (const re of BANNED) { const m = line.match(re); if (m) fail(`${f}: slop "${m[0]}" in: ${line.trim().slice(0, 100)}`); }
+}
+
 const b = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome' });
 for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }]]) {
   const ctx = await b.newContext(opts);
