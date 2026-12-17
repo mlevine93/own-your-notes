@@ -5,7 +5,13 @@ import { BadRequest, NotFound, type Store } from './store.js';
 import { askedWorkspace } from './routes.js';
 import { recordInbox } from './comments.js';
 
-export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string) {
+export type InviteMail = { email: string; path: string; by: string; workspace: string; pageTitle: string | null };
+export type TeamHooks = {
+  /** Emails an invite (Node side, only when the server can send email). */
+  invited?: (inv: InviteMail) => Promise<{ emailed: boolean; error?: string }>;
+};
+
+export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string, hooks: TeamHooks = {}) {
   const access = new Access(store);
   const wsRole = (c: Context, wsId: string) => {
     const r = access.memberRole(wsId, me(c));
@@ -16,6 +22,12 @@ export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string) 
     const r = wsRole(c, wsId);
     if (r !== 'owner' && r !== 'admin') throw new Forbidden('Only workspace owners and admins can do that.');
     return r;
+  };
+  /** Emails the invite when it names an email and the server can send; the answer says what happened. */
+  const mailInvite = async (inv: { path: string }, email: unknown, by: string, wsId: string, pageId?: string) => {
+    if (!hooks.invited || typeof email !== 'string' || !email.trim()) return {};
+    const r = await hooks.invited({ email: email.trim(), path: inv.path, by, workspace: access.workspace(wsId)?.name ?? '', pageTitle: pageId ? store.row(pageId)?.title ?? '' : null });
+    return { emailed: r.emailed, ...(r.error ? { emailError: r.error } : {}) };
   };
   const needAccounts = () => {
     if (!access.accountsOn()) throw new BadRequest('Turn on accounts first (Settings, People): people need a way to sign in.');
@@ -65,7 +77,7 @@ export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string) 
     return c.json({ ok: true });
   });
 
-  // ----- invite links (copied and sent by you; the app sends no email) -----
+  // ----- invite links (emailed when the server can send email; otherwise copied and sent by you) -----
   app.get('/api/workspaces/:ws/invites', (c) => {
     admin(c, c.req.param('ws'));
     return c.json(access.invites(c.req.param('ws')));
@@ -77,7 +89,8 @@ export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string) 
     const b: any = await c.req.json().catch(() => ({}));
     const role = b.role === 'admin' ? 'admin' : 'member';
     if (role === 'admin' && mine !== 'owner' && mine !== 'admin') throw new Forbidden('Only owners and admins can invite admins.');
-    return c.json(await access.createInvite({ workspaceId: id, role, createdBy: me(c), email: b.email || null }), 201);
+    const inv = await access.createInvite({ workspaceId: id, role, createdBy: me(c), email: b.email || null });
+    return c.json({ ...inv, ...(await mailInvite(inv, b.email, me(c), id)) }, 201);
   });
   app.delete('/api/workspaces/:ws/invites/:id', (c) => {
     admin(c, c.req.param('ws'));
@@ -214,6 +227,6 @@ export function teamRoutes(app: Hono, store: Store, me: (c: Context) => string) 
     }
     const wsMine = access.memberRole(row.workspace_id, me(c));
     const inv = await access.createInvite({ workspaceId: row.workspace_id, role: 'guest', createdBy: me(c), pageId: id, pageRole: role, email: b.email });
-    return c.json({ shared: false, invite: inv, note: wsMine === 'guest' ? 'guest' : undefined }, 201);
+    return c.json({ shared: false, invite: inv, note: wsMine === 'guest' ? 'guest' : undefined, ...(await mailInvite(inv, b.email, me(c), row.workspace_id, id)) }, 201);
   });
 }

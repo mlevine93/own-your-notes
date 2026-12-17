@@ -53,6 +53,8 @@ export interface HostOptions {
   appOptions?: Partial<AppOptions>;
   /** Sign-ups allowed per address per hour. */
   signupsPerHour?: number;
+  /** Tests only: how TXT records are looked up for custom domains. */
+  resolveTxt?: (name: string) => Promise<string[][]>;
 }
 
 interface Open {
@@ -72,7 +74,7 @@ const READ_ONLY = 'Your plan has ended, so your notes are read-only. Nothing was
  */
 export function readOnlyAllowed(path: string): boolean {
   if (['/api/login', '/api/logout', '/api/password/forgot', '/mcp', '/oauth/token', '/oauth/register', '/oauth/authorize', '/oauth/revoke'].includes(path)) return true;
-  return /^\/api\/password\/reset\/[^/]+$/.test(path);
+  return /^\/api\/password\/reset\/[^/]+$/.test(path) || /^\/mail\/unsubscribe\/[^/]+\/[^/]+$/.test(path);
 }
 
 export function createHost(opts: HostOptions) {
@@ -81,6 +83,8 @@ export function createHost(opts: HostOptions) {
   fs.mkdirSync(tenantsDir, { recursive: true });
   const scheme = opts.scheme ?? 'https';
   const domain = opts.domain.toLowerCase();
+  /** The service's domain without a port, for comparing with customers' own domains. */
+  const domainHost = domain.replace(/:\d+$/, '');
   const idleMs = opts.idleMs ?? 10 * 60_000;
   const rootUrl = `${scheme}://${domain}`;
   const urlOf = (slug: string) => `${scheme}://${slug}.${domain}`;
@@ -114,6 +118,20 @@ export function createHost(opts: HostOptions) {
       publicUrl: urlOf(slug),
       password: undefined,
       readOnly: () => (accessFor(control.get(slug)?.status ?? 'pending') === 'read' ? READ_ONLY : null),
+      // Customers prove a domain is theirs with a DNS TXT record; one customer per domain.
+      customDomains: {
+        requireDns: true,
+        check: (d) => {
+          if (d === domainHost || d.endsWith('.' + domainHost)) throw new BadRequest('That’s one of our own addresses. Use a domain you own, like notes.example.com.');
+          const owner = control.domainSlug(d);
+          if (owner && owner !== slug) throw new BadRequest('That domain is already connected to another account.');
+        },
+        claim: (d) => {
+          if (!control.claimDomain(d, slug)) throw new BadRequest('That domain is already connected to another account.');
+        },
+        release: (d) => control.releaseDomain(d, slug),
+      },
+      ...(opts.resolveTxt ? { resolveTxt: opts.resolveTxt } : {}),
       aiTopup: topupOn ? { price: opts.stripe!.aiTopupLabel ?? '$5', addsUsd: opts.stripe!.aiTopupAddsUsd ?? 4, start: (userId) => topupCheckout(slug, userId) } : undefined,
     });
 
@@ -208,6 +226,13 @@ export function createHost(opts: HostOptions) {
 
   root.get('/', (c) => c.html(signupPage({ domain, open: signupsOpen(), yearly: !!opts.stripe?.priceYearly, trialDays: opts.stripe?.trialDays ?? 14, free: !stripe && !!opts.freeSignups })));
   root.get('/api/hosted/health', (c) => c.json({ ok: true, open: open.size }));
+  // Caddy's on-demand TLS asks here before getting a certificate for a customer's own domain.
+  root.get('/api/hosted/domain-allowed', (c) => {
+    const d = String(c.req.query('domain') ?? '').toLowerCase();
+    const slug = control.domainSlug(d);
+    const row = slug ? control.get(slug) : undefined;
+    return row && accessFor(row.status) !== 'none' ? c.text('ok') : c.text('not connected here', 404);
+  });
   root.get('/api/hosted/check', (c) => {
     const r = checkSlug(c.req.query('slug'));
     if ('error' in r) return c.json({ available: false, error: r.error });
@@ -387,9 +412,36 @@ export function createHost(opts: HostOptions) {
     }
   }
 
+  /** A customer's own domain: only their published page answers there, read-only. */
+  async function serveDomain(host: string, req: Request): Promise<Response | null> {
+    const slug = control.domainSlug(host);
+    const row = slug ? control.get(slug) : undefined;
+    if (!slug || !row) return null;
+    if (accessFor(row.status) === 'none') return html(404, tenantMessagePage('Not found', 'Nothing is published here.', rootUrl, 'Own Your Notes'));
+    const o = await tenant(slug);
+    o.inflight++;
+    try {
+      return await o.t.domainFetch(req);
+    } finally {
+      o.inflight--;
+      o.lastUsed = Date.now();
+    }
+  }
+
   async function fetchFn(req: Request): Promise<Response> {
-    const slug = slugOf(new URL(req.url).host);
-    if (slug === null) return json(404, { error: 'Unknown address' });
+    const host = new URL(req.url).host;
+    const slug = slugOf(host);
+    if (slug === null) {
+      const bare = host.toLowerCase().replace(/:\d+$/, '');
+      try {
+        const r = await serveDomain(bare, req);
+        if (r) return r;
+      } catch (e) {
+        console.error(`[hosted] domain ${bare}:`, e);
+        return json(500, { error: 'Something went wrong on the server.' });
+      }
+      return json(404, { error: 'Unknown address' });
+    }
     if (slug === '') return root.fetch(req);
     try {
       return await serveTenant(slug, req);

@@ -27,7 +27,9 @@ import { Throttle } from './throttle.js';
 import { createMailer } from './mail.js';
 import { Oidc, type OidcConfig } from './oidc.js';
 import { PasswordResets, RESET_HOURS, Sessions, hashPassword, verifyPassword, checkPassword, cookieValue, SESSION_COOKIE, SESSION_DAYS } from './auth.js';
-import { PublicPages, PUB_CSS, pubHeaders } from './publish-html.js';
+import { PublicPages, PUB_CSS, pubHeaders, esc, notFoundPage } from './publish-html.js';
+import { checkDomain, verifyName, verifyValue, type Published } from './publish.js';
+import dns from 'node:dns';
 import { Tokens, parseScopes } from './api/tokens.js';
 import { apiV1 } from './api/v1.js';
 import { mcpRoutes } from './api/mcp.js';
@@ -45,8 +47,14 @@ export type AppOptions = {
    * Needed for Claude / ChatGPT sign-in (OAuth). Without it the address is taken from each request.
    */
   publicUrl?: string;
-  /** Optional SMTP server for password reset emails, e.g. smtps://user:pass@smtp.example.com:465 */
+  /** Optional SMTP server for email (resets, invites, notices), e.g. smtps://user:pass@smtp.example.com:465 */
   smtpUrl?: string;
+  /** Optional Resend API key; used instead of SMTP when both are set. */
+  resendKey?: string;
+  /** Tests only: a stand-in for api.resend.com. */
+  resendUrl?: string;
+  /** Postal address for the email footer (OYN_MAIL_ADDRESS). */
+  mailAddress?: string;
   /** map view tiles; default from OYN_MAP_TILES / OYN_MAP_ATTRIBUTION, else OpenStreetMap */
   map?: MapConfig;
   mailFrom?: string;
@@ -62,6 +70,21 @@ export type AppOptions = {
   aiTopup?: AiTopup;
   /** Hosted: returns why changes are paused (plan ended), else null. Connectors can still read. */
   readOnly?: () => string | null;
+  /**
+   * Custom domains for published pages. Self-hosted: a domain answers as soon as the server admin
+   * connects it (they control the server and the DNS). Hosted: the customer proves the domain with a
+   * DNS TXT record first, and the host keeps one list across customers.
+   */
+  customDomains?: {
+    requireDns?: boolean;
+    /** Throws a BadRequest if this domain can't be used here (hosted: the service's own, or another customer's). */
+    check?: (domain: string) => void;
+    /** The DNS check passed: reserve the domain for this customer (throws if someone else has it). */
+    claim?: (domain: string) => void;
+    release?: (domain: string) => void;
+  };
+  /** Tests only: how TXT records are looked up. */
+  resolveTxt?: (name: string) => Promise<string[][]>;
 };
 
 export function createApp(opts: AppOptions) {
@@ -100,12 +123,16 @@ export function createApp(opts: AppOptions) {
   const access = new Access(store);
   const sessions = new Sessions(db);
   const resets = new PasswordResets(db);
-  const mailer = createMailer(opts.smtpUrl, opts.mailFrom);
+  const mailer = createMailer({ smtpUrl: opts.smtpUrl, resendKey: opts.resendKey, resendUrl: opts.resendUrl, from: opts.mailFrom, postalAddress: opts.mailAddress, publicUrl: opts.publicUrl });
+  const pubBase = opts.publicUrl ? opts.publicUrl.replace(/\/+$/, '') : '';
+  // One-click "stop these emails" links: signed with the server's key, so nobody can turn off someone else's.
+  const unsubSig = (userId: string) => createHmac('sha256', secret).update(`unsubscribe:${userId}`).digest('base64url');
+  const unsubscribeUrl = (userId: string) => `${pubBase}/mail/unsubscribe/${encodeURIComponent(userId)}/${unsubSig(userId)}`;
   // Reset emails need a fixed public address, so a forged Host header can't point the link elsewhere.
   const mailResets = mailer.configured && !!opts.publicUrl;
   const oidc = opts.oidc && opts.publicUrl ? new Oidc(opts.oidc, opts.publicUrl, opts.oidcFetch) : null;
   if (opts.oidc && !opts.publicUrl) console.log('OYN_OIDC_ISSUER is set but OYN_PUBLIC_URL is not: sign-in with an outside provider stays off until you set the public address.');
-  if (mailer.configured && !opts.publicUrl) console.log('OYN_SMTP_URL is set but OYN_PUBLIC_URL is not: reset emails stay off until you set the public address.');
+  if (mailer.configured && !opts.publicUrl) console.log('Email is set up but OYN_PUBLIC_URL is not: emails stay off until you set the public address (links in them need it).');
   // Before accounts are turned on, the app works as it always did: one owner, guarded by
   // OYN_PASSWORD if set (else only reachable from this computer). After, everyone signs in.
   const legacyOk = (cookieHeader?: string) => !opts.password || verify(cookieValue(cookieHeader, 'oyn'));
@@ -129,9 +156,11 @@ export function createApp(opts: AppOptions) {
       if (!page) return;
       const actor = e.actorId ? access.user(e.actorId)?.name ?? 'Someone' : 'Someone';
       const title = page.title || 'Untitled';
-      const link = `${opts.publicUrl!.replace(/\/+$/, '')}/p/${page.id}`;
-      const text = [`${actor} ${Comments.what(e.kind)} “${title}”.`, e.snippet ? `\n“${e.snippet}”` : '', `\nOpen it: ${link}`, '\nYou get these because email notices are on for your account. Turn them off under People > Your account.'].join('\n');
-      mailer.send(u.email, `${actor} ${Comments.what(e.kind)} “${title}”`, text).catch((err) => console.error('Could not email a notice:', (err as Error).message));
+      const link = `${pubBase}/p/${page.id}`;
+      const text = [`${actor} ${Comments.what(e.kind)} “${title}”.`, e.snippet ? `\n“${e.snippet}”` : '', `\nOpen it: ${link}`, '\nYou can also turn these off under People > Your account.'].join('\n');
+      mailer
+        .send({ to: u.email, subject: `${actor} ${Comments.what(e.kind)} “${title}”`, text, kind: 'notice', unsubscribeUrl: unsubscribeUrl(u.id) })
+        .catch((err) => console.error('Could not email a notice:', (err as Error).message));
     });
   }
   const collab = new Collab(
@@ -144,6 +173,40 @@ export function createApp(opts: AppOptions) {
 
   const app = new Hono();
   const tokens = new Tokens(db);
+
+  // ----- published pages on their own domain (notes.example.com shows one published page and its subpages) -----
+  // Only the published content answers there: no app, no API, no sign-in.
+  const pub = new PublicPages(store);
+  const hostOnly = (h?: string | null) => (h ?? '').trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+  const publicHost = opts.publicUrl ? new URL(opts.publicUrl).hostname.toLowerCase() : '';
+  const domainPage = (host: string): Published | null => (host && host !== publicHost && host.includes('.') ? pub.publisher.byDomain(host) : null);
+  const domainApp = new Hono<{ Variables: { pub: Published } }>();
+  domainApp.use('*', async (c, next) => {
+    const p = domainPage(hostOnly(c.req.header('host') || new URL(c.req.url).host));
+    if (!p) return c.body(notFoundPage(), 404, pubHeaders(false));
+    if (c.req.method !== 'GET' && c.req.method !== 'HEAD') return c.text('Not found', 404);
+    c.set('pub', p);
+    await next();
+  });
+  domainApp.get('/pub/site.css', (c) => c.body(PUB_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' }));
+  domainApp.get('/robots.txt', (c) => c.text(c.get('pub').indexable ? 'User-agent: *\nAllow: /\n' : 'User-agent: *\nDisallow: /\n', 200, { 'Cache-Control': 'no-cache' }));
+  domainApp.get('/files/:id/:name', (c) => {
+    if (!pub.fileAllowed(c.get('pub').slug, c.req.param('id'))) return c.text('Not found', 404, { 'Cache-Control': 'no-store' });
+    return sendFile(c, c.req.param('id'), 'public, max-age=60');
+  });
+  domainApp.get('/:pageId?', async (c) => {
+    const id = c.req.param('pageId');
+    if (id !== undefined && !/^[0-9a-f-]{36}$/.test(id)) return c.body(notFoundPage(), 404, pubHeaders(false));
+    const r = await pub.render(c.get('pub').slug, id, '');
+    return c.body(r.html, r.status, pubHeaders(r.indexable));
+  });
+  domainApp.all('*', (c) => c.body(notFoundPage(), 404, pubHeaders(false)));
+  /** Serves a request for a connected domain (404 if the domain isn't connected here). The hosted service calls this directly. */
+  const domainFetch = (req: Request) => domainApp.fetch(req);
+  app.use('*', async (c, next) => {
+    if (domainPage(hostOnly(c.req.header('host') || new URL(c.req.url).host))) return domainApp.fetch(c.req.raw, c.env);
+    return next();
+  });
   /** Public address of this server, without a trailing slash. */
   const baseUrl = (c: Context) => {
     if (opts.publicUrl) return opts.publicUrl.replace(/\/+$/, '');
@@ -334,14 +397,38 @@ export function createApp(opts: AppOptions) {
     const u = typeof b.email === 'string' && access.accountsOn() ? access.userByEmail(b.email) : undefined;
     if (u && !u.disabled_at && u.email) {
       const { token } = resets.create(u.id, null);
-      const link = `${opts.publicUrl!.replace(/\/+$/, '')}/reset/${token}`;
+      const link = `${pubBase}/reset/${token}`;
       await mailer
-        .send(u.email, 'Reset your Own Your Notes password', `Hi ${u.name},\n\nSomeone asked to reset your password. Open this link to pick a new one (it works once, for ${RESET_HOURS} hours):\n\n${link}\n\nIf it wasn't you, ignore this email. Your password stays the same.\n`)
+        .send({ to: u.email, kind: 'reset', subject: 'Reset your Own Your Notes password', text: `Hi ${u.name},\n\nSomeone asked to reset your password. Open this link to pick a new one (it works once, for ${RESET_HOURS} hours):\n\n${link}\n\nIf it wasn't you, ignore this email. Your password stays the same.\n` })
         .catch((e) => console.error('Could not send the reset email:', (e as Error).message));
     }
     // Same answer either way, so nobody can find out which emails have accounts.
     return c.json({ mail: true });
   });
+  // ----- "stop these emails" (the link at the bottom of every notice, and mail apps' Unsubscribe button) -----
+  const unsubUser = (c: Context) => {
+    const id = c.req.param('uid') ?? '';
+    const good = Buffer.from(unsubSig(id));
+    const got = Buffer.from(c.req.param('sig') ?? '');
+    return good.length === got.length && timingSafeEqual(good, got) ? access.user(id) : undefined;
+  };
+  const unsubPage = (title: string, body: string, form = '') =>
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><link rel="stylesheet" href="/pub/site.css"></head><body><main class="content" style="max-width:520px;margin:64px auto;padding:0 20px"><h1>${esc(title)}</h1><p>${esc(body)}</p>${form}</main></body></html>`;
+  const unsubHeaders = { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'", 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
+  // Opening the link only asks: link checkers in mail apps open links on their own.
+  app.get('/mail/unsubscribe/:uid/:sig', (c) => {
+    const u = unsubUser(c);
+    if (!u) return c.body(unsubPage('Link not valid', 'This link doesn’t match any account here. You can turn email notices off under People > Your account.'), 404, unsubHeaders);
+    if (u.email_notify === 0) return c.body(unsubPage('You’re unsubscribed', `${u.email ?? 'This account'} gets no email notices. Turn them back on any time under People > Your account.`), 200, unsubHeaders);
+    return c.body(unsubPage('Stop email notices?', `${u.email ?? 'This account'} will stop getting emails about comments and mentions. Your inbox in the app still shows them.`, '<form method="post"><button type="submit">Stop email notices</button></form>'), 200, unsubHeaders);
+  });
+  app.post('/mail/unsubscribe/:uid/:sig', (c) => {
+    const u = unsubUser(c);
+    if (!u) return c.body(unsubPage('Link not valid', 'This link doesn’t match any account here.'), 404, unsubHeaders);
+    db.prepare('UPDATE users SET email_notify = 0 WHERE id = ?').run(u.id);
+    return c.body(unsubPage('You’re unsubscribed', `${u.email ?? 'This account'} gets no more email notices. Turn them back on any time under People > Your account.`), 200, unsubHeaders);
+  });
+
   app.get('/api/password/reset/:token', (c) => {
     const id = resets.check(c.req.param('token'));
     const u = id ? access.user(id) : undefined;
@@ -365,7 +452,7 @@ export function createApp(opts: AppOptions) {
     c.set('userId' as never, userId as never);
     await next();
   };
-  const open = new Set(['/api/session', '/api/login', '/api/logout', '/api/health']);
+  const open = new Set(['/api/session', '/api/login', '/api/logout', '/api/health', '/api/domains/allowed']);
   app.use('/api/*', async (c, next) => {
     if (open.has(c.req.path) || c.req.path.startsWith('/api/invites/') || c.req.path.startsWith('/api/password/') || c.req.path.startsWith('/api/oidc/')) return next();
     // The public API checks its own bearer tokens (see api/v1.ts).
@@ -433,14 +520,87 @@ export function createApp(opts: AppOptions) {
     return c.json({ ok: true });
   });
 
-  pageRoutes(app, store, {
+  const pages = pageRoutes(app, store, {
+    unpublishing: (id) => {
+      const p = pub.publisher.status(id);
+      if (p?.domain && p.domain_verified_at) opts.customDomains?.release?.(p.domain);
+    },
     userId: who,
     gen: (id) => collab.gen(id),
     refresh: (id) => collab.refresh(id),
     flush: (id) => collab.flush(id),
     beforeEmptyTrash: () => snapshots.take(),
   });
-  teamRoutes(app, store, who);
+  // ----- connect a domain to a published page -----
+  const requireDns = !!opts.customDomains?.requireDns;
+  const resolveTxt = opts.resolveTxt ?? ((name: string) => dns.promises.resolveTxt(name));
+  const domainAdmin = (c: Context) => {
+    if (!access.user(who(c))?.is_admin) throw new Forbidden('Only the person who runs this server can connect a domain.');
+  };
+  app.put('/api/pages/:id/publish/domain', async (c) => {
+    domainAdmin(c);
+    const id = c.req.param('id');
+    const b: any = await c.req.json().catch(() => ({}));
+    const domain = checkDomain(b.domain);
+    if (domain === publicHost || domain === hostOnly(c.req.header('host') || new URL(c.req.url).host)) throw new BadRequest('That’s this server’s own address. Pick another domain for the page, like notes.example.com.');
+    opts.customDomains?.check?.(domain);
+    const cur = pub.publisher.status(id);
+    if (!cur) throw new BadRequest('Publish the page first, then connect a domain.');
+    if (cur.domain && cur.domain !== domain && cur.domain_verified_at) opts.customDomains?.release?.(cur.domain);
+    pub.publisher.setDomain(id, domain, { verified: !requireDns });
+    return c.json(pages.pubStatus(id));
+  });
+  app.post('/api/pages/:id/publish/domain/check', async (c) => {
+    domainAdmin(c);
+    const id = c.req.param('id');
+    const cur = pub.publisher.status(id);
+    if (!cur?.domain) throw new BadRequest('Connect a domain first.');
+    if (cur.domain_verified_at) return c.json(pages.pubStatus(id));
+    const name = verifyName(cur.domain);
+    const want = verifyValue(cur.domain_token ?? '');
+    const found = await resolveTxt(name).then((rs) => rs.some((chunks) => chunks.join('').trim() === want), () => false);
+    if (!found) return c.json({ ...pages.pubStatus(id), check: `No TXT record named ${name} with the value ${want} yet. New DNS records can take up to an hour to show up.` });
+    opts.customDomains?.claim?.(cur.domain);
+    pub.publisher.markVerified(id);
+    return c.json(pages.pubStatus(id));
+  });
+  app.delete('/api/pages/:id/publish/domain', (c) => {
+    domainAdmin(c);
+    const id = c.req.param('id');
+    const cur = pub.publisher.status(id);
+    if (cur?.domain && cur.domain_verified_at) opts.customDomains?.release?.(cur.domain);
+    if (cur) pub.publisher.setDomain(id, null, { verified: false });
+    return c.json(pages.pubStatus(id));
+  });
+  // For HTTPS: Caddy's on-demand TLS asks here before getting a certificate (?domain=...). 200 = yes.
+  app.get('/api/domains/allowed', (c) => {
+    const d = hostOnly(c.req.query('domain'));
+    return d && (d === publicHost || domainPage(d)) ? c.text('ok') : c.text('not connected here', 404);
+  });
+
+  // Invites with an email address are emailed when the server can send email (at most 50 per person per hour).
+  const invitesSent = new Map<string, number[]>();
+  teamRoutes(app, store, who, {
+    invited: mailResets
+      ? async (inv) => {
+          const hour = Date.now() - 3600_000;
+          const recent = (invitesSent.get(inv.by) ?? []).filter((t) => t > hour);
+          if (recent.length >= 50) return { emailed: false, error: 'You’ve emailed 50 invites in the last hour. Copy this link and send it yourself.' };
+          recent.push(Date.now());
+          invitesSent.set(inv.by, recent);
+          const inviter = access.user(inv.by)?.name || 'Someone';
+          const what = inv.pageTitle !== null ? `the page “${inv.pageTitle || 'Untitled'}”` : inv.workspace ? `the ${inv.workspace} workspace` : 'their workspace';
+          const text = `Hi,\n\n${inviter} invited you to ${what} on Own Your Notes.\n\nOpen this link to join (it works once, for 7 days, and only for ${inv.email}):\n\n${pubBase}${inv.path}\n`;
+          try {
+            await mailer.send({ to: inv.email, kind: 'invite', subject: `${inviter} invited you to ${what}`, text, replyTo: access.user(inv.by)?.email ?? undefined });
+            return { emailed: true };
+          } catch (e) {
+            console.error('Could not email an invite:', (e as Error).message);
+            return { emailed: false, error: 'The email didn’t go out. Copy this link and send it yourself.' };
+          }
+        }
+      : undefined,
+  });
   // A token or app sign-in acts as its person: same pages, same roles. A disabled or removed person's tokens reach nothing.
   const apiAccess = {
     role: (userId: string, pageId: string) => {
@@ -522,7 +682,6 @@ export function createApp(opts: AppOptions) {
   });
 
   // ----- published pages: public, read-only, no sign-in (outside /api and /files, so the guard never sees them) -----
-  const pub = new PublicPages(store);
   app.get('/pub/site.css', (c) => c.body(PUB_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' }));
   app.get('/pub/:slug/files/:id/:name', (c) => {
     if (!pub.fileAllowed(c.req.param('slug'), c.req.param('id'))) return c.text('Not found', 404, { 'Cache-Control': 'no-store' });
@@ -713,5 +872,5 @@ export function createApp(opts: AppOptions) {
     await mirror.stop();
     db.close();
   };
-  return { app, store, files, mirror, snapshots, db, collab, tokens, access, close };
+  return { app, store, files, mirror, snapshots, db, collab, tokens, access, domainFetch, close };
 }

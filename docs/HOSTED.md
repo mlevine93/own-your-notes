@@ -75,12 +75,42 @@ Not backed up: `secret.key` (sign-in cookies; people sign in again after a resto
 | `OYN_BACKUP_S3_ENDPOINT`, `OYN_BACKUP_S3_BUCKET`, `OYN_BACKUP_S3_KEY_ID`, `OYN_BACKUP_S3_SECRET` | Off-site backup bucket. R2 endpoint: `https://<account id>.r2.cloudflarestorage.com`. |
 | `OYN_BACKUP_HOUR_UTC` | When the nightly job runs. Default 7 (2 or 3 AM US Eastern). |
 | `OYN_AI_MANAGED`, `OYN_ANTHROPIC_API_KEY`, `OYN_AI_MODEL`, `OYN_AI_MONTHLY_LIMIT_USD` | AI included in the plan, see SELF-HOSTING.md. |
-| `OYN_SMTP_URL`, `OYN_MAIL_FROM` | Password reset emails, for every customer. |
+| `OYN_RESEND_API_KEY` (or `OYN_SMTP_URL`), `OYN_MAIL_FROM` | Email for every customer: password resets, invites, notices. Resend wins if both are set. `OYN_MAIL_FROM` must be on a domain verified in Resend. |
+| `OYN_MAIL_ADDRESS` | Postal address in every email's footer (CAN-SPAM). Set it before sending to customers. |
 | `OYN_MAP_TILES`, `OYN_MAP_ATTRIBUTION` | Map view tiles. Set these (or `off`) before opening to customers: OpenStreetMap's free tile server is not for heavy use ([policy](https://operations.osmfoundation.org/policies/tiles/)), and a paid service doesn't count as light. |
 
 The program listens on `OYN_HOST` (default 127.0.0.1) and `PORT`. Put a proxy that handles HTTPS
 for the domain and every subdomain (a wildcard certificate) in front of it, for example Caddy with
 a DNS challenge. Keep `X-Forwarded-For` set by that proxy: sign-up limits use its last entry.
+
+### Customers' own domains
+
+A customer can show a published page on their own domain (`docs.acme.org`). In the Publish panel they type the
+domain, then add two DNS records: a TXT record `_own-your-notes.docs.acme.org` with the value the panel shows
+(proof the domain is theirs), and a CNAME to their `<slug>.<domain>` address. "Check DNS" looks up the TXT record;
+once it matches, the domain is theirs in `control.db` (`custom_domains`, one customer per domain) and only their
+published page answers there. A claim that never passes the check blocks nobody: the first customer to prove the
+domain gets it. Unpublishing or disconnecting frees it. Ended plans keep serving published pages read-only, like the
+rest of their notes; unpaid sign-ups never do.
+
+For HTTPS, Caddy can get certificates on demand and ask the service first:
+
+```
+{
+    on_demand_tls {
+        ask http://localhost:3000/api/hosted/domain-allowed
+    }
+}
+https:// {
+    tls {
+        on_demand
+    }
+    reverse_proxy localhost:3000
+}
+```
+
+(Keep the wildcard site block for `*.<domain>` above it.) `domain-allowed` says yes only for verified customer
+domains. Tested with a stand-in DNS answer, not real DNS or Caddy.
 
 ## Load test
 

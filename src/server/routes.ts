@@ -2,7 +2,7 @@
 // preview (src/demo) serves the exact same API from the same code.
 import type { Context, Hono } from 'hono';
 import { Store, NotFound, BadRequest, type Column } from './store.js';
-import { Publisher } from './publish.js';
+import { Publisher, verifyName, verifyValue } from './publish.js';
 import { Access, Forbidden, atLeast, type Role } from './access.js';
 import { commentRoutes } from './comment-routes.js';
 
@@ -14,6 +14,8 @@ export type RouteHooks = {
   beforeEmptyTrash: () => unknown;
   /** May this request publish or unpublish the page? Defaults to yes (one user per server today). */
   canPublish?: (c: Context, pageId: string) => boolean;
+  /** Called before a page is unpublished (frees its custom domain in hosted mode). */
+  unpublishing?: (pageId: string) => unknown;
   /** Who is asking. Without accounts (and in the preview) it's always the one owner. */
   userId?: (c: Context) => string;
 };
@@ -40,7 +42,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     if (method === 'GET' || method === 'HEAD') need = 'view';
     else if (sub === '/favorite' || sub === '/duplicate' || sub === '/follow') need = 'view';
     else if (sub.startsWith('/comments')) need = 'comment';
-    else if (sub === '/publish' || sub.startsWith('/sharing')) need = 'full';
+    else if (sub === '/publish' || sub.startsWith('/publish/') || sub.startsWith('/sharing')) need = 'full';
     c.set('role' as never, access.need(me(c), id, need) as never);
     return next();
   });
@@ -270,7 +272,15 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
   const pubStatus = (id: string) => {
     const p = publisher.status(id);
     return p
-      ? { published: true, slug: p.slug, url: `/pub/${p.slug}`, subpages: p.subpages, indexable: p.indexable, published_at: p.published_at }
+      ? {
+          published: true,
+          slug: p.slug,
+          url: `/pub/${p.slug}`,
+          subpages: p.subpages,
+          indexable: p.indexable,
+          published_at: p.published_at,
+          domain: p.domain ? { name: p.domain, verified: !!p.domain_verified_at, txtName: verifyName(p.domain), txtValue: verifyValue(p.domain_token ?? '') } : null,
+        }
       : { published: false };
   };
   const mayPublish = (c: Context, id: string) => {
@@ -295,6 +305,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     const id = c.req.param('id');
     if (!store.row(id)) throw new NotFound('Page not found');
     if (hooks.canPublish && !hooks.canPublish(c, id)) return c.json({ error: 'You need full access to this page to unpublish it.' }, 403);
+    hooks.unpublishing?.(id);
     publisher.unpublish(id);
     return c.json(pubStatus(id));
   });
@@ -317,6 +328,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     store.setViews(c.req.param('id'), b.views);
     return c.json({ ok: true });
   });
+  return { pubStatus, publisher };
 }
 
 export { NotFound, BadRequest };

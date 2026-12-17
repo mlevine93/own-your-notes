@@ -355,6 +355,14 @@ export const MIGRATIONS: string[] = [
   -- Email about inbox items (only sent when the server has email set up).
   ALTER TABLE users ADD COLUMN email_notify INTEGER NOT NULL DEFAULT 1;
   `,
+  `
+  -- A published page can also be served on its own domain (notes.example.com). The domain answers
+  -- only once verified: right away on a self-hosted server, after a DNS check in hosted mode.
+  ALTER TABLE published ADD COLUMN domain TEXT COLLATE NOCASE;
+  ALTER TABLE published ADD COLUMN domain_token TEXT;
+  ALTER TABLE published ADD COLUMN domain_verified_at INTEGER;
+  CREATE UNIQUE INDEX published_domain ON published(domain) WHERE domain IS NOT NULL;
+  `,
 ];
 
 export function migrate(db: Migratable) {

@@ -30,10 +30,14 @@ export class PublicPages {
   }
 
   /** Full HTML for a public page, or a 404 page. */
-  async render(slug: string, subPageId?: string): Promise<{ status: 200 | 404; html: string; indexable: boolean }> {
+  /**
+   * `base` is where the published page lives: /pub/<slug> on this server, or '' on its own domain
+   * (then the page is at / and pages inside at /<id>).
+   */
+  async render(slug: string, subPageId?: string, base?: string): Promise<{ status: 200 | 404; html: string; indexable: boolean }> {
     const r = this.publisher.resolve(slug, subPageId);
     if (!r) return { status: 404, html: notFoundPage(), indexable: false };
-    return { status: 200, html: await this.page(r), indexable: r.pub.indexable };
+    return { status: 200, html: await this.page(r, base ?? `/pub/${r.pub.slug}`), indexable: r.pub.indexable };
   }
 
   /** May this file be downloaded through this public link? */
@@ -42,11 +46,10 @@ export class PublicPages {
     return !!r && this.publisher.fileAllowed(r.pub, fileId);
   }
 
-  private links(pub: Published, ids: Set<string>): PublicLinks {
-    const base = `/pub/${pub.slug}`;
+  private links(pub: Published, ids: Set<string>, base: string): PublicLinks {
     const allowedFiles = new Map<string, boolean>();
     return {
-      page: (id: string) => (ids.has(id) ? (id === pub.page_id ? base : `${base}/${id}`) : undefined),
+      page: (id: string) => (ids.has(id) ? (id === pub.page_id ? base || '/' : `${base}/${id}`) : undefined),
       file: (id: string, name: string) => {
         if (!allowedFiles.has(id)) allowedFiles.set(id, this.publisher.fileAllowed(pub, id, ids));
         return allowedFiles.get(id) ? `${base}/files/${id}/${encodeURIComponent(name)}` : undefined;
@@ -60,10 +63,10 @@ export class PublicPages {
     };
   }
 
-  private async page(r: Resolved): Promise<string> {
+  private async page(r: Resolved, base: string): Promise<string> {
     const { pub, page, trail } = r;
     const ids = this.publisher.pageIds(pub);
-    const links = this.links(pub, ids);
+    const links = this.links(pub, ids, base);
     const full = this.store.get(page.id);
     const blocks = publicBlocks(full.content as Block[], links);
     const body = blocks.length ? await blocksHtml(blocks) : '';
