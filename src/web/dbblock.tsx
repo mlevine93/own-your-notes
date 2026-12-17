@@ -59,7 +59,7 @@ function isolate(host: HTMLElement) {
  * it, so its events are handled there first and then stopped at the box (see isolate) before the
  * editor sees them; with one shared root, stopping them would also stop the database's own handlers.
  */
-function DbBlockHost({ dbId }: { dbId: string }) {
+function DbBlockHost({ dbId, viewId }: { dbId: string; viewId: string }) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = host.current;
@@ -69,7 +69,7 @@ function DbBlockHost({ dbId }: { dbId: string }) {
     inner.className = 'dbblock-inner';
     el.appendChild(inner);
     const root = createRoot(inner);
-    root.render(<DbBlockBody dbId={dbId} />);
+    root.render(<DbBlockBody dbId={dbId} viewId={viewId} />);
     return () => {
       off();
       // Unmounting a root while React renders the editor's root warns; wait a tick.
@@ -78,19 +78,20 @@ function DbBlockHost({ dbId }: { dbId: string }) {
         inner.remove();
       });
     };
-  }, [dbId]);
+  }, [dbId, viewId]);
   return <div ref={host} className={`dbblock ${DRAG_EXCLUSION_CLASSNAME}`} contentEditable={false} data-dbblock={dbId} />;
 }
 
-function DbBlockBody({ dbId }: { dbId: string }) {
+/** viewId: the view this block opens on (a linked view of a database from Notion shows its own view). */
+function DbBlockBody({ dbId, viewId }: { dbId: string; viewId?: string }) {
   const { tree, loaded } = useCtx();
   const db = tree.find((t) => t.id === dbId && t.kind === 'database');
   if (!loaded) return <p className="muted small dbblock-note">Loading database…</p>;
-  if (!db) return <Missing dbId={dbId} />;
-  return <Shown id={db.id} title={db.title} icon={db.icon} />;
+  if (!db) return <Missing dbId={dbId} viewId={viewId} />;
+  return <Shown id={db.id} title={db.title} icon={db.icon} viewId={viewId} />;
 }
 
-function Shown({ id, title, icon }: { id: string; title: string; icon: string | null }) {
+function Shown({ id, title, icon, viewId }: { id: string; title: string; icon: string | null; viewId?: string }) {
   const { tree, onTreeChange } = useCtx();
   const open = `/p/${id}`;
   return (
@@ -107,13 +108,13 @@ function Shown({ id, title, icon }: { id: string; title: string; icon: string | 
         {icon && <span aria-hidden="true">{icon} </span>}
         {title || 'Untitled'}
       </a>
-      <DatabaseView key={id} id={id} tree={tree} onTreeChange={onTreeChange} inline />
+      <DatabaseView key={id} id={id} tree={tree} onTreeChange={onTreeChange} inline startView={viewId || undefined} />
     </div>
   );
 }
 
 /** The database is in the trash or gone: say so plainly. The block stays until you remove it. */
-function Missing({ dbId }: { dbId: string }) {
+function Missing({ dbId, viewId }: { dbId: string; viewId?: string }) {
   type Found = { title: string; icon: string | null; trashed: boolean; isDb: boolean };
   const [state, setState] = useState<Found | null | 'gone'>(null);
   useEffect(() => {
@@ -142,7 +143,7 @@ function Missing({ dbId }: { dbId: string }) {
     </a>
   );
   // Just made and the sidebar has not caught up yet: show it.
-  if (state && state !== 'gone' && !state.trashed && state.isDb) return <Shown id={dbId} title={state.title} icon={state.icon} />;
+  if (state && state !== 'gone' && !state.trashed && state.isDb) return <Shown id={dbId} title={state.title} icon={state.icon} viewId={viewId} />;
   return (
     <div className="dbblock-missing" role="note">
       {state === null ? (
@@ -161,7 +162,7 @@ function Missing({ dbId }: { dbId: string }) {
 }
 
 export const dbBlock = createReactBlockSpec(dbBlockConfig, {
-  render: ({ block }) => <DbBlockHost dbId={block.props.dbId} />,
+  render: ({ block }) => <DbBlockHost dbId={block.props.dbId} viewId={block.props.viewId} />,
 });
 
 /** The editor schema: the shared one (mention.tsx) plus this block. */

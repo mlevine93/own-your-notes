@@ -29,14 +29,18 @@ const when = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: '
 /** Views offered in "+ Add view", in menu order. */
 const ADDABLE: ViewType[] = ['table', 'board', 'calendar', 'list', 'gallery', 'timeline', 'chart', 'map'];
 
-/** inline: shown inside another page (an inline database or linked view block). */
-export function DatabaseView({ id, tree, onTreeChange, inline = false }: { id: string; tree: TreeItem[]; onTreeChange: () => void; inline?: boolean }) {
+/**
+ * inline: shown inside another page (an inline database or linked view block).
+ * startView: the view to open on until the person picks another here (remembered per block view).
+ */
+export function DatabaseView({ id, tree, onTreeChange, inline = false, startView }: { id: string; tree: TreeItem[]; onTreeChange: () => void; inline?: boolean; startView?: string }) {
   const [schema, setSchema] = useState<Column[]>([]);
   const [views, setViews] = useState<View[]>([]);
-  const [viewId, setViewIdState] = useState<string>(() => localStorage.getItem(`oyn:view:${id}`) ?? '');
+  const viewKey = startView ? `oyn:view:${id}@${startView}` : `oyn:view:${id}`;
+  const [viewId, setViewIdState] = useState<string>(() => localStorage.getItem(viewKey) ?? startView ?? '');
   const setViewId = (v: string) => {
     setViewIdState(v);
-    localStorage.setItem(`oyn:view:${id}`, v);
+    localStorage.setItem(viewKey, v);
   };
   const [rows, setRows] = useState<Row[]>([]);
   const [related, setRelated] = useState<DbInfo[]>([]);

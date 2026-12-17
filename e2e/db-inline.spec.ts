@@ -239,3 +239,31 @@ test('phone width: the page with an inline database has no sideways scrolling', 
   await shot(page, '32-inline-database-phone.png');
   await ctx.close();
 });
+
+test('a linked view opens on its own view (as imported from Notion), and switching tabs there sticks after reload', async ({ page }) => {
+  await page.goto('/');
+  const db = await (await page.request.post('/api/pages', { data: { title: 'Viewed source', kind: 'database' } })).json();
+  const put = await page.request.put(`/api/databases/${db.id}/views`, {
+    data: { views: [{ id: 'table', name: 'Everything', type: 'table' }, { id: 'notion-needs', name: 'Needs you', type: 'list' }] },
+  });
+  expect(put.ok()).toBeTruthy();
+  const host = await (await page.request.post('/api/pages', { data: {
+    title: 'Dashboard with a linked view',
+    content: [
+      { type: 'paragraph', content: [{ type: 'text', text: 'Above the view', styles: {} }], children: [] },
+      { type: 'database', props: { dbId: db.id, viewId: 'notion-needs' }, children: [] },
+    ],
+  } })).json();
+  await page.goto(`/p/${host.id}`);
+  const block = dbBlocks(page).first();
+  await expect(block.locator('.dbblock-title')).toHaveText('Viewed source');
+  await expect(block.getByRole('tab', { name: 'Needs you' })).toHaveAttribute('aria-selected', 'true');
+  // The database opened on its own page still starts on its first view.
+  await page.goto(`/p/${db.id}`);
+  await expect(page.getByRole('tab', { name: 'Everything' })).toHaveAttribute('aria-selected', 'true');
+  // Picking another view in the block is remembered for that block.
+  await page.goto(`/p/${host.id}`);
+  await dbBlocks(page).first().getByRole('tab', { name: 'Everything' }).click();
+  await page.reload();
+  await expect(dbBlocks(page).first().getByRole('tab', { name: 'Everything' })).toHaveAttribute('aria-selected', 'true');
+});

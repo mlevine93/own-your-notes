@@ -3,10 +3,16 @@
 Read this first in every new session. Newest session on top.
 
 ## Where things are
-- Code: private GitHub repo https://github.com/mlevine93/own-your-notes (branch `main`). Mack approved creating it 2026-12-16. Do not make it public without his approval.
+- Code: public GitHub repo https://github.com/mlevine93/own-your-notes (branch `main`), public since 2026-12-16 with Mack's approval. The v0.1.0 tag and release wait for his go.
 - Copies of this file, the Notion comparison and strategy notes: /mnt/project-files/own-your-notes/
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.
+
+## Notion real-workspace check + views import — 2026-12-17 (PR 22, merged by the foundation thread)
+- Mack's real Notion workspace was read through the Notion connector, read-only, and its structure was rebuilt with made-up data (test/fake-notion-hq.ts). Findings: /mnt/project-files/own-your-notes/NOTION-REAL-TEST.md.
+- Before the fix, API import lost every saved view and every linked view (his HQ dashboard came over as 5 headings over 5 notes). Fixed: saved views come over through Notion's Views API; linked views become database blocks on their own view, pointing at the one real database.
+- Filter rule: a view may show more rows than in Notion, never fewer.
+- Still lost: database page templates, database and property descriptions, Notion's built-in picture icons. Not run against the real API (api.notion.com blocked in the sandbox); the zip import was never run on his data (no export on his machine).
 
 ## Session 6 — 2026-12-16 (foundation thread, integrator)
 Main at ac2e6f7. Verified: tsc clean, vitest 286/286, Playwright 88/88, slop clean, build OK.
