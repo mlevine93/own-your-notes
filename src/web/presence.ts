@@ -3,7 +3,7 @@
 // they are unit-tested in test/presence.test.ts.
 
 export type PresenceUser = { id: string; name: string; color: string };
-export type SessionMe = { id: string; name: string; color: string } | null | undefined;
+export type SessionMe = { id: string; name: string; color: string; isAdmin?: boolean } | null | undefined;
 
 /** Eight flat colors, each dark enough for white label text (at least 4.5:1). Teal is the brand color;
  * #c2410c is the coral accent darkened so white text stays readable on it. */

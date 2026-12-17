@@ -68,6 +68,12 @@ export class Control {
         uploaded_at INTEGER NOT NULL,
         PRIMARY KEY (slug, key)
       );
+      -- Customers' own domains for published pages, added once the DNS check passes. One customer per domain.
+      CREATE TABLE IF NOT EXISTS custom_domains (
+        domain TEXT PRIMARY KEY COLLATE NOCASE,
+        slug TEXT NOT NULL,
+        added_at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS backup_runs (
         slug TEXT NOT NULL,
         at INTEGER NOT NULL,
@@ -114,6 +120,18 @@ export class Control {
   /** Records a Stripe event id; false if it was seen before (Stripe can send an event more than once). */
   firstTime(id: string, type: string, slug: string | null): boolean {
     return this.db.prepare('INSERT OR IGNORE INTO stripe_events (id, type, slug, received_at) VALUES (?, ?, ?, ?)').run(id, type, slug, Date.now()).changes === 1;
+  }
+  /** The customer a custom domain belongs to. */
+  domainSlug(domain: string): string | undefined {
+    return (this.db.prepare('SELECT slug FROM custom_domains WHERE domain = ?').get(domain) as { slug: string } | undefined)?.slug;
+  }
+  /** Reserves a domain for a customer; false if another customer already has it. */
+  claimDomain(domain: string, slug: string): boolean {
+    this.db.prepare('INSERT OR IGNORE INTO custom_domains (domain, slug, added_at) VALUES (?, ?, ?)').run(domain, slug, Date.now());
+    return this.domainSlug(domain) === slug;
+  }
+  releaseDomain(domain: string, slug: string) {
+    this.db.prepare('DELETE FROM custom_domains WHERE domain = ? AND slug = ?').run(domain, slug);
   }
   close() {
     this.db.close();

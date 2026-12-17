@@ -103,6 +103,41 @@ the usual `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connec
 > Not yet tested by us: the Caddy and nginx setups above. Everything else on this page was run end to end
 > (see "How this guide was tested").
 
+## A published page on its own domain
+Publish a page, then type a domain like `notes.example.com` under "Your own domain" in the Publish panel.
+Only the person who runs the server can do this (with accounts on: the server admin). That domain then shows the
+published page at `/` and the pages inside it at `/<page id>`. Nothing else answers there: no app, no sign-in, no API.
+
+1. At your domain company, point the domain at your server: a `CNAME` to your server's name, or an `A` record to its IP.
+   (A bare domain like `example.com` can't have a CNAME; use an A record or your DNS company's ALIAS/flattening.)
+2. Give it HTTPS. With Caddy, let it get a certificate for any domain the app says is connected:
+
+```
+{
+    on_demand_tls {
+        ask http://localhost:3000/api/domains/allowed
+    }
+}
+
+notes.example.com {
+    reverse_proxy localhost:3000
+}
+
+https:// {
+    tls {
+        on_demand
+    }
+    reverse_proxy localhost:3000
+}
+```
+
+Caddy asks `/api/domains/allowed?domain=...` before each new certificate; the app says yes only for your own
+address and domains connected to a published page, so strangers can't make your server request certificates.
+Unpublishing the page or disconnecting the domain takes it down at once.
+
+> Tested: the app side (pages, links, files, what's refused, the `ask` answer) in unit and browser tests.
+> Not yet tested by us: the Caddy config above against a real domain and real certificates.
+
 ## Connect Claude or ChatGPT
 
 Once the app has a public https address, set `OYN_PUBLIC_URL` to it and open **Connect apps** in the sidebar. It shows your connector address and the steps for Claude, ChatGPT and Claude Code. Details in [API.md](API.md).
@@ -144,10 +179,12 @@ button. Nothing reloads by itself, so an edit in progress is never cut off.
 | `OYN_DATA_DIR` | `/data` | Where everything is stored |
 | `OYN_HOST` | `0.0.0.0` in Docker | Address to listen on |
 | `OYN_PUBLIC_URL` | none | Your public https address, e.g. `https://notes.example.com`. Needed to connect Claude or ChatGPT (see [API.md](API.md)) |
-| `OYN_SMTP_URL` | none | Optional. An SMTP server for "forgot password" emails and inbox notices (mentions, replies, edits to followed pages; each person can turn notices off), e.g. `smtps://user:password@smtp.example.com:465`. Also needs `OYN_PUBLIC_URL`. Without it, the server admin makes reset links in People and sends them however they like |
+| `OYN_SMTP_URL` | none | Optional. An SMTP server for email: "forgot password" links, invites that name an email address, and inbox notices (mentions, replies, edits to followed pages; each person can turn notices off), e.g. `smtps://user:password@smtp.example.com:465`. Also needs `OYN_PUBLIC_URL`. Without email set up, the server admin makes reset links in People and invite links are copied by hand |
+| `OYN_RESEND_API_KEY` | none | Optional. Send the same emails through [Resend](https://resend.com) instead of SMTP (used if both are set). `OYN_MAIL_FROM` must be on a domain you verified in Resend |
+| `OYN_MAIL_ADDRESS` | none | Optional. A postal address printed at the bottom of every email. US law (CAN-SPAM) asks for one in commercial email; set it if you run this for customers |
 | `OYN_MAP_TILES` | OpenStreetMap | The background map in database Map views. The default is OpenStreetMap's free tile server, which asks heavy users to run their own or use a paid one ([tile policy](https://operations.osmfoundation.org/policies/tiles/)). Set another tile server as an https address with `{z}`, `{x}` and `{y}` (plus `OYN_MAP_ATTRIBUTION`, the credit it requires), or `off` for pins with no background map. Opening a Map view loads tiles from that server; nothing else does, and addresses are never sent anywhere |
 | `OYN_MAP_ATTRIBUTION` | `© OpenStreetMap contributors` | The credit shown on the map. Required with your own `OYN_MAP_TILES` |
-| `OYN_MAIL_FROM` | `Own Your Notes <notes@localhost>` | The From address on those emails |
+| `OYN_MAIL_FROM` | `Own Your Notes <notes@localhost>` | The From address on those emails. Every email ends with a short footer: which server sent it, why the person got it, and for notices a one-click "stop these emails" link (also offered to mail apps through the `List-Unsubscribe` header) |
 | `OYN_OIDC_ISSUER` | none | Optional sign-in with Google or another OpenID Connect provider. Google is `https://accounts.google.com`. Also needs `OYN_PUBLIC_URL` and accounts turned on |
 | `OYN_OIDC_CLIENT_ID` / `OYN_OIDC_CLIENT_SECRET` | none | The client you made on the provider's side (see below) |
 | `OYN_OIDC_NAME` | `Google` for Google, else `single sign-on` | The button says "Continue with ..." |

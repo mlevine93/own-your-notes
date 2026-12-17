@@ -49,7 +49,7 @@ export async function runHosted(argv: string[], o: { webDir: string; port: numbe
     stripe: stripeFromEnv(env),
     freeSignups: env.OYN_HOSTED_FREE === '1',
     signupsPerHour: env.OYN_HOSTED_SIGNUPS_PER_HOUR ? Number(env.OYN_HOSTED_SIGNUPS_PER_HOUR) : undefined,
-    appOptions: { smtpUrl: env.OYN_SMTP_URL || undefined, mailFrom: env.OYN_MAIL_FROM || undefined, anthropicBaseUrl: env.OYN_ANTHROPIC_BASE_URL || undefined },
+    appOptions: { smtpUrl: env.OYN_SMTP_URL || undefined, resendKey: env.OYN_RESEND_API_KEY || undefined, resendUrl: env.OYN_RESEND_API_URL || undefined, mailFrom: env.OYN_MAIL_FROM || undefined, mailAddress: env.OYN_MAIL_ADDRESS || undefined, anthropicBaseUrl: env.OYN_ANTHROPIC_BASE_URL || undefined },
   });
   const bucket = bucketFromEnv(env);
   const [cmd, a, b] = argv;

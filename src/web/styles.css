@@ -483,6 +483,12 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .menu.pub-panel .inline-lbl { padding: 6px 4px; font-size: 15px; }
 .pub-lede { margin: 0 0 4px; font-size: 14px; color: var(--ink-2); }
 .pub-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.pub-domain { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
+.pub-domain p { margin: 0; overflow-wrap: anywhere; }
+.pub-domain .lbl { display: flex; flex-direction: column; gap: 4px; }
+.pub-domain > .btn-secondary { align-self: flex-start; padding: 4px 12px; border: 1px solid var(--ink); border-radius: 12px; font-size: 13px; }
+.pub-dns { display: grid; grid-template-columns: auto 1fr; gap: 2px 8px; margin: 0; font-size: 13px; }
+.pub-dns dd { margin: 0; overflow-wrap: anywhere; }
 .menu.pub-panel .pub-actions a, .menu.pub-panel .pub-actions button { padding: 4px 12px; border: 1px solid var(--ink); border-radius: 12px; font-size: 13px; background: var(--surface); text-align: center; }
 .menu.pub-panel .pub-actions a:hover, .menu.pub-panel .pub-actions button:hover { background: var(--accent-tint); }
 .menu.pub-panel > .btn-primary, .menu.pub-panel > .btn-secondary { justify-content: center; text-align: center; padding: 6px 14px; border: 1px solid var(--ink); }

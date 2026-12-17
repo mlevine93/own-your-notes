@@ -456,6 +456,8 @@ function PublishButton({ page }: { page: Page }) {
                   <a className="btn-secondary btn-small" href={st.url} target="_blank" rel="noopener">Open</a>
                   <button type="button" className="btn-secondary btn-small danger" disabled={busy} onClick={() => void run(() => api.unpublish(page.id))}>Unpublish</button>
                 </div>
+                {/* Without accounts the one owner runs the server; with accounts only the server admin connects domains. */}
+                {(!getSessionMe() || getSessionMe()?.isAdmin) && <DomainSection st={st} busy={busy} run={(fn) => run(() => fn(page.id))} />}
               </>
             )
           ) : (
@@ -469,6 +471,62 @@ function PublishButton({ page }: { page: Page }) {
           {err && <p className="bad small">{err}</p>}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Its own domain: notes.example.com shows this published page. */
+function DomainSection({ st, busy, run }: { st: Extract<PublishStatus, { published: true }>; busy: boolean; run: (fn: (id: string) => Promise<PublishStatus>) => Promise<void> }) {
+  const [domain, setDomain] = useState('');
+  const d = st.domain;
+  const here = location.hostname;
+  const ip = /^[\d.]+$|:/.test(here);
+  if (!d) {
+    return (
+      <form
+        className="pub-domain"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (domain.trim()) void run((id) => api.setDomain(id, domain)).then(() => setDomain(''));
+        }}
+      >
+        <label className="lbl small">
+          Your own domain (optional)
+          <input className="field slim" placeholder="notes.example.com" value={domain} onChange={(e) => setDomain(e.target.value)} autoCapitalize="off" spellCheck={false} />
+        </label>
+        <button type="submit" className="btn-secondary btn-small" disabled={busy || !domain.trim()}>Connect domain</button>
+      </form>
+    );
+  }
+  const url = `https://${d.name}`;
+  return (
+    <div className="pub-domain" aria-label="Own domain">
+      {d.verified ? (
+        <p className="small">
+          <strong>{d.name}</strong> shows this page once its DNS points here.
+        </p>
+      ) : (
+        <p className="small">
+          <strong>{d.name}</strong> is waiting for its DNS check. At your domain company, add this TXT record to show the domain is yours:
+        </p>
+      )}
+      {!d.verified && (
+        <dl className="pub-dns">
+          <dt>TXT name</dt>
+          <dd><code>{d.txtName}</code></dd>
+          <dt>TXT value</dt>
+          <dd><code>{d.txtValue}</code></dd>
+        </dl>
+      )}
+      <p className="muted small">
+        {ip ? <>Point it here: an A record for {d.name} to <code>{here}</code>.</> : <>Point it here: a CNAME record for {d.name} to <code>{here}</code> (for a bare domain like example.com, use your DNS company’s ALIAS or flattening option).</>}
+      </p>
+      {st.check && <p className="bad small" role="status">{st.check}</p>}
+      <div className="pub-actions">
+        {!d.verified && <button type="button" className="btn-secondary btn-small" disabled={busy} onClick={() => void run((id) => api.checkDomain(id))}>Check DNS</button>}
+        {d.verified && <a className="btn-secondary btn-small" href={url} target="_blank" rel="noopener">Open {d.name}</a>}
+        <button type="button" className="btn-secondary btn-small danger" disabled={busy} onClick={() => void run((id) => api.removeDomain(id))}>Disconnect domain</button>
+      </div>
     </div>
   );
 }

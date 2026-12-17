@@ -3,6 +3,11 @@
 All notable changes to Own Your Notes. Versions follow [Semantic Versioning](https://semver.org/).
 Before 1.0, a minor version (0.2, 0.3...) can include changes that need a step when you update; the release notes say so.
 
+## Unreleased
+
+- Published pages on your own domain: type `notes.example.com` in the Publish panel and that domain shows the page and the pages inside it, and nothing else. Self-hosted: the server admin connects it; Caddy can get HTTPS for it on demand (`/api/domains/allowed`). Hosted: the customer proves the domain with a DNS TXT record first; one customer per domain.
+- Email that actually sends: Resend (`OYN_RESEND_API_KEY`) or any SMTP server (`OYN_SMTP_URL`). Password resets, notices, and now invites that name an email address. Every email ends with a footer (who sent it, why, optional postal address via `OYN_MAIL_ADDRESS`); notices have a one-click unsubscribe link and `List-Unsubscribe` headers. Tested against local stand-ins for Resend, SMTP and DNS, never against the real services.
+
 ## 0.1.0 (first public release)
 
 The first release. Everything below is covered by automated tests (353 unit tests, 106 browser tests in Chrome)

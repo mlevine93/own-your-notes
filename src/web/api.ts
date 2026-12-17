@@ -111,7 +111,18 @@ export type InboxItem = {
 
 export type PublishStatus =
   | { published: false }
-  | { published: true; slug: string; url: string; subpages: boolean; indexable: boolean; published_at: number };
+  | {
+      published: true;
+      slug: string;
+      url: string;
+      subpages: boolean;
+      indexable: boolean;
+      published_at: number;
+      /** Its own domain, if connected. txtName/txtValue: the DNS record that proves it's yours (hosted). */
+      domain?: { name: string; verified: boolean; txtName: string; txtValue: string } | null;
+      /** After a DNS check that didn't find the record yet. */
+      check?: string;
+    };
 export type Scope = 'read' | 'write';
 export type PersonalToken = { id: string; name: string; hint: string; scopes: Scope[]; created_at: number; last_used_at: number | null; expires_at: number | null };
 export type ConnectedApp = { id: string; name: string; client_id: string; scopes: Scope[]; created_at: number; last_used_at: number | null };
@@ -175,7 +186,7 @@ export const api = {
   setMemberRole: (ws: string, user: string, role: WsRole) => req('PATCH', `/api/workspaces/${ws}/members/${user}`, { role }),
   removeMember: (ws: string, user: string) => req('DELETE', `/api/workspaces/${ws}/members/${user}`),
   invites: (ws: string) => req<Invite[]>('GET', `/api/workspaces/${ws}/invites`),
-  createInvite: (ws: string, b: { role: 'member' | 'admin'; email?: string }) => req<{ id: string; token: string; path: string; expires_at: number }>('POST', `/api/workspaces/${ws}/invites`, b),
+  createInvite: (ws: string, b: { role: 'member' | 'admin'; email?: string }) => req<{ id: string; token: string; path: string; expires_at: number; emailed?: boolean; emailError?: string }>('POST', `/api/workspaces/${ws}/invites`, b),
   revokeInvite: (ws: string, id: string) => req('DELETE', `/api/workspaces/${ws}/invites/${id}`),
   setRestricted: (id: string, restricted: boolean) => req<Sharing>('PUT', `/api/pages/${id}/sharing`, { restricted }),
   resetLink: (userId: string) => req<{ path: string; expires_at: number }>('POST', `/api/users/${userId}/reset-link`),
@@ -185,7 +196,7 @@ export const api = {
   sharing: (id: string) => req<Sharing>('GET', `/api/pages/${id}/sharing`),
   share: (id: string, subject: string, role: Role | null) => req<Sharing>('PUT', `/api/pages/${id}/sharing`, { subject, role }),
   shareByEmail: (id: string, email: string, role: Role) =>
-    req<{ shared: true; user: Person } | { shared: false; invite: { path: string; expires_at: number } }>('POST', `/api/pages/${id}/sharing/invite`, { email, role }),
+    req<{ shared: true; user: Person } | { shared: false; invite: { path: string; expires_at: number }; emailed?: boolean; emailError?: string }>('POST', `/api/pages/${id}/sharing/invite`, { email, role }),
   decideRequest: (id: string, requestId: string, role: Role | null) => req<Sharing>('POST', `/api/pages/${id}/sharing/requests/${requestId}`, { role }),
   /** For a page you can't open: may you ask for access, and have you already? (404 if not.) */
   accessInfo: (id: string) => req<{ role: Role | null; workspaceId: string; pending: { role: Role; at: number } | null }>('GET', `/api/access/${id}`),
@@ -218,6 +229,9 @@ export const api = {
   publishStatus: (id: string) => req<PublishStatus>('GET', `/api/pages/${id}/publish`),
   publish: (id: string, o: { subpages?: boolean; indexable?: boolean }) => req<PublishStatus>('POST', `/api/pages/${id}/publish`, o),
   unpublish: (id: string) => req<PublishStatus>('DELETE', `/api/pages/${id}/publish`),
+  setDomain: (id: string, domain: string) => req<PublishStatus>('PUT', `/api/pages/${id}/publish/domain`, { domain }),
+  checkDomain: (id: string) => req<PublishStatus>('POST', `/api/pages/${id}/publish/domain/check`),
+  removeDomain: (id: string) => req<PublishStatus>('DELETE', `/api/pages/${id}/publish/domain`),
   favorite: (id: string, on: boolean) => req('POST', `/api/pages/${id}/favorite`, { on }),
   trash: (id: string) => req('DELETE', `/api/pages/${id}`),
   restore: (id: string) => req('POST', `/api/pages/${id}/restore`),

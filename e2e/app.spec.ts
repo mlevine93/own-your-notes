@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 
 // Each checkout's browser tests use their own data folder (see playwright.config.ts).
@@ -845,6 +846,49 @@ test('publish panel fits a phone screen', async ({ browser }) => {
   expect(overflow).toBeLessThanOrEqual(0);
   await shot(page, '22-publish-phone.png');
   await ctx.close();
+});
+
+/** GET on this server as if the browser had asked for another domain (DNS pointing here). */
+const getAs = (host: string, p: string) =>
+  new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const port = Number(process.env.OYN_E2E_PORT || process.env.E2E_PORT) || 3917;
+    http.get({ host: '127.0.0.1', port, path: p, headers: { host } }, (res) => {
+      let body = '';
+      res.on('data', (c) => (body += c));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
+    }).on('error', reject);
+  });
+
+test('connect your own domain to a published page, then disconnect it', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('.tree a', { hasText: 'Launch notes' }).click();
+  await expect(editor(page)).toContainText('Ship date');
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: 'Publish to the web' });
+  await panel.getByRole('button', { name: 'Publish to the web' }).click();
+  await expect(panel.getByRole('button', { name: 'Connect domain' })).toBeDisabled();
+  await panel.getByLabel('Your own domain (optional)').fill('https://Notes.Example.test/');
+  await panel.getByRole('button', { name: 'Connect domain' }).click();
+  const box = panel.getByLabel('Own domain');
+  await expect(box).toContainText('notes.example.test shows this page once its DNS points here.');
+  await expect(box).toContainText('an A record for notes.example.test to 127.0.0.1'); // the app is open at an IP here, so it says A, not CNAME
+  await expect(box.getByRole('link', { name: 'Open notes.example.test' })).toHaveAttribute('href', 'https://notes.example.test');
+  await shot(page, '23-own-domain.png');
+
+  const home = await getAs('notes.example.test', '/');
+  expect(home.status).toBe(200);
+  expect(home.body).toContain('Ship date is Friday');
+  expect((await getAs('notes.example.test', '/api/tree')).status).toBe(404);
+
+  // Disconnecting takes it down at once; a name that isn't a public domain is refused with the reason shown.
+  await box.getByRole('button', { name: 'Disconnect domain' }).click();
+  await expect(panel.getByLabel('Your own domain (optional)')).toBeVisible();
+  expect((await getAs('notes.example.test', '/')).body).not.toContain('Ship date is Friday');
+  await panel.getByLabel('Your own domain (optional)').fill('nas.local');
+  await panel.getByRole('button', { name: 'Connect domain' }).click();
+  await expect(panel.locator('.bad')).toContainText('Use a domain people can reach from the internet.');
+  await panel.getByRole('button', { name: 'Unpublish' }).click();
+  await expect(page.getByRole('button', { name: 'Publish', exact: true })).toBeVisible();
 });
 
 test('presence: two devices see each other on a page, a remote cursor shows a name, closing one removes it', async ({ browser }) => {

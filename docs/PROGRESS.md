@@ -30,12 +30,13 @@ Mack: "Implement all missing features" and "Do everything concurrently". Branch 
 
 Built:
 - Accounts: off by default, so an upgraded install works exactly as before (one owner, OYN_PASSWORD or localhost-only). The owner turns them on in People (name, email, password); from then on everyone signs in with email + password (scrypt, server-side sessions, cookie oyn_s). Changing a password signs out other devices.
-- Workspaces: several per server, switcher in the sidebar, pages kept apart (pages.workspace_id). Roles owner / admin / member / guest. Invite links (one use, 7 days); the app sends no email.
+- Workspaces: several per server, switcher in the sidebar, pages kept apart (pages.workspace_id). Roles owner / admin / member / guest. Invite links (one use, 7 days); emailed too when the invite names an email and email is set up.
 - Page access: full / edit / comment / view for a person or for everyone in the workspace, inherited by pages inside. Every page route checks it (routes.ts middleware); tree, search, trash, templates and synced blocks only list what you can open; files on a page need access to it; viewers and commenters get a read-only live connection. Sidebar sections Workspace / Shared with you / Private. Pages from before accounts stay private to the owner.
 - Share menu on every page (people, everyone-in-workspace, invite by email: existing accounts get access, others get a guest link). Favorites are per person.
 - Comments on selected text and on the whole page, @-mentions of people, Inbox (side branch by a helper, merged).
 - Live presence: who's-here avatars and named cursors (merged).
-- Publish to the web: /pub/<slug>, read-only, no scripts, optional pages inside (merged).
+- Publish to the web: /pub/<slug>, read-only, no scripts, optional pages inside (merged). Own domain for a published page (PR 21): self-hosted by the server admin, hosted with DNS TXT proof.
+- Email (PR 21): Resend (OYN_RESEND_API_KEY) or SMTP; postal-address footer (OYN_MAIL_ADDRESS); one-click unsubscribe and List-Unsubscribe headers on notices. Tested with stand-ins for Resend, SMTP and DNS only.
 - Server tools (backups, export, import) are limited to the server admin. (API tokens were too until session 6 gave each token a person.)
 
 Tested: 154 unit tests (16 new in test/access.test.ts incl. upgrade from a pre-accounts database), 42 browser tests (6 new in e2e/team.spec.ts on their own server), preview check, slop check.

@@ -297,7 +297,7 @@ function TurnOnAccounts({ onDone }: { onDone: () => void }) {
         <ul className="muted small plain">
           <li>You become the owner. All your current pages stay private to you until you share them.</li>
           <li>From now on everyone signs in with an email and password, also on this computer.</li>
-          <li>The app never sends email. You copy invite links and send them yourself.</li>
+          <li>You copy invite links and send them yourself, unless this server is set up to send email (then invites with an email address are emailed).</li>
         </ul>
         <label className="lbl">Your name<input className="field" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="lbl">Your email<input className="field" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
@@ -320,6 +320,7 @@ function TeamSettings({ session, onSession }: { session: Session; onSession: () 
   const [link, setLink] = useState<string | null>(null);
   const [inviteRole, setInviteRole] = useState<'member' | 'admin'>('member');
   const [inviteEmail, setInviteEmail] = useState('');
+  const [sent, setSent] = useState('');
   const [wsName, setWsName] = useState(ws?.name ?? '');
   const [newWs, setNewWs] = useState('');
   const [reset, setReset] = useState<{ name: string; url: string } | null>(null);
@@ -424,7 +425,7 @@ function TeamSettings({ session, onSession }: { session: Session; onSession: () 
           {admin && (
             <>
               <h3>Invite people</h3>
-              <p className="muted small">Make a link and send it yourself (text, email, chat). Each link works once, for 7 days. Members see every page shared with the workspace; guests only see pages shared with them, so invite guests from a page’s Share menu.</p>
+              <p className="muted small">{session.mailResets ? 'Add their email and the invite is emailed to them, or leave it empty and send the link yourself.' : 'Make a link and send it yourself (text, email, chat).'} Each link works once, for 7 days. Members see every page shared with the workspace; guests only see pages shared with them, so invite guests from a page’s Share menu.</p>
               <form
                 className="row-form"
                 onSubmit={async (e) => {
@@ -432,6 +433,7 @@ function TeamSettings({ session, onSession }: { session: Session; onSession: () 
                   const r = await run(() => api.createInvite(ws.id, { role: inviteRole, email: inviteEmail || undefined }));
                   if (r) {
                     setLink(location.origin + r.path);
+                    setSent(r.emailed ? `Emailed to ${inviteEmail.trim()}. You can also send this link yourself.` : r.emailError ?? '');
                     setInviteEmail('');
                     await load();
                   }
@@ -444,7 +446,7 @@ function TeamSettings({ session, onSession }: { session: Session; onSession: () 
                 </select>
                 <button className="btn-primary">Create invite link</button>
               </form>
-              {link && <div className="new-link" role="status"><p className="small">Send this link. It works once, for 7 days.</p><CopyLink url={link} label="Invite link" /></div>}
+              {link && <div className="new-link" role="status"><p className="small">{sent || 'Send this link. It works once, for 7 days.'}</p><CopyLink url={link} label="Invite link" /></div>}
               {invites.length > 0 && (
                 <>
                   <h3>Open invites</h3>
@@ -857,7 +859,11 @@ function SharePanel({ page }: { page: Page }) {
             if (r.shared) {
               setNote(`${r.user.name} can open it now.`);
               setS(await api.sharing(page.id));
-            } else setLink(location.origin + r.invite.path);
+            } else {
+              setLink(location.origin + r.invite.path);
+              if (r.emailed) setNote(`Emailed an invite to ${email.trim()}. You can also send them this link.`);
+              else if (r.emailError) setNote(r.emailError);
+            }
             setEmail('');
           }}
         >
