@@ -22,6 +22,7 @@ Run `.claude/skills/verify/SKILL.md` before every commit. Progress and next step
 - **Block JSON is the stored format, Markdown is the escape hatch**: JSON keeps everything the editor can express; the live Markdown mirror means notes are readable with no app at all.
 - **Revisions fold for 10 minutes per device** (COALESCE_MS) so history stays readable; a different device always starts a new version.
 - **Notion import reads Notion's own export** (Markdown & CSV or HTML). Obsidian's docs say the Markdown export omits data, so HTML should be the recommended path once its database parsing is proven on a real export. Notion API import (OAuth) is the planned one-click path.
+- **Notion API import brings saved views (Views API) and places linked views** as database blocks pointing at the one real database, opening on the linked view's own view (block prop viewId). A converted view filter may show more rows than Notion, never fewer: unconvertible conditions drop out of "and" groups, and drop the whole group inside "or".
 - **Row pages are matched to CSV rows by title, then by property values**: real exports write relative dates ("@Today") in page titles but absolute dates in the CSV.
 - **No password = listen on 127.0.0.1 only**, so a fresh install can't be exposed by accident.
 

@@ -12,6 +12,7 @@ import { Files } from '../files.js';
 import type { Block } from '../convert.js';
 import { Computer, isUserRef, USER_PREFIX, type FileRef, type RollupFn, type DbInfo, type ColumnType, type StatusGroup, type NumberFormat } from '../../shared/dbcore.js';
 import { parseFormula, type FNode } from '../../shared/formula.js';
+import { convertView } from './notion-views.js';
 
 export const NOTION_VERSION = '2025-09-03';
 
@@ -25,6 +26,10 @@ export type ApiImportProgress = {
   inlineDatabases?: number;
   /** Notion comments brought over */
   comments?: number;
+  /** Notion's saved database views brought over */
+  views?: number;
+  /** linked views of databases (a database shown on another page) placed where they were */
+  linkedViews?: number;
   warnings: string[];
   rootId: string | null;
   /** Per database: what each Notion property became here. */
@@ -108,6 +113,11 @@ export class NotionApiImporter {
   private skipped = new Map<string, string[]>(); // database id -> button columns left out
   private noComments = false; // the connection can't read comments: stop asking
   private commenters = new Map<string, string>(); // Notion user id -> account id here, or 'notion:<name>'
+  private noViews = false; // the connection can't read saved views: stop asking
+  private dsNodes = new Map<string, Node>(); // data source id -> its database here
+  private dsCols = new Map<string, Column[]>(); // data source id -> its columns here
+  /** linked views of databases waiting for their database to be read (see placeLinkedViews) */
+  private linked: { block: Any; page: Node; title: string; dsId: string; view: Any }[] = [];
 
   constructor(
     private store: Store,
@@ -206,6 +216,7 @@ export class NotionApiImporter {
       await this.readShared(r, known && this.created.has(known) ? known : root);
     }
 
+    await this.placeLinkedViews();
     this.progress.phase = 'saving';
     this.write();
     this.progress.phase = 'done';
@@ -248,9 +259,10 @@ export class NotionApiImporter {
     return '';
   }
 
-  private async readDatabase(databaseId: string, parentId: string | null, onlyDataSource?: string) {
+  /** false when Notion won't open it: a linked view of a database, or one not shared with the connection */
+  private async readDatabase(databaseId: string, parentId: string | null, onlyDataSource?: string, quiet = false): Promise<boolean> {
     const k = norm(databaseId);
-    if (this.seen.has(k)) return;
+    if (this.seen.has(k)) return true;
     this.seen.add(k);
     let sources: { id: string; name?: string }[] = [];
     let db: Any = null;
@@ -261,8 +273,8 @@ export class NotionApiImporter {
         sources = db.data_sources ?? [];
         if (db.is_inline) this.inline.add(k);
       } catch (e) {
-        this.warn(`Couldn't open a database (${explain(e)}). Linked views of databases from elsewhere can't be read through Notion's API.`);
-        return;
+        if (!quiet) this.warn(`Couldn't open a database (${explain(e)}).`);
+        return false;
       }
     }
     for (const [i, s] of sources.entries()) {
@@ -273,6 +285,7 @@ export class NotionApiImporter {
       this.seen.add(norm(s.id));
     }
     for (const s of sources) await this.readDataSource(s.id, parentId, db, sources.length > 1 ? s.name : undefined);
+    return true;
   }
 
   private async readDataSource(dsId: string, parentId: string | null, db: Any, sourceName?: string) {
@@ -306,8 +319,11 @@ export class NotionApiImporter {
     const status = Object.entries(ds.properties).find(([, p]) => (p as Any).type === 'status');
     const views: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
     if (status) views.push({ id: 'board', name: 'Board', type: 'board', groupBy: colFor.get(status[0])!.id });
-    const node: Node = { id: dbId, parentId, kind: 'database', title, icon: iconOf(db?.icon ?? ds.icon), content: [], schema, views, ...times(db ?? ds) };
+    const saved = await this.savedViews(db?.id ?? ds.parent?.database_id ?? null, dsId, schema, title);
+    const node: Node = { id: dbId, parentId, kind: 'database', title, icon: iconOf(db?.icon ?? ds.icon), content: [], schema, views: saved.length ? saved : views, ...times(db ?? ds) };
     this.push(node);
+    this.dsNodes.set(norm(dsId), node);
+    this.dsCols.set(norm(dsId), schema);
     node.cover = await this.coverOf(db?.cover ?? ds.cover, db?.id ?? dsId);
     this.progress.databases++;
 
@@ -346,6 +362,112 @@ export class NotionApiImporter {
       rowNode.content = await this.readBlocks(row.id, rowNode);
       await this.readComments(row.id, rowNode);
       this.progress.rows++;
+    }
+  }
+
+  // ---------- saved views and linked views ----------
+
+  private finder(schema: Column[]) {
+    return (ref: string | undefined | null) => {
+      if (!ref) return undefined;
+      return schema.find((c) => this.meta.get(c)?.notionId === ref) ?? schema.find((c) => c.name === ref);
+    };
+  }
+
+  /** Notion's saved views of one database (GET /v1/views), fully read. Empty when Notion won't share them. */
+  private async viewsOf(q: { database_id?: string; data_source_id?: string }): Promise<Any[]> {
+    if (this.noViews) return [];
+    try {
+      const refs = await this.all<Any>((start_cursor) => this.client.views.list({ ...q, start_cursor, page_size: 100 }) as never);
+      const out: Any[] = [];
+      for (const r of refs) {
+        try {
+          out.push(await this.client.views.retrieve({ view_id: r.id }));
+        } catch {
+          // one view we can't read: the others still come
+        }
+      }
+      return out;
+    } catch (e) {
+      if (e instanceof APIResponseError && e.status === 404) return []; // nothing there for this connection
+      this.noViews = true;
+      this.warn(`Notion didn't share databases' saved views with this connection (${explain(e)}), so each database starts with a plain table view.`);
+      return [];
+    }
+  }
+
+  private reportLost(title: string, viewName: string, lost: string[]) {
+    if (lost.length) this.warn(`View "${viewName}" of "${title}": ${[...new Set(lost)].join('; ')} couldn't be brought over, so it may show more rows than in Notion.`);
+  }
+
+  /** A database's own saved views, as views here. */
+  private async savedViews(databaseId: string | null, dsId: string, schema: Column[], title: string): Promise<View[]> {
+    const raw = databaseId ? await this.viewsOf({ database_id: databaseId }) : await this.viewsOf({ data_source_id: dsId });
+    const out: View[] = [];
+    const find = this.finder(schema);
+    for (const r of raw) {
+      if (r.data_source_id && norm(r.data_source_id) !== norm(dsId)) continue; // another data source of the same database
+      const { view, lost } = convertView(r, find, schema);
+      if (!view) {
+        this.warn(`View "${r.name ?? ''}" of "${title}": ${lost.join('; ')}, so it was left out.`);
+        continue;
+      }
+      this.reportLost(title, view.name, lost);
+      if (!out.some((v) => v.id === view.id)) out.push(view);
+    }
+    this.progress.views = (this.progress.views ?? 0) + out.length;
+    return out;
+  }
+
+  /**
+   * A linked view: a database shown on a page while it lives somewhere else. Notion's API won't open
+   * it as a database, but its saved view names the data source it shows. That database is read on
+   * its own (where it really lives); this block is pointed at it once everything is read.
+   */
+  private async linkedView(b: Any, page: Node, title: string): Promise<Block[]> {
+    const note = (): Block[] => [{ type: 'paragraph', content: [{ type: 'text', text: `Linked view of a database: ${title} (not imported)`, styles: { italic: true } }] as never, children: [] }];
+    const views = (await this.viewsOf({ database_id: b.id })).filter((v) => v.data_source_id);
+    if (!views.length) {
+      this.warn(`"${page.title || 'Untitled'}" shows "${title}", a linked view of a database this connection can't see. Share the original database with the connection to bring it over.`);
+      return note();
+    }
+    const block = { type: 'paragraph', content: [{ type: 'text', text: `Linked view of a database: ${title}`, styles: { italic: true } }], children: [] } as Any;
+    // Notion shows a linked view's first view (its tab) by default.
+    this.linked.push({ block, page, title, dsId: norm(views[0].data_source_id), view: views[0] });
+    return [block];
+  }
+
+  /** Points each linked view at its database, read here if nothing else brought it over. */
+  private async placeLinkedViews() {
+    for (const l of this.linked) {
+      if (!this.dsNodes.has(l.dsId)) {
+        try {
+          const ds = (await this.client.dataSources.retrieve({ data_source_id: l.dsId })) as Any;
+          const dbId = ds?.parent?.database_id;
+          if (dbId) await this.readDatabase(dbId, l.page.id, undefined, true);
+          if (!this.dsNodes.has(l.dsId)) await this.readDatabase(l.dsId, l.page.id, l.dsId, true);
+        } catch {
+          // not shared with this connection
+        }
+      }
+      const db = this.dsNodes.get(l.dsId);
+      if (!db) {
+        this.warn(`"${l.page.title || 'Untitled'}" shows "${l.title}", a linked view of a database this connection can't see. Share the original database with the connection to bring it over.`);
+        l.block.content[0].text += ' (not imported)';
+        continue;
+      }
+      const schema = this.dsCols.get(l.dsId) ?? db.schema ?? [];
+      const { view, lost } = convertView(l.view, this.finder(schema), schema);
+      let vid = '';
+      if (view) {
+        this.reportLost(db.title, view.name, lost);
+        const existing = (db.views ?? []).find((v) => v.id === view.id);
+        if (!existing) db.views = [...(db.views ?? []), view];
+        vid = view.id;
+      } else this.warn(`The linked view "${l.title}" on "${l.page.title || 'Untitled'}" uses a layout that isn't available here; it shows the database's first view.`);
+      Object.assign(l.block, { type: 'database', props: { dbId: db.id, viewId: vid }, children: [] });
+      delete l.block.content;
+      this.progress.linkedViews = (this.progress.linkedViews ?? 0) + 1;
     }
   }
 
@@ -678,7 +800,7 @@ export class NotionApiImporter {
         await this.readPage(b.id, page.id);
         return mentionLine(b.id, d.title ?? '');
       case 'child_database':
-        await this.readDatabase(b.id, page.id);
+        if (!(await this.readDatabase(b.id, page.id, undefined, true))) return this.linkedView(b, page, d.title ?? '');
         if (this.seen.has(norm(b.id)) && this.created.has(this.idFor(b.id)) && this.inline.has(norm(b.id))) {
           // Inline in Notion: show the table right here, as Notion did.
           this.progress.inlineDatabases = (this.progress.inlineDatabases ?? 0) + 1;
@@ -1005,7 +1127,7 @@ export class NotionApiImporter {
           source: 'import', sourceRef: 'notion-api', createdAt: n.createdAt, updatedAt: n.updatedAt,
           keepIds: true, createdBy: n.createdBy ?? null, editedBy: n.editedBy ?? n.createdBy ?? null,
         });
-        if (n.views && n.views.length > 1) this.store.setViews(n.id, n.views);
+        if (n.views?.length && (n.views.length > 1 || n.views[0].id !== 'table')) this.store.setViews(n.id, n.views);
       }
       this.writeComments();
     })();
