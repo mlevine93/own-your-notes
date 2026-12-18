@@ -4,6 +4,7 @@
 // opened on their first request and closed again after they've been idle for a while, so
 // memory grows with the people using it right now, not with everyone who ever signed up.
 import fs from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -11,7 +12,7 @@ import { Hono } from 'hono';
 import Stripe from 'stripe';
 import { createApp, type AppOptions } from '../app.js';
 import { addAiCredit } from '../ai.js';
-import { checkPassword, hashPassword } from '../auth.js';
+import { checkPassword, hashPassword, Sessions, SESSION_COOKIE, SESSION_DAYS } from '../auth.js';
 import { BadRequest } from '../store.js';
 import { Control, accessFor, checkSlug, type TenantRow, type TenantStatus } from './control.js';
 import { signupPage, tenantMessagePage } from './pages.js';
@@ -240,7 +241,20 @@ export function createHost(opts: HostOptions) {
     return c.json({ available: !taken, slug: r.slug, url: urlOf(r.slug), ...(taken ? { error: 'That address is taken. Try another.' } : {}) });
   });
 
-  async function checkout(t: TenantRow, plan: 'month' | 'year') {
+  // One-time sign-in links handed out at sign-up, so a new customer lands in their notes instead of
+  // on a sign-in page asking for the password they just typed. Kept in memory (hashed) and used once:
+  // after a restart the link just falls back to the normal sign-in page.
+  const welcomes = new Map<string, { slug: string; expires: number }>();
+  const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex');
+  function welcomeUrl(slug: string, ttlMs: number) {
+    const now = Date.now();
+    for (const [k, w] of welcomes) if (w.expires <= now) welcomes.delete(k);
+    const token = randomBytes(32).toString('base64url');
+    welcomes.set(tokenHash(token), { slug, expires: now + ttlMs });
+    return `${urlOf(slug)}/_hosted/welcome?t=${token}`;
+  }
+
+  async function checkout(t: TenantRow, plan: 'month' | 'year', successUrl = `${urlOf(t.slug)}/?welcome=1`) {
     if (!stripe || !opts.stripe) throw new Error('Billing is not set up');
     const price = plan === 'year' && opts.stripe.priceYearly ? opts.stripe.priceYearly : opts.stripe.priceMonthly;
     const s = await stripe.checkout.sessions.create({
@@ -250,7 +264,7 @@ export function createHost(opts: HostOptions) {
       client_reference_id: t.slug,
       metadata: { slug: t.slug },
       subscription_data: { trial_period_days: opts.stripe.trialDays ?? 14, metadata: { slug: t.slug } },
-      success_url: `${urlOf(t.slug)}/?welcome=1`,
+      success_url: successUrl,
       cancel_url: `${rootUrl}/?resume=${t.slug}`,
       integration_identifier: SIGNUP_LABEL,
     } as Stripe.Checkout.SessionCreateParams);
@@ -292,8 +306,9 @@ export function createHost(opts: HostOptions) {
       fs.rmSync(folder, { recursive: true, force: true });
       throw e;
     }
-    if (!stripe) return c.json({ url: urlOf(slug) });
-    const url = await checkout(control.get(slug)!, b.plan === 'year' ? 'year' : 'month');
+    // Free: straight in. Paid: the link waits behind checkout (a day, to allow a slow checkout).
+    if (!stripe) return c.json({ url: welcomeUrl(slug, 10 * 60_000) });
+    const url = await checkout(control.get(slug)!, b.plan === 'year' ? 'year' : 'month', welcomeUrl(slug, 24 * 3600_000));
     return c.json({ url });
   });
 
@@ -390,6 +405,10 @@ export function createHost(opts: HostOptions) {
       if (!(await signedInAdmin(await tenant(slug), req))) return json(200, { signedIn: false });
       return json(200, { status: row.status, access: level, billing: !!stripe && !!row.stripe_customer });
     }
+    if (url.pathname === '/_hosted/welcome' && level === 'none') {
+      // Back from checkout before Stripe's webhook arrived: wait here a moment instead of asking them to pay again.
+      return html(200, tenantMessagePage('Setting up your notes', 'Confirming your sign-up. This page opens your notes in a few seconds.', url.pathname + url.search, 'Try again', 2));
+    }
     if (level === 'none') {
       if (url.pathname.startsWith('/api/')) return json(402, { error: 'Finish signing up to open your notes.' });
       return html(402, tenantMessagePage('Almost there', 'Finish checkout to open your notes. Your 14-day free trial starts then.', `${rootUrl}/?resume=${slug}`, 'Finish signing up'));
@@ -397,6 +416,18 @@ export function createHost(opts: HostOptions) {
     const writes = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     if (level === 'read' && writes && !readOnlyAllowed(url.pathname)) return json(402, { error: READ_ONLY });
     const o = await tenant(slug);
+    if (url.pathname === '/_hosted/welcome') {
+      const key = tokenHash(url.searchParams.get('t') ?? '');
+      const w = welcomes.get(key);
+      if (w?.slug === slug) welcomes.delete(key);
+      const headers = new Headers({ location: '/?welcome=1', 'cache-control': 'no-store' });
+      if (w && w.slug === slug && w.expires > Date.now()) {
+        const cookie = new Sessions(o.t.db).create('owner');
+        headers.set('set-cookie', `${SESSION_COOKIE}=${cookie}; Max-Age=${60 * 60 * 24 * SESSION_DAYS}; Path=/; HttpOnly; SameSite=Lax`);
+      }
+      // A used, expired or wrong link just lands on the normal sign-in page.
+      return new Response(null, { status: 303, headers });
+    }
     if (url.pathname === '/_hosted/billing') {
       if (!stripe || !row.stripe_customer) return json(404, { error: 'This account has no billing to manage.' });
       if (!(await signedInAdmin(o, req))) return json(403, { error: 'Only the account owner can manage billing.' });

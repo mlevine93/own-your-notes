@@ -639,7 +639,7 @@ function Home({ tree, onNew }: { tree: TreeItem[]; onNew: () => void }) {
           <button className="btn-primary" onClick={onNew}>New page</button>
           {!DEMO && <button className="btn-secondary" onClick={() => navigate('/import')}>Import from Notion</button>}
         </div>
-        {!DEMO && <p className="trust">Every page is kept three ways: every saved version, a plain Markdown file in your data folder, and a daily snapshot.</p>}
+        {!DEMO && <p className="trust">Every page is kept three ways: every saved version, a plain Markdown copy you can export any time, and a daily snapshot.</p>}
       </div>
     );
   return (
@@ -704,7 +704,7 @@ function Import({ onDone }: { onDone: () => void }) {
       <ol className="steps">
         <li className="card"><span className="step">1</span><div><strong>Export from Notion</strong><p className="muted">In Notion open Settings, then General, then Export all workspace content. Choose HTML or Markdown & CSV and include everything. If you see “Create folders for subpages”, leave it on so your page structure comes across.</p></div></li>
         <li className="card"><span className="step">2</span><div><strong>Download the .zip</strong><p className="muted">Notion emails you a link. Large workspaces can take a while. Don’t unzip it.</p></div></li>
-        <li className="card"><span className="step">3</span><div><strong>Upload it here</strong><p className="muted">Your pages, sub-pages, databases, images, files and links between pages come across. The original .zip is kept in your data folder.</p></div></li>
+        <li className="card"><span className="step">3</span><div><strong>Upload it here</strong><p className="muted">Your pages, sub-pages, databases, images, files and links between pages come across. The original .zip is kept too, so nothing from Notion is ever lost.</p></div></li>
       </ol>
       <div className="card upload">
         <label className={`drop ${file ? 'chosen' : ''}`}>

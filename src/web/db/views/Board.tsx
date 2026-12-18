@@ -18,7 +18,9 @@ export function BoardView({ view, schema, rows, saveRow, addRow, onSettings, com
       </div>
     );
   }
-  const lanes = groupRows(col, rows, comp);
+  const all = groupRows(col, rows, comp);
+  // An empty "No Stage" lane is just noise in front of the real ones; it comes back once a card has no value.
+  const lanes = all.filter((l) => l.key !== NO_VALUE || l.rows.length > 0 || all.length === 1);
   const multi = col.type === 'multi_select' || col.type === 'person';
   const others = cardCols(schema, view, [col.id], 3);
   // Moving a card between lanes of a multi-value field swaps that one value and keeps the others.

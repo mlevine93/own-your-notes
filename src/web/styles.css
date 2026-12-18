@@ -163,6 +163,13 @@ kbd { font: 12px var(--font); border: 1px solid var(--line); border-radius: 6px;
   --bn-shadow-light: none;
 }
 .bn-editor { padding-inline: 54px !important; font-size: 16px; }
+/* Headings in the body stay smaller than the page title (40px), like Notion: 30 / 24 / 20px. */
+.bn-editor [data-content-type="heading"] { --level: 1.875em; letter-spacing: -0.015em; }
+.bn-editor [data-content-type="heading"][data-level="2"] { --level: 1.5em; }
+.bn-editor [data-content-type="heading"][data-level="3"] { --level: 1.25em; }
+.bn-editor [data-prev-level="1"] { --prev-level: 1.875em; }
+.bn-editor [data-prev-level="2"] { --prev-level: 1.5em; }
+.bn-editor [data-prev-level="3"] { --prev-level: 1.25em; }
 .bn-container .bn-menu-dropdown, .bn-container .bn-toolbar, .bn-container .bn-suggestion-menu, .bn-container .bn-panel, .mantine-Menu-dropdown, .mantine-Popover-dropdown { box-shadow: none !important; border: 1px solid var(--ink) !important; }
 .bn-inline-content a, .bn-editor a { color: var(--teal); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 
@@ -188,8 +195,8 @@ kbd { font: 12px var(--font); border: 1px solid var(--line); border-radius: 6px;
 .db-tools .field { max-width: 240px; min-height: 40px; }
 .table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .db-table { border-collapse: collapse; width: 100%; font-size: 15px; }
-.db-table th { background: var(--head-bg); color: var(--on-head); text-align: left; font-weight: 700; white-space: nowrap; padding: 0; }
-.db-table th .th-btn { background: none; border: 0; color: var(--on-head); font-weight: 700; padding: 10px 6px 10px 12px; }
+.db-table th { background: var(--head-bg); color: var(--on-head); text-align: left; font-weight: 650; font-size: 13.5px; white-space: nowrap; padding: 0; }
+.db-table th .th-btn { background: none; border: 0; color: var(--on-head); font: inherit; padding: 7px 6px 7px 12px; }
 .db-table th .th-edit { background: none; border: 0; color: var(--placeholder); padding: 6px 8px; border-radius: 6px; }
 .db-table th .th-edit:hover { color: var(--accent); }
 .db-table td { border-top: 1px solid var(--line); padding: 0; min-width: 120px; vertical-align: middle; }

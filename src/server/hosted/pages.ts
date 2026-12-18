@@ -106,6 +106,7 @@ if (resume) {
   return shell('Start your notes · Own Your Notes', body, script);
 }
 
-export function tenantMessagePage(title: string, text: string, href: string, action: string) {
-  return shell(`${title} · Own Your Notes`, `<h1>${esc(title)}</h1><p class="sub">${esc(text)}</p><a class="btn" href="${esc(href)}">${esc(action)}</a>`);
+export function tenantMessagePage(title: string, text: string, href: string, action: string, refreshSeconds?: number) {
+  const refresh = refreshSeconds ? `<meta http-equiv="refresh" content="${refreshSeconds}">` : '';
+  return shell(`${title} · Own Your Notes`, `${refresh}<h1>${esc(title)}</h1><p class="sub">${esc(text)}</p><a class="btn" href="${esc(href)}">${esc(action)}</a>`);
 }
