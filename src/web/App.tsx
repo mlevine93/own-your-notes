@@ -10,9 +10,9 @@ import { when } from './HistoryPanel';
 import { ConnectApps } from './ConnectApps';
 import { AccountLogin, InvitePage, People, ResetPage, WorkspaceSwitcher } from './Team';
 import { currentWs } from './api';
-import { AiSettingsPage, AskPage } from './Ai';
+import { AiSettingsPage, AskPage } from './AiScreens';
 import { keepAll, keepTree, keptTree, unreachable } from './offline';
-import { InstallApp, NewPageRoute, ShareScreen, StandaloneBack, UpdateBanner } from './Pwa';
+import { InstallApp, NewPageRoute, ShareScreen, StandaloneBack, UpdateBanner } from './PwaScreens';
 import { CHANGES_CHANNEL, QuickCapture } from './Quick';
 
 export function App() {

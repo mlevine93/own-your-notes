@@ -1,7 +1,7 @@
 // Ask AI inside the editor: from the / menu (whole page) or the toolbar shown over selected text.
 import { useState } from 'react';
 import { FormattingToolbar, FormattingToolbarController, getFormattingToolbarItems, useComponentsContext } from '@blocknote/react';
-import { AiWriteDialog, type WriteTarget } from './Ai';
+import { AiWriteDialog, type WriteTarget } from './AiScreens';
 import { aiApi } from './ai';
 
 type Held = WriteTarget & { blockIds: string[] };

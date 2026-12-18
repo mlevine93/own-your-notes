@@ -55,6 +55,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
 
+      # npm's own node-gyp (11.x) can't find Visual Studio 2026 on the Windows runners, and npm runs
+      # better-sqlite3's build even though it ships prebuilt addons. node-gyp 13 finds it.
+      - name: Newer node-gyp (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm install -g node-gyp@13
+          echo "npm_config_node_gyp=$(npm root -g)/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
+
       - name: Build the web app and server
         run: |
           npm ci
