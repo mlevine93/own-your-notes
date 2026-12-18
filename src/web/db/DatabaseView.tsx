@@ -6,7 +6,7 @@ import { useCellReporter } from '../follow';
 import { Computer, applyView, type Column, type View, type DbInfo, type ViewType } from '../../shared/dbcore';
 import { VIEW_LABEL, newId, type Row, type SaveRow, type AddRow, type ViewProps } from './shared';
 import { ColumnEditor } from './cells';
-import { FillDialog } from '../Ai';
+import { FillDialog } from '../AiScreens';
 import { ViewEditor } from './ViewEditor';
 import { TableView } from './views/Table';
 import { BoardView } from './views/Board';

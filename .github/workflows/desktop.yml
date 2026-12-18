@@ -55,9 +55,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
 
+      # better-sqlite3 ships prebuilt addons for every platform, but npm still runs its node-gyp build,
+      # and npm's node-gyp can't find Visual Studio 2026 on the Windows runners. On Windows, skip install
+      # scripts and run the one that matters (esbuild's) by hand.
       - name: Build the web app and server
+        shell: bash
         run: |
-          npm ci
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            npm ci --ignore-scripts
+            npm rebuild esbuild
+          else
+            npm ci
+          fi
           npm run build
 
       - name: Stage Node + server for the app

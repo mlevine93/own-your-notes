@@ -126,6 +126,13 @@ async function officialNode(p) {
 if (universal) {
   const [arm, x64] = [await officialNode(parts[0]), await officialNode(parts[1])];
   execFileSync('lipo', ['-create', arm, x64, '-output', binOut], { stdio: 'inherit' });
+  // `tauri build --target universal-apple-darwin` builds each architecture first, and each of those
+  // looks for its own sidecar name, so ship those too (the bundle keeps only the universal one).
+  for (const [file, triple] of [[arm, 'aarch64-apple-darwin'], [x64, 'x86_64-apple-darwin']]) {
+    const out = path.join(binDir, `own-your-notes-node-${triple}`);
+    fs.copyFileSync(file, out);
+    fs.chmodSync(out, 0o755);
+  }
 } else if (parts[0].platform === host.platform && parts[0].arch === host.arch && process.platform === host.platform) {
   // Same machine type: ship the Node that just ran this build (and that better-sqlite3 was installed for).
   fs.copyFileSync(process.execPath, binOut);

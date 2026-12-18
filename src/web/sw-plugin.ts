@@ -3,6 +3,7 @@
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import type { Plugin } from 'vite';
 import { precacheList } from './swlogic';
@@ -22,7 +23,7 @@ export function serviceWorker(): Plugin {
       const hash = createHash('sha256');
       for (const name of Object.keys(bundle).sort()) hash.update(name);
       for (const f of publicFiles.sort()) hash.update(f).update(fs.readFileSync(path.join(publicDir, f)));
-      const src = path.resolve(path.dirname(new URL(import.meta.url).pathname), 'sw.ts');
+      const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'sw.ts');
       hash.update(fs.readFileSync(src)).update(fs.readFileSync(path.join(path.dirname(src), 'swlogic.ts')));
       const version = hash.digest('hex').slice(0, 12);
       const out = await build({

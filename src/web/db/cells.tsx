@@ -11,7 +11,7 @@ import { parseFormula, FUNCTION_NAMES } from '../../shared/formula';
 import { api, type TreeItem } from '../api';
 import { open } from './shared';
 import { navigate } from '../router';
-import { FILLABLE } from '../Ai';
+import { FILLABLE } from '../AiScreens';
 import './cells.css';
 
 export const TYPES: { v: Column['type']; label: string }[] = [
