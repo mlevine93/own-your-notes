@@ -16,6 +16,8 @@
 // flush-and-close as on SIGTERM. That also works on Windows (no SIGTERM there) and if this app
 // crashes, the server still flushes and exits instead of being left behind.
 
+mod quick;
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -30,7 +32,7 @@ use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri_plugin_window_state::StateFlags;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 
-const MAIN: &str = "main";
+pub(crate) const MAIN: &str = "main";
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Settings {
@@ -49,20 +51,20 @@ struct StartError {
     log_tail: String,
 }
 
-struct Local {
+pub(crate) struct Local {
     child: Option<Child>,
-    port: u16,
-    password: String,
+    pub(crate) port: u16,
+    pub(crate) password: String,
     data_dir: PathBuf,
     log_path: PathBuf,
 }
 
-struct AppState {
+pub(crate) struct AppState {
     settings: Mutex<Settings>,
     settings_path: PathBuf,
-    local: Mutex<Local>,
+    pub(crate) local: Mutex<Local>,
     /// The one web origin the window may show (besides our own bundled pages).
-    allowed_origin: Arc<Mutex<Option<String>>>,
+    pub(crate) allowed_origin: Arc<Mutex<Option<String>>>,
     last_error: Mutex<Option<StartError>>,
     /// Held while this app runs, so two copies never run two servers on one data folder
     /// (backup for the single-instance plugin, which needs D-Bus on Linux).
@@ -500,7 +502,7 @@ fn on_menu(app: &AppHandle, id: &str) {
 
 /// Signs the window in to the local server with this launch's password, before the web app's
 /// own scripts run. Does nothing on any other origin.
-fn autologin_script(origin: &str, password: &str) -> String {
+pub(crate) fn autologin_script(origin: &str, password: &str) -> String {
     format!(
         r#"(function () {{
   if (location.origin !== {origin:?}) return;
@@ -601,6 +603,25 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(|app, sc, e| quick::on_shortcut(app, sc, e.state())).build())
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                match window.label() {
+                    // Closing Quick note only hides it, so it opens instantly next time.
+                    quick::QUICK => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    // Closing the main window still quits (the hidden Quick note window would keep the app running).
+                    MAIN => {
+                        if let Some(q) = window.app_handle().get_webview_window(quick::QUICK) {
+                            let _ = q.destroy();
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![setup_info, last_error, start_local, connect_remote, open_data_folder])
         .setup(|app| {
             let handle = app.handle().clone();
@@ -697,6 +718,11 @@ pub fn run() {
                     NewWindowResponse::Deny
                 })
                 .build()?;
+            // Quick note: tray icon + Ctrl+Alt+N. Neither is needed for the app itself, so a failure only logs.
+            if let Err(e) = quick::setup_tray(&handle) {
+                eprintln!("No tray icon: {e}");
+            }
+            quick::register_shortcut(&handle);
             watch_server(handle);
             Ok(())
         })
