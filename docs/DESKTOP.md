@@ -26,6 +26,31 @@ It is a normal data folder (`notes.db`, `markdown/`, `backups/`, `files/`, `impo
 Your Notes server (`/api/health`) before switching, remembers it, and signs in with your server's own password
 page. Plain `http://` is only accepted for `localhost` / `127.0.0.1`.
 
+## Quick note widget
+
+A small always-on-top window for jotting something down without opening the full app.
+
+- **Open it:** press **Ctrl+Alt+N** from any app (macOS: **Cmd+Option+N**), or click the Own Your Notes icon in
+  the tray (Windows: the notification area by the clock, click **^** if it's hidden; Linux: the panel, where a
+  click opens the tray menu). Press the shortcut again, Esc, or close the window to hide it.
+- **Type and save:** the first line becomes the title. **Ctrl+Enter** or **Save to Inbox** saves it as a new page
+  inside the top-level page called "Inbox" (made for you if there isn't one). Links become clickable.
+- **Never lost:** what you type is kept on this computer until it's saved, so closing the window, quitting the
+  app or a server that can't be reached doesn't lose it. A failed save says so and keeps the text.
+- **Favorites and recent pages** are listed under the box; a click opens the page in the main window.
+- The tray menu also has **Open Own Your Notes** and **Quit**. Closing the main window still quits the app.
+- If another app already uses Ctrl+Alt+N, the shortcut isn't taken and the tray icon still works.
+
+How it works: the widget is the server's own `/quick` page in a second window (so it works the same in both
+modes, and in a browser too). It asks the app to open a page or hide by going to `/quick/open/<id>` and
+`/quick/hide`, which the app catches (`desktop/src-tauri/src/quick.rs`). It gets no app commands.
+
+Why not the Windows 11 Widgets board: widgets there must be written as Adaptive Cards (not our app's own page),
+and Microsoft's guide has you turn on Developer Mode and install the Windows App SDK to try one, then ship it
+through the Microsoft Store ([Build PWA-driven widgets](https://learn.microsoft.com/microsoft-edge/progressive-web-apps/how-to/widgets)).
+It also needs the app installed from a public web address, which a notes server on your own computer isn't.
+Worth another look once there's a public hosted version.
+
 ## What keeps notes safe
 
 - **Never a blank window.** If the server can't start (or stops later), the app shows what happened, the data
@@ -86,10 +111,16 @@ external link opens in the system browser and the app stays put; export download
 "(1)" for a second copy; killing the server shows the error screen and Try again recovers; a broken data
 folder shows the start-up error; a second launch focuses the first window (with D-Bus) or, without D-Bus, is
 refused by the data-folder lock; window size and position come back after restart; the AppImage starts and opens notes.
+Quick note widget (Linux under Xvfb with openbox and a tray, debug build): Ctrl+Alt+N opens it at the
+bottom right, signed in; typing and Ctrl+Enter saves into Inbox and the main window's list updates at once;
+clicking a recent page opens it in the main window and hides the widget; Esc and closing the window hide it
+and the app keeps running; an unsaved note is still there after quitting and restarting the app; the tray
+menu's Quick Note opens it; Ctrl+Q and closing the main window quit the app and stop the server with the
+widget open. Browser tests: `e2e/quick.spec.ts`.
 Unit tests: `test/exit-with-stdin.test.ts` (server side) and `cargo test` in `desktop/src-tauri` (address
 checks, auto sign-in script, download names, Windows paths).
 
-Not tested: macOS and Windows builds (can't be built in this Linux container; the workflow has not been run),
+Not tested: the Quick note widget on Windows and macOS (tray click, Ctrl+Alt+N / Cmd+Option+N, placement above the taskbar), macOS and Windows builds (can't be built in this Linux container; the workflow has not been run),
 the macOS universal `lipo` step, the macOS menu layout, Windows path handling, the .rpm (built, not
 installed), the Edit menu on macOS/Windows, reveal-in-folder after a download on a
 desktop with a file manager, servers behind a sign-in proxy on another domain (the app won't follow a redirect

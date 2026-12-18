@@ -13,6 +13,7 @@ import { currentWs } from './api';
 import { AiSettingsPage, AskPage } from './Ai';
 import { keepAll, keepTree, keptTree, unreachable } from './offline';
 import { InstallApp, NewPageRoute, ShareScreen, StandaloneBack, UpdateBanner } from './Pwa';
+import { CHANGES_CHANNEL, QuickCapture } from './Quick';
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -38,6 +39,14 @@ export function App() {
   if (path.startsWith('/invite/') && !DEMO) return <InvitePage token={path.slice(8)} onJoined={reload} />;
   if (path.startsWith('/reset/') && !DEMO) return <ResetPage token={path.slice(7)} onDone={reload} />;
   if (!session.signedIn) return session.accounts ? <AccountSignIn onDone={reload} mailResets={session.mailResets} oidc={session.oidc?.name} /> : <Login onDone={reload} />;
+  if (path === '/quick') return <QuickCapture />;
+  // The desktop app catches these two before they load; in a browser they just lead on.
+  if (path.startsWith('/quick/open/')) {
+    history.replaceState(null, '', `/p/${path.slice(12)}`);
+  } else if (path === '/quick/hide') {
+    history.replaceState(null, '', '/quick');
+    return <QuickCapture />;
+  }
   return <Shell session={session} onSession={reload} />;
 }
 
@@ -136,7 +145,18 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
   useEffect(() => {
     const on = () => void refresh();
     window.addEventListener('online', on);
-    return () => window.removeEventListener('online', on);
+    // A quick note saved in another window (the desktop Quick note window) adds a page to Inbox.
+    let ch: BroadcastChannel | null = null;
+    try {
+      ch = new BroadcastChannel(CHANGES_CHANNEL);
+      ch.onmessage = on;
+    } catch {
+      /* no BroadcastChannel: the sidebar catches up on the next refresh */
+    }
+    return () => {
+      window.removeEventListener('online', on);
+      ch?.close();
+    };
   }, [refresh]);
 
   useEffect(() => {
