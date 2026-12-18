@@ -565,6 +565,9 @@ test('database: add a number column, fill it, sort by it', async ({ page }) => {
   await page.getByRole('button', { name: 'Add column' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Units');
   await page.getByLabel('Type').selectOption('number');
+  // New number columns default to commas (18,500,000); this test is about plain typing and sorting.
+  await expect(page.getByLabel('Number format')).toHaveValue('comma');
+  await page.getByLabel('Number format').selectOption('number');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.db-table thead')).toContainText('Units');
   let n = 0;

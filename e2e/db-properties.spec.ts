@@ -47,7 +47,7 @@ let clientsId = '';
 
 test('every property type: fill values, formula updates live, survives a reload', async ({ page }) => {
   sheetId = await newDatabase(page, 'Timesheet');
-  await addColumn(page, 'Hours', 'number');
+  await addColumn(page, 'Hours', 'number', (p) => p.getByLabel('Number format').selectOption('number'));
   await addColumn(page, 'Rate', 'number', (p) => p.getByLabel('Number format').selectOption('dollar'));
 
   const r1 = await newRow(page, 'Design review');
@@ -288,10 +288,17 @@ test('renaming a select option renames it in the rows that use it', async ({ pag
   expect(rowOf(d, 'Dust').props[pri]).toBe('Low');
   expect(d.page.schema.find((c: any) => c.id === pri).options).toEqual(['Urgent', 'Low']);
   await page.reload();
-  // Select cells are inputs with the options as suggestions.
-  const shown = page.locator(`.db-table tbody input[list="opts-${pri}"]`);
+  // Select cells show the value as a tag; clicking one opens a box with the options as suggestions.
+  const shown = page.locator('.db-table tbody .sel-show .pill');
   await expect(shown).toHaveCount(2);
-  expect((await shown.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).sort()).toEqual(['Low', 'Urgent']);
+  expect((await shown.allTextContents()).sort()).toEqual(['Low', 'Urgent']);
+  await page.getByRole('button', { name: 'Priority: Low' }).click();
+  const box = page.locator(`.db-table tbody input[list="opts-${pri}"]`);
+  await expect(box).toBeFocused();
+  await box.fill('Urgent');
+  await box.press('Enter');
+  await expect.poll(async () => rowOf(await getDb(page, id), 'Dust').props[pri]).toBe('Urgent');
+  await expect(page.locator('.db-table tbody .sel-show .pill')).toHaveText(['Urgent', 'Urgent']);
 });
 
 test('a Person property offers the workspace’s people and links their account', async ({ page }) => {
@@ -476,4 +483,26 @@ test('a button that adds a row shows the new row right away', async ({ page }) =
   await rows(page).nth(0).getByRole('button', { name: 'Book again' }).click();
   await expect(rows(page)).toHaveCount(2);
   await expect(rows(page).nth(1).locator('input').first()).toHaveValue('Next visit');
+});
+
+test('a new number column shows thousands separators', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.side-new')).toBeVisible();
+  await page.getByRole('button', { name: 'New database' }).click();
+  await page.getByLabel('Page title').fill('Prices');
+  await page.getByRole('button', { name: 'Add column' }).click();
+  await page.getByLabel('Name', { exact: true }).fill('Price');
+  await page.getByLabel('Type').selectOption('number');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.db-table thead')).toContainText('Price');
+  await page.getByRole('button', { name: 'New row' }).click();
+  const row = page.locator('.db-table tbody tr').last();
+  await row.locator('input').first().fill('Maple Court');
+  await row.locator('input').first().press('Enter');
+  await row.getByRole('button', { name: /^Price:/ }).click();
+  await row.getByLabel('Price', { exact: true }).fill('18500000');
+  await row.getByLabel('Price', { exact: true }).press('Enter');
+  await expect(row.getByRole('button', { name: 'Price: 18,500,000' })).toHaveText('18,500,000');
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Price: 18,500,000' })).toBeVisible();
 });

@@ -90,7 +90,8 @@ describe('customers (no billing)', () => {
     expect(page).toContain('Create my notes');
     const r = await signup('acme');
     expect(r.status).toBe(200);
-    expect(await r.json()).toEqual({ url: 'http://acme.example.test' });
+    const { url: welcome } = (await r.json()) as { url: string };
+    expect(welcome).toMatch(/^http:\/\/acme\.example\.test\/_hosted\/welcome\?t=[\w-]{40,}$/);
     expect((await signup('globex')).status).toBe(200);
     expect(fs.existsSync(path.join(dir, 'tenants', 'acme', 'notes.db'))).toBe(true);
 
@@ -103,6 +104,20 @@ describe('customers (no billing)', () => {
     expect((await signup('initech', { email: 'nope' })).status).toBe(400);
     expect(host.control.get('initech')).toBeUndefined();
     expect(fs.existsSync(path.join(dir, 'tenants', 'initech'))).toBe(false);
+
+    // The link sign-up hands back signs the new customer in once, then is used up.
+    const wPath = new URL(welcome).pathname + new URL(welcome).search;
+    expect((await call('globex', 'GET', wPath)).headers.get('set-cookie')).toBeNull(); // another customer's address
+    const first = await call('acme', 'GET', wPath);
+    expect(first.status).toBe(303);
+    expect(first.headers.get('location')).toBe('/?welcome=1');
+    const auto = cookieOf(first);
+    expect(auto).not.toBe('');
+    expect((await call('acme', 'GET', '/api/tree', undefined, auto)).status).toBe(200);
+    const again = await call('acme', 'GET', wPath);
+    expect(again.status).toBe(303);
+    expect(again.headers.get('set-cookie')).toBeNull();
+    expect((await call('acme', 'GET', '/_hosted/welcome?t=made-up')).headers.get('set-cookie')).toBeNull();
 
     // Accounts are on from the start: nobody gets in without signing in.
     expect((await call('acme', 'GET', '/api/tree')).status).toBe(401);
@@ -174,9 +189,14 @@ describe('billing with Stripe (stand-in, test keys)', () => {
       client_reference_id: 'acme',
       line_items: [{ price: 'price_year', quantity: '1' }],
       subscription_data: { trial_period_days: '14', metadata: { slug: 'acme' } },
-      success_url: 'http://acme.example.test/?welcome=1',
       cancel_url: 'http://example.test/?resume=acme',
     });
+    expect(s.success_url).toMatch(/^http:\/\/acme\.example\.test\/_hosted\/welcome\?t=[\w-]{40,}$/);
+    const back = new URL(s.success_url).pathname + new URL(s.success_url).search;
+    // Back from checkout before the webhook: a short wait page, and the link is not used up.
+    const early = await call('acme', 'GET', back);
+    expect(early.status).toBe(200);
+    expect(await early.text()).toContain('Setting up your notes');
     expect(s.payment_method_types).toBeUndefined();
     expect(host.control.get('acme')!.status).toBe('pending');
 
@@ -204,6 +224,10 @@ describe('billing with Stripe (stand-in, test keys)', () => {
     expect(host.control.get('acme')).toMatchObject({ status: 'trialing', stripe_customer: 'cus_sub_acme', stripe_subscription: 'sub_acme' });
     // Stripe can send the same event twice.
     expect(await (await hook(call, real)).json()).toMatchObject({ duplicate: true });
+
+    // Now the checkout's return link signs them straight in.
+    const inNow = cookieOf(await call('acme', 'GET', back));
+    expect((await call('acme', 'GET', '/api/tree', undefined, inNow)).status).toBe(200);
 
     const a = await login('acme');
     expect((await call('acme', 'POST', '/api/pages', { title: 'Paid notes' }, a)).status).toBe(201);

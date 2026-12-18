@@ -62,6 +62,7 @@ test('inline database: create it from /, add a column and rows, text around it i
   await block.getByRole('button', { name: 'Add column' }).first().click();
   await page.getByLabel('Name', { exact: true }).fill('Units');
   await page.getByLabel('Type').selectOption('number');
+  await page.getByLabel('Number format').selectOption('number'); // plain, so the cell is a box to type in
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(block.locator('.db-table thead')).toContainText('Units');
 

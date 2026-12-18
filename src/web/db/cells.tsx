@@ -112,15 +112,8 @@ export function Cell(p: CellProps) {
       return <NumberCell col={col} value={value} onCommit={onCommit} />;
     case 'date':
       return <DateCell col={col} value={value} onCommit={onCommit} />;
-    case 'select': {
-      const listId = `opts-${col.id}`;
-      return (
-        <>
-          <CellInput list={listId} value={value ?? ''} onCommit={(v) => onCommit(v || null)} />
-          <datalist id={listId}>{(col.options ?? []).map((o) => <option key={o} value={o} />)}</datalist>
-        </>
-      );
-    }
+    case 'select':
+      return <SelectCell col={col} value={value} onCommit={onCommit} />;
     case 'multi_select':
       return <MultiCell col={col} value={value} onCommit={onCommit} onAddOption={onAddOption} />;
     case 'status':
@@ -307,6 +300,26 @@ function ButtonCell({ col, rowId, comp, onSetProps, onRefresh }: { col: Column; 
         </div>
       )}
     </>
+  );
+}
+
+/** A chosen option shows as a tag (as on board cards) until clicked; then it's a box with the options as suggestions. */
+function SelectCell({ col, value, onCommit }: { col: Column; value: any; onCommit: (v: any) => void }) {
+  const [editing, setEditing] = useState(false);
+  const listId = `opts-${col.id}`;
+  const text = typeof value === 'string' ? value : value == null ? '' : String(value);
+  if (!text || editing) {
+    return (
+      <>
+        <CellInput list={listId} value={text} onCommit={(v) => onCommit(v || null)} label={col.name} autoFocus={editing} onDone={() => setEditing(false)} />
+        <datalist id={listId}>{(col.options ?? []).map((o) => <option key={o} value={o} />)}</datalist>
+      </>
+    );
+  }
+  return (
+    <button type="button" className="cell sel-show" onClick={() => setEditing(true)} onFocus={() => setEditing(true)} aria-label={`${col.name}: ${text}`}>
+      <span className="pill">{text}</span>
+    </button>
   );
 }
 
@@ -780,7 +793,10 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
   const dbs = tree.filter((t) => t.kind === 'database');
   const [rel, setRel] = useState(col.relation ?? dbs.find((d) => d.id !== dbId)?.id ?? dbId);
   const [twoWay, setTwoWay] = useState(!!col.backCol || !!col.twoWay);
-  const [format, setFormat] = useState<NumberFormat>(col.format ?? 'number');
+  // A column that becomes a number now shows 18,500,000 rather than 18500000. Numbers that were
+  // already plain stay plain (years and zip codes look wrong with commas); the picker changes either.
+  const wasNumeric = !isNew && (col.type === 'number' || col.type === 'formula' || col.type === 'rollup');
+  const [format, setFormat] = useState<NumberFormat>(col.format ?? (wasNumeric ? 'number' : 'comma'));
   const st = statusSetup(col.type === 'status' ? col : { ...col, options: undefined, groups: undefined });
   const [statusText, setStatusText] = useState<Record<StatusGroup, string>>(() => ({
     todo: st.options.filter((o) => st.groups[o] === 'todo' || !st.groups[o]).join('\n'),

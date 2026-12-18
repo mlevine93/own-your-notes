@@ -75,3 +75,6 @@ td .cell.ro { min-height: 40px; }
   .file-linkform { flex-wrap: wrap; }
 }
 .pick-list .avatar.small { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--teal); color: #fff; font-size: 10px; border: none; margin-right: 4px; vertical-align: -3px; }
+
+/* select values in table cells: the same tag as on board cards */
+.cell.sel-show { text-align: left; cursor: text; }
