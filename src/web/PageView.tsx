@@ -660,6 +660,8 @@ function useLiveDoc(page: Page, onSaveState: (s: SaveState, info?: string) => vo
   const [ready, setReady] = useState(false);
   const [offlineEmpty, setOfflineEmpty] = useState(false);
   useEffect(() => {
+    // Coming back to a page: what it says now stays its own version in History (best effort, offline is fine).
+    if (canEdit(page)) api.checkpoint(page.id).catch(() => undefined);
     const doc = new Y.Doc();
     const idb = new IndexeddbPersistence(`oyn:${page.id}:${page.gen}`, doc);
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1328,15 +1330,23 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
       }),
   });
   const rev = useRef(page.head_rev);
+  const base = useRef(JSON.stringify(page.content)); // the body as stored at rev.current
   const timer = useRef<number | undefined>(undefined);
   const save = async () => {
     window.clearTimeout(timer.current);
     try {
-      const r = await api.save(page.id, { baseRev: rev.current, content: editor.document as never, clientId });
+      // Title, icon and cover saves also move the page to a new version. If only those changed since our
+      // last save, the body we started from is still the latest: build on that version, not a stale one
+      // (otherwise every body save on a renamed page was kept aside as a conflict and never applied).
+      const now = await api.pageCopy(page.id);
+      if (now.head_rev !== rev.current && JSON.stringify(now.content) === base.current) rev.current = now.head_rev;
+      const content = editor.document as never;
+      const r = await api.save(page.id, { baseRev: rev.current, content, clientId });
       rev.current = r.rev;
+      base.current = JSON.stringify(content);
       onSaveState('local', 'Saved in this browser. The preview keeps notes on this device only.');
     } catch (e) {
-      onSaveState('error', (e as Error).message);
+      onSaveState('error', (e as Error).message || 'This page changed in another tab. Nothing is lost: both versions are in History.');
     }
   };
   useEffect(() => () => { if (timer.current) void save(); }, []); // eslint-disable-line react-hooks/exhaustive-deps

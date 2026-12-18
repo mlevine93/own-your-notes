@@ -245,6 +245,13 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
   });
   app.get('/api/pages/:id/history', (c) => c.json(store.history(c.req.param('id'))));
   app.get('/api/pages/:id/history/:rev', (c) => c.json(store.revision(c.req.param('id'), Number(c.req.param('rev')))));
+  // Opening a page to edit ends the version it is on, so coming back to a page always leaves the words
+  // from before as their own version, even from the same device within the 10-minute fold.
+  app.post('/api/pages/:id/checkpoint', async (c) => {
+    await hooks.flush?.(c.req.param('id'));
+    store.checkpoint(c.req.param('id'));
+    return c.json({ ok: true });
+  });
   app.post('/api/pages/:id/history/:rev/restore', async (c) => {
     const r = store.restoreRevision(c.req.param('id'), Number(c.req.param('rev')));
     await hooks.refresh(c.req.param('id'));

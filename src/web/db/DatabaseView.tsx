@@ -18,6 +18,7 @@ import { TimelineView } from './views/Timeline';
 import { ChartView } from './views/Chart';
 import { FilterBar, FilterChips, countRules } from './FilterBar';
 import { SortMenu } from './SortMenu';
+import { uuid } from '../uuid';
 import { PropertiesMenu, GroupControl } from './PropertiesMenu';
 import { kindOf } from '../../shared/dbcore';
 import { DEMO } from '../demo';
@@ -202,7 +203,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
   const addRow: AddRow = async (props = {}) => {
     // With no connection the row is made here first and sent when the connection is back.
     const offlineAdd = () => {
-      const rowId = crypto.randomUUID();
+      const rowId = uuid();
       try {
         queueRowAdd(id, rowId, props);
       } catch {
