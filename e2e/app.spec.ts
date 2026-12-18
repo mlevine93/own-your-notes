@@ -1413,3 +1413,34 @@ test('~text~ strikes through, + links a page, Esc selects a block for Backspace 
   await expect(editor(page).locator('a.mention', { hasText: 'Plus target' })).toBeVisible();
   await expect.poll(async () => (await types()).filter((t) => t.endsWith('Block to drop')).length).toBe(1);
 });
+
+test('home says what this is and gives three first steps; the welcome can be hidden', async ({ page }) => {
+  await page.goto('/');
+  const welcome = page.locator('.welcome');
+  await expect(welcome.getByRole('heading', { level: 1 })).toHaveText('Your notes, yours.');
+  await expect(welcome).toContainText('Pages and databases like Notion');
+  await expect(welcome.getByRole('heading', { level: 3 })).toHaveText(['Write a page', 'Try a database', 'Bring your Notion over']);
+  await expect(page.getByRole('heading', { name: 'Recently edited' })).toBeVisible();
+  await expect(page.locator('.cards')).not.toBeEmpty();
+  // "Saved" means nothing on the home screen, and the empty bar is gone on a wide screen.
+  await expect(page.locator('.save')).toHaveCount(0);
+  await expect(page.locator('.topbar')).toBeHidden();
+  await shot(page, '01b-home-welcome.png');
+  // Each step does what it says.
+  await welcome.getByRole('button', { name: 'Import from Notion' }).click();
+  await expect(page).toHaveURL(/\/import$/);
+  await page.goto('/');
+  await welcome.getByRole('button', { name: 'Make a database' }).click();
+  await expect(page).toHaveURL(/\/p\//);
+  await expect(page.locator('.db')).toBeVisible();
+  await expect(page.locator('.save')).toBeVisible();
+  await page.goto('/');
+  await welcome.getByRole('button', { name: 'Write a page' }).click();
+  await expect(page.getByLabel('Page title')).toBeVisible();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Hide this welcome' }).click();
+  await expect(page.locator('.welcome')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Recently edited' })).toBeVisible();
+  await expect(page.locator('.welcome')).toHaveCount(0);
+});

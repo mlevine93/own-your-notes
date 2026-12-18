@@ -233,7 +233,15 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
   else if (path.startsWith('/ask/')) {
     const pid = path.slice(5);
     main = <AskPage key={pid} pageId={pid} pageTitle={tree.find((t) => t.id === pid)?.title} />;
-  } else main = <Home tree={tree} onNew={() => newPage()} />;
+  } else
+    main = (
+      <Home
+        tree={tree}
+        onNew={() => newPage()}
+        onNewDb={() => newPage(null, 'database')}
+        canImport={!DEMO && !!session.isAdmin}
+      />
+    );
 
   return (
     <div className={`shell ${navOpen ? 'nav-open' : ''}`}>
@@ -245,11 +253,13 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
         <button className="search-btn" onClick={() => setSearchOpen(true)}>
           Search <kbd>{navigator.platform.includes('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
         </button>
-        <InboxLink />
-        <button className="search-btn ask-btn" onClick={() => navigate('/ask')}>✦ Ask your notes</button>
+        <nav className="side-links" aria-label="Shortcuts">
+          <InboxLink />
+          <button className={`side-link${path === '/ask' || path.startsWith('/ask/') ? ' here' : ''}`} onClick={() => navigate('/ask')}>✦ Ask your notes</button>
+        </nav>
         <div className="side-new">
           <button className="btn-primary" onClick={() => newPage()}>New page</button>
-          <button className="btn-secondary" onClick={() => newPage(null, 'database')} title="New database">New database</button>
+          <button className="side-link side-new-db" onClick={() => newPage(null, 'database')}>New database</button>
         </div>
         <Tree
           tree={tree}
@@ -271,17 +281,19 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
           {(DEMO || !session.accounts || session.isAdmin) && <SideLink to="/ai">AI settings</SideLink>}
           <ThemePick />
           {!DEMO && <InstallApp />}
-          {DEMO && <DemoNote />}
         </nav>
       </aside>
       <div className="scrim" onClick={() => setNavOpen(false)} />
       <main className="main">
-        <header className="topbar">
+        {/* On a wide screen the home's top bar would be an empty strip; phones keep it for the Pages button. */}
+        <header className={`topbar${path === '/' && save.s === 'saved' && offline === null ? ' topbar-bare' : ''}`}>
           {!DEMO && <StandaloneBack />}
           <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages"><span className="logo" aria-hidden="true"><i /><i /><i /></span> Pages</button>
           {offline !== null && <span className="offline-pill" role="status">Offline: showing the copy on this device</span>}
-          <SaveBadge s={save.s} info={save.info} />
+          {/* Off a page, "Saved" says nothing; anything still saving or not saved still shows. */}
+          {(path.startsWith('/p/') || save.s !== 'saved') && <SaveBadge s={save.s} info={save.info} />}
         </header>
+        {DEMO && <DemoBar />}
         {!DEMO && <UpdateBanner />}
         {main}
       </main>
@@ -628,33 +640,99 @@ function highlight(s: string) {
   return s.split(/(\[\[.*?\]\])/g).map((part, k) => (part.startsWith('[[') ? <mark key={k}>{part.slice(2, -2)}</mark> : part));
 }
 
-function Home({ tree, onNew }: { tree: TreeItem[]; onNew: () => void }) {
+const WELCOME_KEY = 'oyn-welcome-hidden';
+const APP_URL = 'https://github.com/mlevine93/own-your-notes';
+
+/** "Just now", "12 min ago", "Today, 4:10 PM", "Yesterday, 9:02 AM", then a date. */
+export function ago(ms: number, now = Date.now()) {
+  const min = Math.floor((now - ms) / 60_000);
+  if (min < 1) return 'Just now';
+  if (min < 60) return `${min} min ago`;
+  const d = new Date(ms);
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(new Date(now)) - day(d)) / 86_400_000);
+  if (days === 0) return `Today, ${time}`;
+  if (days === 1) return `Yesterday, ${time}`;
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === new Date(now).getFullYear() ? undefined : 'numeric' });
+}
+
+function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: () => void; onNewDb: () => void; canImport: boolean }) {
+  const [hidden, setHidden] = useState(() => localStorage.getItem(WELCOME_KEY) === '1');
   const recent = [...tree].filter((t) => !t.is_row).sort((a, b) => b.updated_at - a.updated_at).slice(0, 8);
-  if (!tree.length)
-    return (
-      <div className="home">
-        <h1>Your notes, <span className="hl">yours</span>.</h1>
-        <p className="lede">Start a page, or bring everything over from Notion in one step.</p>
-        <div className="row-btns">
-          <button className="btn-primary" onClick={onNew}>New page</button>
-          {!DEMO && <button className="btn-secondary" onClick={() => navigate('/import')}>Import from Notion</button>}
-        </div>
-        {!DEMO && <p className="trust">Every page is kept three ways: every saved version, a plain Markdown copy you can export any time, and a daily snapshot.</p>}
-      </div>
-    );
+  const open = (id: string) => navigate(`/p/${id}`);
+  // The preview ships with a guide page and a sample database; open those instead of making new ones.
+  const guide = DEMO ? tree.find((t) => !t.is_row && t.title === 'Start here') : undefined;
+  const sampleDb = DEMO ? tree.find((t) => !t.is_row && t.kind === 'database') : undefined;
+  const showWelcome = !tree.length || !hidden;
   return (
     <div className="home">
-      <h2>Recently edited</h2>
-      <ul className="cards">
-        {recent.map((t) => (
-          <li key={t.id} className="card">
-            <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
-              <strong>{t.title || 'Untitled'}</strong>
-              <span className="muted small">{when(t.updated_at)}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
+      {showWelcome && (
+        <section className="welcome" aria-labelledby="welcome-h">
+          <h1 id="welcome-h">Your notes, <span className="hl">yours</span>.</h1>
+          <p className="lede">
+            {DEMO
+              ? 'Own Your Notes is a free, open-source Notion alternative. This is a working copy with a few sample pages, so click anything.'
+              : 'Pages and databases like Notion, kept on your own computer or server. Every page is also saved as a plain Markdown file you can open without this app.'}
+          </p>
+          {guide && (
+            <div className="row-btns">
+              <button className="btn-primary" onClick={() => open(guide.id)}>Take the tour</button>
+            </div>
+          )}
+          <ol className="start-cards">
+            <li className="card">
+              <div className="start-head"><span className="step" aria-hidden="true">1</span><h3>Write a page</h3></div>
+              <p className="muted">Type / on an empty line for headings, to-dos, toggles, tables and more.</p>
+              <button className={guide ? 'btn-secondary' : 'btn-primary'} onClick={onNew}>Write a page</button>
+            </li>
+            <li className="card">
+              <div className="start-head"><span className="step" aria-hidden="true">2</span><h3>Try a database</h3></div>
+              <p className="muted">One list of items you can see as a table, a board or a calendar.</p>
+              {sampleDb ? (
+                <button className="btn-secondary" onClick={() => open(sampleDb.id)}>Open {sampleDb.title || 'the sample database'}</button>
+              ) : (
+                <button className="btn-secondary" onClick={onNewDb}>Make a database</button>
+              )}
+            </li>
+            {canImport && (
+              <li className="card">
+                <div className="start-head"><span className="step" aria-hidden="true">3</span><h3>Bring your Notion over</h3></div>
+                <p className="muted">Pages, databases and files from Notion's export, or straight from your Notion account.</p>
+                <button className="btn-secondary" onClick={() => navigate('/import')}>Import from Notion</button>
+              </li>
+            )}
+            {DEMO && (
+              <li className="card">
+                <div className="start-head"><span className="step" aria-hidden="true">3</span><h3>Keep it for real</h3></div>
+                <p className="muted">The free app adds Notion import, backups and syncing between your devices.</p>
+                <a className="btn-secondary" href={APP_URL} target="_blank" rel="noopener">Get the free app</a>
+              </li>
+            )}
+          </ol>
+          {tree.length > 0 && (
+            <button className="link hide-welcome" onClick={() => { localStorage.setItem(WELCOME_KEY, '1'); setHidden(true); }}>
+              Hide this welcome
+            </button>
+          )}
+          {!DEMO && !tree.length && <p className="trust">Every page is kept three ways: every saved version, a plain Markdown copy you can export any time, and a daily snapshot.</p>}
+        </section>
+      )}
+      {recent.length > 0 && (
+        <section aria-labelledby="recent-h">
+          <h2 id="recent-h">Recently edited</h2>
+          <ul className="cards">
+            {recent.map((t) => (
+              <li key={t.id} className="card">
+                <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); open(t.id); }}>
+                  <strong>{t.icon && <span className="recent-icon" aria-hidden="true">{t.icon}</span>}{t.title || 'Untitled'}</strong>
+                  <span className="muted small">{t.kind === 'database' ? 'Database' : 'Page'} · {ago(t.updated_at)}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
 }
@@ -892,17 +970,22 @@ function Safety() {
   );
 }
 
-function DemoNote() {
+function DemoBar() {
   const [sure, setSure] = useState(false);
   return (
-    <div className="demo-note">
-      <strong>Preview</strong>
-      <p>Runs in this browser only. Your changes stay on this device. Import, backups and syncing need the self-hosted app.</p>
-      {sure ? (
-        <button className="link" onClick={() => (window as any).__oynDemo?.reset()}>Yes, erase my changes</button>
-      ) : (
-        <button className="link" onClick={() => setSure(true)}>Start over with the sample notes</button>
-      )}
+    <div className="demo-bar" role="note" aria-label="About this demo">
+      <p><strong>Demo.</strong> It runs only in this browser, and your changes are saved only on this device.</p>
+      <div className="demo-bar-actions">
+        {sure ? (
+          <>
+            <button className="link" onClick={() => (window as any).__oynDemo?.reset()}>Yes, erase my changes</button>
+            <button className="link" onClick={() => setSure(false)}>Keep them</button>
+          </>
+        ) : (
+          <button className="link" onClick={() => setSure(true)}>Start over</button>
+        )}
+        <a href={APP_URL} target="_blank" rel="noopener">Get the free app</a>
+      </div>
     </div>
   );
 }
