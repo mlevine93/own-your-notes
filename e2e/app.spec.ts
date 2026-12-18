@@ -116,6 +116,42 @@ test('restore an older version from History', async ({ page }) => {
   await expect(editor(page)).toContainText('Austin');
 });
 
+test('coming back to a page keeps what it said before as its own version, even within 10 minutes', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Come back later');
+  await expect(editor(page)).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('First draft words');
+  await waitSaved(page);
+  const id = page.url().split('/p/')[1];
+  const bodies = async () => {
+    const list = (await (await page.request.get(`/api/pages/${id}/history`)).json()) as { id: number }[];
+    const out: string[] = [];
+    for (const r of list) out.push(JSON.stringify((await (await page.request.get(`/api/pages/${id}/history/${r.id}`)).json()).content));
+    return out;
+  };
+  await expect.poll(async () => (await bodies()).some((b) => b.includes('First draft words')), { timeout: 10_000 }).toBe(true);
+  // Close the page and open it again a moment later (same device, well inside the 10-minute fold).
+  await page.goto('/');
+  await page.locator('.tree a', { hasText: 'Come back later' }).click();
+  await expect(editor(page)).toContainText('First draft words');
+  await editor(page).getByText('First draft words').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' then changed');
+  await waitSaved(page);
+  await expect.poll(async () => (await bodies()).some((b) => b.includes('then changed')), { timeout: 10_000 }).toBe(true);
+  // The words from before the second visit are still a version of their own.
+  const all = await bodies();
+  expect(all.some((b) => b.includes('First draft words') && !b.includes('then changed'))).toBe(true);
+  await page.getByRole('button', { name: 'History' }).click();
+  await page.locator('.history-list li button', { hasText: 'Edited' }).nth(1).click();
+  await expect(page.locator('.history-preview')).toContainText('First draft words');
+  await expect(page.locator('.history-preview')).not.toContainText('then changed');
+  // Leave the sidebar as the later tests expect it.
+  await page.request.delete(`/api/pages/${id}`);
+});
+
 test('import a real Notion export and edit its database', async ({ page }) => {
   await page.goto('/import');
   await page.locator('input[type=file]').setInputFiles(path.resolve('test/fixtures/notion-markdown-export.zip'));

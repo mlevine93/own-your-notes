@@ -1,5 +1,6 @@
 // Thin client for the server API, plus the crash-safe save queue.
 
+import { uuid } from './uuid';
 export type TreeItem = {
   id: string;
   parent_id: string | null;
@@ -237,6 +238,7 @@ export const api = {
   restore: (id: string) => req('POST', `/api/pages/${id}/restore`),
   history: (id: string) => req<any[]>('GET', `/api/pages/${id}/history`),
   revision: (id: string, rev: number) => req<any>('GET', `/api/pages/${id}/history/${rev}`),
+  checkpoint: (id: string) => req<{ ok: true }>('POST', `/api/pages/${id}/checkpoint`),
   restoreRevision: (id: string, rev: number) => req<{ rev: number }>('POST', `/api/pages/${id}/history/${rev}/restore`),
   trashList: () => req<any[]>('GET', '/api/trash'),
   emptyTrash: (ids?: string[]) => req<{ deleted: number }>('POST', '/api/trash/empty', { confirm: 'DELETE', ids }),
@@ -276,7 +278,7 @@ export const api = {
 export const clientId: string = (() => {
   let id = localStorage.getItem('oyn:client');
   if (!id) {
-    id = crypto.randomUUID();
+    id = uuid();
     localStorage.setItem('oyn:client', id);
   }
   return id;
