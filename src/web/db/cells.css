@@ -78,3 +78,9 @@ td .cell.ro { min-height: 40px; }
 
 /* select values in table cells: the same tag as on board cards */
 .cell.sel-show { text-align: left; cursor: text; }
+
+/* Date picker on wide screens: a small card under the cell, no dimmed page behind it. */
+.pop-back { background: transparent; display: block; padding: 0; }
+.modal.pop { position: fixed; width: 320px; padding: 16px; }
+.modal.pop h3 { margin-top: 0; font-size: 15px; }
+.date-quick { display: flex; gap: 6px; margin-bottom: 8px; }

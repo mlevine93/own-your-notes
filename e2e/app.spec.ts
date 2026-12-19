@@ -169,7 +169,7 @@ test('import a real Notion export and edit its database', async ({ page }) => {
   await page.getByRole('button', { name: 'Load 70 more' }).click();
   await expect(dataRows).toHaveCount(270);
   await expect(page.locator('.db-table thead')).toContainText('Practiced guitar');
-  await page.getByLabel('Filter rows').fill('May 2, 2025');
+  await page.getByLabel('Search rows').fill('May 2, 2025');
   await expect(page.locator('.db-table tbody tr')).toHaveCount(1);
   await shot(page, '07-database.png');
   const box = page.locator('.db-table tbody tr').first().getByLabel('Meditated');
@@ -177,7 +177,7 @@ test('import a real Notion export and edit its database', async ({ page }) => {
   await box.check();
   await page.waitForTimeout(500);
   await page.reload();
-  await page.getByLabel('Filter rows').fill('May 2, 2025');
+  await page.getByLabel('Search rows').fill('May 2, 2025');
   await expect(page.locator('.db-table tbody tr').first().getByLabel('Meditated')).toBeChecked();
 });
 
@@ -1443,4 +1443,35 @@ test('home says what this is and gives three first steps; the welcome can be hid
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Recently edited' })).toBeVisible();
   await expect(page.locator('.welcome')).toHaveCount(0);
+});
+
+test('a page is mostly writing: no empty comment box, Saved floats in the corner, empty versions are named', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const res = await page.request.post('/api/pages', { data: { title: '' } });
+  const p = (await res.json()) as { id: string };
+  await page.goto(`/p/${p.id}`);
+  await page.getByLabel('Page title').fill('Quiet page');
+  await editor(page).click();
+  await page.keyboard.type('Just the words.');
+  await waitSaved(page);
+  // The save badge doesn't take a row of its own: the page bar starts at the top.
+  const bar = (await page.locator('.page-bar').boundingBox())!;
+  expect(bar.y).toBeLessThan(20);
+  const badge = (await page.locator('.save').boundingBox())!;
+  const more = (await page.locator('.page-bar').getByRole('button', { name: 'More' }).boundingBox())!;
+  expect(badge.x).toBeGreaterThan(more.x + more.width);
+  // No comments yet: no "Discussion" heading and no Comment button, just one faint line.
+  const disc = page.getByRole('region', { name: 'Discussion' });
+  await expect(disc.getByRole('heading')).toHaveCount(0);
+  await expect(disc.getByRole('button', { name: 'Comment' })).toHaveCount(0);
+  await disc.getByLabel('Add a comment to this page').fill('First thought');
+  await disc.getByRole('button', { name: 'Comment' }).click();
+  await expect(disc.getByRole('heading', { name: 'Discussion' })).toBeVisible();
+  await expect(disc.locator('.c-thread')).toContainText('First thought');
+  await shot(page, 'quiet-page.png');
+  // History says which version had nothing in it. (Wait for the live edit to land as a version first.)
+  await expect.poll(async () => ((await (await page.request.get(`/api/pages/${p.id}/history`)).json()) as { size: number }[])[0].size, { timeout: 15_000 }).toBeGreaterThan(2);
+  await page.getByRole('button', { name: 'History' }).click();
+  await expect(page.locator('.history-list li', { hasText: 'Empty page' }).first()).toBeVisible();
+  await expect(page.locator('.history-list li').first()).not.toContainText('Empty page');
 });

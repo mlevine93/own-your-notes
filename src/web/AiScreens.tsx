@@ -240,19 +240,64 @@ function PreviewAi({ s, run, busy, msg, setMsg }: { s: AiSettings; run: (f: () =
   );
 }
 
-function NeedsKey() {
+/** No key yet: paste it right here instead of leaving the page for settings. */
+function NeedsKey({ onSaved }: { onSaved: () => void }) {
+  const [key, setKey] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const save = async () => {
+    if (!key.trim() || busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const s = await aiApi.settings();
+      const next = s.accounts ? await aiApi.saveMine({ apiKey: key.trim() }) : await aiApi.save({ apiKey: key.trim() });
+      if (!next.configured) throw new Error('That key was saved, but AI still isn’t available here. Check AI settings.');
+      onSaved();
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+    setBusy(false);
+  };
   return (
-    <p className="muted">
-      AI needs your Claude API key.{' '}
-      <a href="/ai" onClick={(e) => (e.preventDefault(), navigate('/ai'))}>Add it in AI settings</a>.
-    </p>
+    <div className="needs-key">
+      <p>
+        AI needs your Claude API key. Get one at{' '}
+        <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">console.anthropic.com</a>, then paste it here. You pay Anthropic directly; it’s usually cents.
+      </p>
+      <div className="api-row">
+        <input
+          className="field"
+          type="password"
+          autoComplete="off"
+          aria-label="Claude API key"
+          placeholder="sk-ant-…"
+          value={key}
+          autoFocus
+          onChange={(e) => setKey(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              void save();
+            }
+          }}
+        />
+        <button type="button" className="btn-primary" disabled={busy || !key.trim()} onClick={() => void save()}>
+          {busy ? 'Saving…' : 'Save key'}
+        </button>
+      </div>
+      {err && <p className="bad small" role="alert">{err}</p>}
+      <p className="small muted">
+        Kept on your server, never shown again. More options in <a href="/ai" onClick={(e) => (e.preventDefault(), navigate('/ai'))}>AI settings</a>.
+      </p>
+    </div>
   );
 }
 
 function useConfigured() {
   const [ok, setOk] = useState<boolean | null>(null);
   useEffect(() => void aiApi.settings().then((s) => setOk(s.configured)).catch(() => setOk(false)), []);
-  return ok;
+  return [ok, () => setOk(true)] as const;
 }
 
 /* ---------- ask your notes ---------- */
@@ -260,7 +305,7 @@ function useConfigured() {
 type Turn = { q: string; a: string; sources: { n: number; id: string; title: string }[]; status?: string; error?: string; done: boolean };
 
 export function AskPage({ pageId, pageTitle }: { pageId?: string; pageTitle?: string }) {
-  const configured = useConfigured();
+  const [configured, keySaved] = useConfigured();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [q, setQ] = useState('');
   const abort = useRef<AbortController | null>(null);
@@ -289,7 +334,7 @@ export function AskPage({ pageId, pageTitle }: { pageId?: string; pageTitle?: st
     <div className="screen ask">
       <h1>Ask your notes</h1>
       {pageId && <p className="muted">About “{pageTitle || 'Untitled'}”, and anything else in your notes.</p>}
-      {configured === false && <NeedsKey />}
+      {configured === false && <NeedsKey onSaved={keySaved} />}
       <div className="ask-turns" aria-live="polite">
         {turns.map((t, i) => (
           <div key={i} className="ask-turn">
@@ -383,7 +428,7 @@ const PAGE_ACTIONS = [
 export type WriteTarget = { text: string; hasSelection: boolean; pageId: string };
 
 export function AiWriteDialog({ target, onReplace, onInsert, onClose }: { target: WriteTarget; onReplace: (md: string) => unknown; onInsert: (md: string) => unknown; onClose: () => void }) {
-  const configured = useConfigured();
+  const [configured, keySaved] = useConfigured();
   const [instruction, setInstruction] = useState('');
   const [lang, setLang] = useState('Spanish');
   const [out, setOut] = useState('');
@@ -413,7 +458,7 @@ export function AiWriteDialog({ target, onReplace, onInsert, onClose }: { target
       <div className="modal ai-modal" role="dialog" aria-label="Ask AI" onClick={(e) => e.stopPropagation()}>
         <h3>Ask AI</h3>
         {configured === false ? (
-          <NeedsKey />
+          <NeedsKey onSaved={keySaved} />
         ) : !out && !busy ? (
           <>
             <form
@@ -471,7 +516,7 @@ export function AiWriteDialog({ target, onReplace, onInsert, onClose }: { target
 export const FILLABLE = ['text', 'url', 'email', 'phone', 'number', 'checkbox', 'date', 'select', 'status', 'multi_select'];
 
 export function FillDialog({ dbId, col, onClose, onDone }: { dbId: string; col: Column; onClose: () => void; onDone: () => void }) {
-  const configured = useConfigured();
+  const [configured, keySaved] = useConfigured();
   const [instruction, setInstruction] = useState('');
   const [onlyEmpty, setOnlyEmpty] = useState(true);
   const [p, setP] = useState<{ done: number; failed: number; total: number } | null>(null);
@@ -514,7 +559,7 @@ export function FillDialog({ dbId, col, onClose, onDone }: { dbId: string; col: 
       >
         <h3>Fill “{col.name}” with AI</h3>
         {configured === false ? (
-          <NeedsKey />
+          <NeedsKey onSaved={keySaved} />
         ) : (
           <>
             <label className="lbl">
