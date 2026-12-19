@@ -1,3 +1,4 @@
+import { startTypeahead, cancelTypeahead } from './typeahead';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, pending, type SaveState, type Section, type Session, type Teamspace, type TreeItem } from './api';
 import { setSessionMe } from './presence';
@@ -207,10 +208,14 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
   const [creating, setCreating] = useState(false);
   const newPage = async (parentId: string | null = null, kind: 'page' | 'database' = 'page', section?: 'workspace' | 'private' | `team:${string}`) => {
     setCreating(true);
+    startTypeahead();
     try {
       const p = await api.create({ parentId, kind, title: '', section });
       navigate(`/p/${p.id}`);
       void refresh();
+    } catch (e) {
+      cancelTypeahead();
+      throw e;
     } finally {
       setCreating(false);
     }

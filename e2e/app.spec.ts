@@ -1205,7 +1205,7 @@ test('inbox and a commenter: two people on their own server', async ({ browser }
     await caraCtx.close();
   } finally {
     server.kill();
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
 
