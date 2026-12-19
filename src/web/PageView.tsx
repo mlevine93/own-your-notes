@@ -25,6 +25,8 @@ import { EmojiGrid } from './EmojiGrid';
 import { useTheme } from './theme';
 import { keepPage, keptPage, unreachable } from './offline';
 import { currentPresenceUser, getSessionMe, type PresenceUser } from './presence';
+import { parseWhen, whenText, ymdOf, type When } from '../shared/when';
+import { dateProps } from './datemention';
 import { WhosHere } from './WhosHere';
 import { ROLE_TEXT, ShareButton } from './Team';
 import { LiveContext } from './follow';
@@ -1251,8 +1253,35 @@ function mentionItems(editor: any, page: Page, tree: TreeItem[]) {
         group: 'Link to page',
         onItemClick: () => insertMention(editor, t),
       }));
-    return [...people, ...pages];
+    // Dates come after people and pages, so "@Ana" + Enter still picks Ana.
+    return [...people, ...pages, ...dateItems(editor, query)];
   };
+}
+
+/** "@today", "@next fri 3pm" offer a date; "@remind tomorrow 9am" (or "@remind") offers a reminder. */
+const DATE_WORDS = ['today', 'tomorrow', 'yesterday', 'next week', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+function dateItems(editor: any, query: string) {
+  const q = query.trim().toLowerCase().replace(/\s+/g, ' ');
+  const insert = (w: When, remind: boolean) => editor.insertInlineContent([{ type: 'datemention', props: dateProps(w, remind) }, ' ']);
+  const remindItem = (w: When) => ({ title: `Remind me ${whenText(w)}${w.time ? '' : ' at 9:00 AM'}`, subtext: 'Reminder', group: 'Date', onItemClick: () => insert(w, true) });
+  const dateItem = (w: When) => ({ title: whenText(w), subtext: 'Date', group: 'Date', onItemClick: () => insert(w, false) });
+  const tomorrow = { date: ymdOf(new Date(Date.now() + 86400_000)) };
+  // "@remind", "@remind me fri 3pm"
+  const r = /^remind(?: (?:me ?)?(.*))?$/.exec(q);
+  if (r) {
+    const rest = r[1]?.trim();
+    const w = rest ? parseWhen(rest) : tomorrow;
+    if (w) return [remindItem(w)];
+    // Still typing the day: offer the days it could be.
+    const words = rest ? DATE_WORDS.filter((d) => d.startsWith(rest)).map((d) => parseWhen(d)).filter((x): x is When => !!x) : [];
+    return words.slice(0, 3).map(remindItem);
+  }
+  if (!q) return [dateItem({ date: ymdOf(new Date()) }), remindItem(tomorrow)];
+  if ('remind'.startsWith(q)) return [remindItem(tomorrow)];
+  const w = parseWhen(q);
+  if (w) return [dateItem(w), remindItem(w)];
+  // Part of a word, e.g. "tom" or "next fr": the days it could be.
+  return DATE_WORDS.filter((d) => d.startsWith(q)).map((d) => parseWhen(d)).filter((x): x is When => !!x).slice(0, 3).map(dateItem);
 }
 
 /** Preview only: a plain editor that saves each change as a version through the same API. */

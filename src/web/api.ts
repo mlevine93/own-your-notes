@@ -102,7 +102,7 @@ export type Thread = {
 export type ThreadList = { threads: Thread[]; people: Record<string, PersonInfo>; me: string; role: 'view' | 'comment' | 'edit' | 'full' };
 export type InboxItem = {
   id: string;
-  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted' | 'assigned' | 'button' | 'edit';
+  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted' | 'assigned' | 'button' | 'edit' | 'reminder';
   pageId: string;
   pageTitle: string;
   pageIcon: string | null;

@@ -885,6 +885,15 @@ export class NotionApiImporter {
         out.push({ type: 'mention', props: { pageId: this.idFor(id), title: t.plain_text ?? '' } });
         continue;
       }
+      // A date ("@December 24, 2026 3:30 PM") stays a date chip, at the day and time as written.
+      // The API doesn't say whether it was a reminder, so it comes in as a plain date.
+      if (t.type === 'mention' && t.mention?.type === 'date' && typeof t.mention.date?.start === 'string') {
+        const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(t.mention.date.start);
+        if (m) {
+          out.push({ type: 'datemention', props: { date: m[1], time: m[2] ?? '', remind: false, at: 0, by: '', rid: '' } });
+          continue;
+        }
+      }
       if (t.type === 'equation') {
         out.push({ type: 'math', props: { latex: t.equation?.expression ?? t.plain_text ?? '' } });
         continue;

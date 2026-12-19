@@ -76,6 +76,8 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     // equations stay math, block and inline
     expect(onb[2]).toMatchObject({ type: 'equation', props: { latex: 'NOI = EGI - OpEx' } });
     expect(onb[3].content[1]).toEqual({ type: 'math', props: { latex: '\\frac{NOI}{Price}' } });
+    // a date mention stays a date (as written, in the writer's time); Notion's API doesn't say if it was a reminder
+    expect(onb[3].content[2]).toMatchObject({ type: 'datemention', props: { date: '2026-12-24', time: '15:30', remind: false } });
     expect(onb[4].type).toBe('toc');
   });
 

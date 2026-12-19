@@ -875,3 +875,12 @@ td.cell-here { outline: 2px solid var(--here); outline-offset: -2px; position: r
   .topbar-float .save { position: absolute; top: 14px; right: 22px; }
   .main-float .page-bar { padding-right: 104px; }
 }
+
+/* Dates and reminders in text */
+.date-mention { background: none; border: 0; padding: 0 3px; margin: 0; font: inherit; color: var(--teal, #006778); border-radius: 6px; cursor: pointer; }
+.date-mention:hover { background: var(--surface); }
+.date-mention.reminder { color: inherit; }
+.date-mention.due { color: #c62828; }
+.date-edit { display: grid; gap: 8px; }
+.date-edit label { display: grid; gap: 4px; font-size: 13px; }
+.date-edit .date-remind { display: flex; align-items: center; gap: 6px; }

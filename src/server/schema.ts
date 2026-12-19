@@ -377,6 +377,21 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX row_templates_db ON row_templates(db_id);
   CREATE INDEX row_templates_due ON row_templates(next_at) WHERE next_at IS NOT NULL;
   `,
+  `
+  -- Reminders: "@remind" chips in a page's text and reminders on a database's date columns. Kept in
+  -- step with the page on every save (Store.syncReminders); the scheduler sends due ones to the inbox.
+  CREATE TABLE reminders (
+    id       TEXT PRIMARY KEY,                       -- "<page>:<rid>" for a chip, "<page>:prop:<col>" for a column
+    page_id  TEXT NOT NULL,
+    col_id   TEXT,                                   -- NULL for a chip in the text
+    users    TEXT NOT NULL,                          -- JSON list of user ids to remind
+    at       INTEGER NOT NULL,                       -- when it goes off (ms)
+    label    TEXT NOT NULL DEFAULT '',
+    sent_at  INTEGER
+  );
+  CREATE INDEX reminders_page ON reminders(page_id);
+  CREATE INDEX reminders_due ON reminders(at) WHERE sent_at IS NULL;
+  `,
 ];
 
 export function migrate(db: Migratable) {

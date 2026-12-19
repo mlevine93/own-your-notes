@@ -38,6 +38,7 @@ const WHAT: Record<InboxItem['kind'], string> = {
   assigned: 'added you to',
   button: 'sent you a note about',
   edit: 'edited',
+  reminder: 'Reminder:',
 };
 
 export function Inbox() {
@@ -78,7 +79,7 @@ export function Inbox() {
           </button>
         )}
       </div>
-      <p className="muted">When someone @-mentions you, replies in a thread you’re part of, asks for access to a page you manage, or edits a page you follow, it shows up here. You follow pages you make or comment on; use Follow on any page to change that.</p>
+      <p className="muted">When someone @-mentions you, replies in a thread you’re part of, asks for access to a page you manage, or edits a page you follow, it shows up here. So do your reminders. You follow pages you make or comment on; use Follow on any page to change that.</p>
       {err && <p className="bad" role="alert">{err}</p>}
       {items && !items.length && <p className="muted inbox-empty">Nothing here yet.</p>}
       <ul className="inbox-list">
@@ -87,7 +88,7 @@ export function Inbox() {
             <button type="button" className={`inbox-item${i.readAt ? '' : ' unread'}`} onClick={() => void open(i)}>
               {!i.readAt && <span className="inbox-dot" aria-label="Unread" />}
               <span className="inbox-line">
-                <strong>{i.actor?.name ?? 'Someone'}</strong> {WHAT[i.kind]}{' '}
+                {i.kind === 'reminder' ? <>⏰ {WHAT[i.kind]}{' '}</> : <><strong>{i.actor?.name ?? 'Someone'}</strong> {WHAT[i.kind]}{' '}</>}
                 <strong>{i.pageIcon ? `${i.pageIcon} ` : ''}{i.pageTitle}</strong>
               </span>
               {i.snippet && <span className="inbox-snippet">{i.snippet}</span>}

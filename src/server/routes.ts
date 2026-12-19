@@ -260,6 +260,12 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     return c.json(store.backlinks(c.req.param('id')).filter((b) => access.role(userId, b.id)));
   });
   app.get('/api/pages/:id/history', (c) => c.json(store.history(c.req.param('id'))));
+  // Your reminders on this page that haven't gone off yet (after saving any live edits).
+  app.get('/api/pages/:id/reminders', async (c) => {
+    const id = c.req.param('id');
+    await hooks.flush?.(id);
+    return c.json(store.reminders(id).filter((r) => r.users.includes(me(c))).map(({ id: rid, colId, at, label }) => ({ id: rid, colId, at, label })));
+  });
   app.get('/api/pages/:id/history/:rev', (c) => c.json(store.revision(c.req.param('id'), Number(c.req.param('rev')))));
   // Opening a page to edit ends the version it is on, so coming back to a page always leaves the words
   // from before as their own version, even from the same device within the 10-minute fold.

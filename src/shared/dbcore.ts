@@ -59,6 +59,9 @@ export type Column = {
   prefix?: string;
   /** button: what a click does; confirm: a question asked first */
   button?: { label: string; actions: ButtonAction[]; confirm?: string };
+  /** date: remind people `before` minutes ahead of each row's date. A day with no time counts as 9:00
+   *  in `tz` (the time zone of whoever turned it on). Who: the row's Person values, else its creator. */
+  remind?: { before: number; tz: string };
 };
 
 export type FileRef = { name: string; url: string };
@@ -925,6 +928,15 @@ export function validateColumn(c: Column): string | null {
       parseFormula(c.formula ?? '');
     } catch (e) {
       return `Formula for "${c.name}": ${(e as Error).message}`;
+    }
+  }
+  if (c.remind !== undefined && (c.type !== 'date' || !c.remind || typeof c.remind.before !== 'number' || !Number.isInteger(c.remind.before) || c.remind.before < 0 || c.remind.before > 60 * 24 * 28 || typeof c.remind.tz !== 'string' || !c.remind.tz))
+    return `Reminder for "${c.name}" needs a date column, minutes before (up to 4 weeks) and a time zone`;
+  if (c.remind) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: c.remind.tz });
+    } catch {
+      return `Reminder for "${c.name}": unknown time zone ${c.remind.tz}`;
     }
   }
   if (c.type === 'rollup' && (!c.rollup || !c.rollup.rel || !c.rollup.target || !ROLLUP_FNS.some((f) => f.v === c.rollup!.fn))) return `Rollup "${c.name}" needs a relation, a property and a function`;

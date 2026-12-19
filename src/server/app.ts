@@ -159,9 +159,11 @@ export function createApp(opts: AppOptions) {
       const actor = e.actorId ? access.user(e.actorId)?.name ?? 'Someone' : 'Someone';
       const title = page.title || 'Untitled';
       const link = `${pubBase}/p/${page.id}`;
-      const text = [`${actor} ${Comments.what(e.kind)} “${title}”.`, e.snippet ? `\n“${e.snippet}”` : '', `\nOpen it: ${link}`, '\nYou can also turn these off under People > Your account.'].join('\n');
+      const reminder = e.kind === 'reminder';
+      const line = reminder ? `Reminder: “${title}”` : `${actor} ${Comments.what(e.kind)} “${title}”`;
+      const text = [`${line}.`, e.snippet ? `\n“${e.snippet}”` : '', `\nOpen it: ${link}`, '\nYou can also turn these off under People > Your account.'].join('\n');
       mailer
-        .send({ to: u.email, subject: `${actor} ${Comments.what(e.kind)} “${title}”`, text, kind: 'notice', unsubscribeUrl: unsubscribeUrl(u.id) })
+        .send({ to: u.email, subject: line, text, kind: 'notice', unsubscribeUrl: unsubscribeUrl(u.id) })
         .catch((err) => console.error('Could not email a notice:', (err as Error).message));
     });
   }
@@ -544,9 +546,22 @@ export function createApp(opts: AppOptions) {
       }
     }
   };
-  const repeatTimer = setInterval(() => void runRepeats(), opts.repeatEveryMs ?? 60_000);
+  // Reminders ("@remind" chips and date-column reminders) that are due go to the inbox (and email, if set up).
+  const runReminders = () => {
+    try {
+      return comments.sendReminders();
+    } catch (e) {
+      console.error('[reminders] failed:', e);
+      return 0;
+    }
+  };
+  const repeatTimer = setInterval(() => {
+    void runRepeats();
+    runReminders();
+  }, opts.repeatEveryMs ?? 60_000);
   repeatTimer.unref();
   void runRepeats();
+  runReminders();
 
   // ----- connect a domain to a published page -----
   const requireDns = !!opts.customDomains?.requireDns;
@@ -890,5 +905,5 @@ export function createApp(opts: AppOptions) {
     await mirror.stop();
     db.close();
   };
-  return { app, store, files, mirror, snapshots, db, collab, tokens, access, domainFetch, runRepeats, close };
+  return { app, store, files, mirror, snapshots, db, collab, tokens, access, domainFetch, runRepeats, runReminders, close };
 }

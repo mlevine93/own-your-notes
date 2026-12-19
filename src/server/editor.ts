@@ -9,6 +9,7 @@ import { tocConfig } from '../shared/toc.js';
 import { dbBlockConfig } from '../shared/dbblock.js';
 import { columnsConfig, columnConfig } from '../shared/columns.js';
 import { syncedConfig } from '../shared/synced.js';
+import { dateMentionConfig, whenPlain } from '../shared/when.js';
 
 const mention = createInlineContentSpec(mentionConfig, {
   render: (ic) => {
@@ -26,6 +27,16 @@ const person = createInlineContentSpec(personMentionConfig, {
     const span = getDocument().createElement('span');
     span.setAttribute('data-person', ic.props.userId);
     span.textContent = `@${ic.props.name || 'someone'}`;
+    return { dom: span as unknown as HTMLElement };
+  },
+});
+
+// A date or reminder in a page: "2026-12-24 09:00" (⏰ in front of a reminder) in Markdown.
+const datemention = createInlineContentSpec(dateMentionConfig, {
+  render: (ic) => {
+    const span = getDocument().createElement('span');
+    span.setAttribute('data-date', ic.props.date);
+    span.textContent = whenPlain(ic.props);
     return { dom: span as unknown as HTMLElement };
   },
 });
@@ -110,7 +121,7 @@ const synced = createBlockSpec(syncedConfig, {
 
 export const schema = BlockNoteSchema.create({
   blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced(), database: database() },
-  inlineContentSpecs: { ...defaultInlineContentSpecs, mention, person, math },
+  inlineContentSpecs: { ...defaultInlineContentSpecs, mention, person, math, datemention },
 });
 
 let editor: ServerBlockNoteEditor<any, any, any> | null = null;

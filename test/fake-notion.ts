@@ -116,7 +116,13 @@ export function makeWorkspace(fileBase: string) {
     annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' },
     plain_text: '\\frac{NOI}{Price}',
     href: null,
-  }));
+  }, {
+    type: 'mention',
+    mention: { type: 'date', date: { start: '2026-12-24T15:30:00.000-05:00', end: null, time_zone: null } },
+    annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' },
+    plain_text: 'December 24, 2026 3:30 PM',
+    href: null,
+  } as never));
   blk(ID.onboarding, { type: 'table_of_contents', table_of_contents: { color: 'default' } });
   // Notion returns the original's content as a duplicate's children.
   blk(ID.onboarding, { type: 'synced_block', synced_block: { synced_from: { type: 'block_id', block_id: syncedOriginal.id } } }, [para(rt('Rent is due on the 1st'))]);

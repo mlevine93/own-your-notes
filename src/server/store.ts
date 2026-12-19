@@ -2,7 +2,8 @@
 import { EventEmitter } from 'node:events';
 import type { DB } from './db.js';
 import { blocksToText, type Block } from './text.js';
-import { nextRun, dayIn, type Repeat } from '../shared/repeat.js';
+import { nextRun, dayIn, zonedTime, type Repeat } from '../shared/repeat.js';
+import { eachInline } from '../shared/mention.js';
 
 import { isUserRef, USER_PREFIX, validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
 export type { Column, ColumnType, PropValue, View, DbInfo, DbRow };
@@ -294,6 +295,86 @@ export class Store extends EventEmitter {
   private index(pageId: string, title: string, content: Block[]) {
     this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
     this.db.prepare('INSERT INTO pages_fts (page_id, title, body) VALUES (?, ?, ?)').run(pageId, title, blocksToText(content));
+    this.syncReminders(pageId, content);
+  }
+
+  // ---------- reminders ----------
+
+  /**
+   * Keep a page's reminders in step with it: "@remind" chips in its text (pass `content`) and its
+   * database's date columns that have reminders on. Without `content` only the column ones are redone.
+   * A reminder whose time changes goes off again at the new time; one set in the past never goes off.
+   */
+  syncReminders(pageId: string, content?: Block[]) {
+    const r = this.row(pageId);
+    if (!r) return;
+    const want = new Map<string, { col: string | null; users: string[]; at: number; label: string }>();
+    // A template isn't a real page yet: rows made from it get their own reminders.
+    if (!r.template) {
+      if (content) {
+        eachInline(content, (o, block) => {
+          const p = o.props as Record<string, unknown> | undefined;
+          if (o.type !== 'datemention' || !p?.remind || typeof p.rid !== 'string' || !p.rid || typeof p.at !== 'number' || !(p.at > 0)) return;
+          const by = typeof p.by === 'string' && p.by ? p.by : r.created_by || 'owner';
+          const label = blocksToText([block as Block]).replace(/\s+/g, ' ').trim().slice(0, 160);
+          want.set(`${pageId}:${p.rid}`, { col: null, users: [by], at: p.at, label });
+        });
+      }
+      const parent = r.parent_id ? this.row(r.parent_id) : undefined;
+      if (parent?.kind === 'database' && parent.schema) {
+        const cols = JSON.parse(parent.schema) as Column[];
+        const props = (r.props ? JSON.parse(r.props) : {}) as Record<string, PropValue>;
+        const people = [...new Set(cols.filter((c) => c.type === 'person').flatMap((c) => (Array.isArray(props[c.id]) ? (props[c.id] as string[]) : [])).filter(isUserRef).map((x) => x.slice(USER_PREFIX.length)))];
+        for (const c of cols) {
+          if (c.type !== 'date' || !c.remind) continue;
+          const at = remindAt(props[c.id], c.remind);
+          if (at === null) continue;
+          want.set(`${pageId}:prop:${c.id}`, { col: c.id, users: people.length ? people : [r.created_by || 'owner'], at, label: `${c.name}: ${String(props[c.id]).split('/')[0].replace('T', ' ')}` });
+        }
+      }
+    }
+    const now = this.now();
+    const have = this.db.prepare('SELECT * FROM reminders WHERE page_id = ?').all(pageId) as { id: string; col_id: string | null; users: string; at: number; label: string; sent_at: number | null }[];
+    for (const h of have) {
+      if (want.has(h.id) || (!content && h.col_id === null)) continue;
+      this.db.prepare('DELETE FROM reminders WHERE id = ?').run(h.id);
+    }
+    // A minute's grace: "@remind 9am" typed at 9:00:30 still goes off.
+    const past = (at: number) => (at < now - 60_000 ? now : null);
+    for (const [id, w] of want) {
+      const h = have.find((x) => x.id === id);
+      const users = JSON.stringify(w.users);
+      if (!h) {
+        this.db.prepare('INSERT INTO reminders (id, page_id, col_id, users, at, label, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, pageId, w.col, users, w.at, w.label, past(w.at));
+      } else if (h.at !== w.at) {
+        this.db.prepare('UPDATE reminders SET users = ?, at = ?, label = ?, sent_at = ? WHERE id = ?').run(users, w.at, w.label, past(w.at), id);
+      } else if (h.users !== users || h.label !== w.label) {
+        this.db.prepare('UPDATE reminders SET users = ?, label = ? WHERE id = ?').run(users, w.label, id);
+      }
+    }
+  }
+
+  /** Reminders a page has that haven't gone off yet, soonest first. */
+  reminders(pageId: string) {
+    return (this.db.prepare('SELECT id, col_id, users, at, label FROM reminders WHERE page_id = ? AND sent_at IS NULL ORDER BY at').all(pageId) as any[]).map((x) => ({
+      id: x.id as string,
+      colId: x.col_id as string | null,
+      users: JSON.parse(x.users) as string[],
+      at: x.at as number,
+      label: x.label as string,
+    }));
+  }
+
+  /** Reminders due now on pages that aren't in the trash. */
+  dueReminders(now = this.now()) {
+    return this.db
+      .prepare('SELECT r.id, r.page_id, r.users, r.label FROM reminders r JOIN pages p ON p.id = r.page_id WHERE r.sent_at IS NULL AND r.at <= ? AND p.deleted_at IS NULL ORDER BY r.at')
+      .all(now) as { id: string; page_id: string; users: string; label: string }[];
+  }
+
+  /** Mark a reminder sent. False if another run already did (so it's sent once). */
+  claimReminder(id: string) {
+    return this.db.prepare('UPDATE reminders SET sent_at = ? WHERE id = ? AND sent_at IS NULL').run(this.now(), id).changes === 1;
   }
 
   /**
@@ -478,6 +559,9 @@ export class Store extends EventEmitter {
           this.saveInner(row.id, { baseRev: row.head_rev, props: { ...props, [c.id]: this.nextId(id, c.id) }, clientId: 'unique-id', setsIds: true }, false);
         }
       }
+      // Reminders on date columns: redo every row's when a column's reminder or type changed.
+      const rkey = (cols: Column[]) => JSON.stringify(cols.filter((c) => c.remind || c.type === 'person').map((c) => [c.id, c.type, c.remind ?? null]));
+      if (rkey(schema) !== rkey(old)) for (const row of this.children(id)) this.syncReminders(row.id);
       // A new two-way relation shows the links that already exist on the other side.
       for (const c of backfill) for (const row of this.children(id)) {
         const props = row.props ? JSON.parse(row.props) : {};
@@ -1029,5 +1113,17 @@ export class Store extends EventEmitter {
       revisions: one('SELECT COUNT(*) n FROM revisions'),
       files: one('SELECT COUNT(*) n FROM files'),
     };
+  }
+}
+
+/** When a date column's reminder goes off for this value, or null (no date). A day with no time counts as 9:00. */
+export function remindAt(v: PropValue | undefined, rule: { before: number; tz: string }): number | null {
+  if (typeof v !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(v);
+  if (!m) return null;
+  try {
+    return zonedTime(+m[1], +m[2], +m[3], m[4] ? +m[4] : 9, m[5] ? +m[5] : 0, rule.tz) - rule.before * 60_000;
+  } catch {
+    return null;
   }
 }
