@@ -914,10 +914,19 @@ td.cell-here { outline: 2px solid var(--here); outline-offset: -2px; position: r
 .db-table .row-pick.on { background: var(--accent); border-color: var(--accent); }
 .db-table tr:hover .row-pick, .db-table .row-pick:focus-visible, .db-table .row-pick.on, .db-table.picking .row-pick { opacity: 1; }
 .db-table th .row-pick { vertical-align: middle; }
-.title-cell .row-pick { order: -1; }
 .bulk-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--accent-tint); }
 .bulk-bar .field { width: auto; }
 .bulk-value { min-width: 160px; background: var(--surface); border-radius: 8px; }
 .db-table.freeze td:first-child, .db-table.freeze th:first-child { position: sticky; left: 0; z-index: 1; }
 .db-table.freeze td:first-child { background: var(--surface); outline: 1px solid var(--line); }
 .db-table.freeze th:first-child { background: var(--head-bg); }
+
+/* Sub-items: rows nested under their Parent item. */
+.sub-toggle { flex: none; display: inline-flex; gap: 2px; align-items: center; border: 0; background: none; color: var(--ink-2); font: inherit; font-size: 12px; padding: 2px 4px; margin-left: 4px; border-radius: 6px; cursor: pointer; }
+.sub-toggle:hover { color: var(--accent-dark); background: var(--accent-tint); }
+.sub-count { font-size: 11px; }
+.title-cell .sub-toggle { order: -1; }
+.title-cell .row-pick { order: -2; }
+.db-table tr.sub-row td { background: var(--canvas); }
+.db-table tr.sub-new td { padding: 2px 8px; }
+.pm-sub { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }

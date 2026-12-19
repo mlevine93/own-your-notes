@@ -24,7 +24,7 @@ import { TemplatesMenu } from './TemplatesMenu';
 import { AutomationsMenu } from './AutomationsMenu';
 import { FormsMenu } from './FormsMenu';
 import { DEMO } from '../demo';
-import { kindOf } from '../../shared/dbcore';
+import { kindOf, subItemsCol } from '../../shared/dbcore';
 import { keepDatabase, keptDatabase, unreachable, type DbCopy } from '../offline';
 import { queueRowEdit, sendRowEdit, waitingRows, dropRowEdit, queueRowAdd, waitingAdds } from './rowqueue';
 
@@ -391,7 +391,21 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
         {panel === 'automations' && <AutomationsMenu dbId={id} schema={schema} tree={tree} onClose={() => setPanel(null)} onRan={() => { void load(); onTreeChange(); }} />}
         {panel === 'templates' && <TemplatesMenu dbId={id} schema={schema} onClose={() => setPanel(null)} onMade={() => { void load(); onTreeChange(); }} />}
         {view && panel === 'props' && (
-          <PropertiesMenu schema={schema} hidden={view.hidden ?? []} onChange={(h) => patchView({ hidden: h })} onClose={() => setPanel(null)} />
+          <PropertiesMenu
+            schema={schema}
+            hidden={view.hidden ?? []}
+            onChange={(h) => patchView({ hidden: h })}
+            onClose={() => setPanel(null)}
+            subItems={!!subItemsCol(schema, id)}
+            onSubItems={offline ? undefined : (on) => {
+              if (!on) return void saveSchema(schema.map(({ subItems: _s, ...c }) => c));
+              // Turned on before: the same pair of properties comes back, with its values.
+              const again = schema.find((c) => c.type === 'relation' && c.relation === id && c.backCol && c.name === 'Parent item');
+              void saveSchema(again
+                ? schema.map((c) => (c.id === again.id ? { ...c, subItems: true } : c))
+                : [...schema, { id: newId('c'), name: 'Parent item', type: 'relation', relation: id, twoWay: true, backName: 'Sub-items', subItems: true }]);
+            }}
+          />
         )}
       </div>
       {offline && <div className="notice db-offline" role="status">{offline}</div>}

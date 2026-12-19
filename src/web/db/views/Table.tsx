@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { api } from '../../api';
-import { ROLLUP_FNS, aggregate, groupRows, groupable, isComputed, kindOf, NO_VALUE, type Column, type Kind, type RollupFn } from '../../../shared/dbcore';
+import { ROLLUP_FNS, aggregate, groupRows, groupable, isComputed, kindOf, NO_VALUE, nestRows, subItemsCol, type Column, type Kind, type RollupFn } from '../../../shared/dbcore';
 import { open, shownCols, type Row, type ViewProps } from '../shared';
 import { Cell, CellInput } from '../cells';
 import { calcFns, calcText } from '../FilterBar';
@@ -11,7 +11,7 @@ import { useOthersCells } from '../../follow';
 
 /* ---------- table ---------- */
 
-export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp, fresh, reload, comments }: ViewProps) {
+export function TableView({ dbId, schema, rows, view, db, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp, fresh, reload, comments }: ViewProps) {
   const [limit, more] = useRowLimit(view.id);
   // Names already used in each person column, worked out once per change rather than once per
   // cell (per cell made a 10,000-row table take 40 seconds to show).
@@ -65,8 +65,35 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
     else n.delete(id);
     return n;
   });
-  const rowEl = (r: Row) => (
-    <tr key={r.id}>
+  // Sub-items: rows nest under their "Parent item" (tables that aren't grouped).
+  const parentCol = subItemsCol(schema, dbId);
+  const nest = useMemo(() => (parentCol ? nestRows(rows, parentCol.id) : null), [parentCol, rows]);
+  const [openKids, setOpenKids] = useState<Set<string>>(new Set());
+  const flip = (id: string) => setOpenKids((o) => {
+    const n = new Set(o);
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
+    return n;
+  });
+  /** A row, then (when opened) its sub-items under it, indented, and a way to add one. */
+  const treeEls = (r: Row, depth: number, seen: Set<string>): React.ReactNode[] => {
+    const kids = nest?.kids.get(r.id) ?? [];
+    const isOpen = openKids.has(r.id);
+    const out: React.ReactNode[] = [rowEl(r, depth, { count: kids.length, open: isOpen })];
+    if (!isOpen || seen.has(r.id)) return out;
+    const next = new Set(seen).add(r.id);
+    for (const k of kids) out.push(...treeEls(k, depth + 1, next));
+    out.push(
+      <tr key={`${r.id}:new`} className="sub-new">
+        <td colSpan={cols.length} style={{ paddingLeft: 28 + (depth + 1) * 20 }}>
+          <button className="btn-quiet btn-small" aria-label={`New sub-item in ${r.title || 'Untitled'}`} onClick={() => void addRow({ [parentCol!.id]: [r.id] })}>+ New sub-item</button>
+        </td>
+      </tr>,
+    );
+    return out;
+  };
+  const rowEl = (r: Row, depth = 0, sub?: { count: number; open: boolean }) => (
+    <tr key={r.id} className={depth ? 'sub-row' : undefined}>
       {cols.map((c) => {
         const who = here.get(`${r.id}:${c.id}`);
         return (
@@ -78,7 +105,19 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
         >
           {who && <span className="cell-here-name" aria-label={`${who.map((u) => u.name).join(', ')} ${who.length === 1 ? 'is' : 'are'} here`}>{who.map((u) => u.name).join(', ')}</span>}
           {c.type === 'title' ? (
-            <div className="title-cell">
+            <div className="title-cell" style={depth ? { paddingLeft: depth * 20 } : undefined}>
+              {sub && (
+                <button
+                  type="button"
+                  className="sub-toggle"
+                  aria-expanded={sub.open}
+                  aria-label={`${sub.open ? 'Hide' : 'Show'} sub-items of ${r.title || 'Untitled'}${sub.count ? ` (${sub.count})` : ''}`}
+                  onClick={() => flip(r.id)}
+                >
+                  <span aria-hidden="true">{sub.open ? '▾' : '▸'}</span>
+                  {sub.count > 0 && <span className="sub-count" aria-hidden="true">{sub.count}</span>}
+                </button>
+              )}
               <CellInput value={r.title} onCommit={(v) => saveRow(r.id, { title: v })} placeholder="Untitled" />
               {/* after the title in the page (so the title stays the row's first field), shown before it */}
               <PickBox label={`Select ${r.title || 'Untitled'}`} on={picked.has(r.id)} onChange={(on) => pick(r.id, on)} />
@@ -154,7 +193,7 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
                       </button>
                     </th>
                   </tr>
-                  {!shut && firstRows(g.rows, limit, fresh).map(rowEl)}
+                  {!shut && firstRows(g.rows, limit, fresh).map((r) => rowEl(r))}
                   {!shut && g.rows.length > limit && (
                     <tr className="tg-more">
                       <td colSpan={cols.length}><MoreRows shown={firstRows(g.rows, limit, fresh).length} total={g.rows.length} onMore={more} label={g.label || `No ${groupCol.name}`} /></td>
@@ -187,10 +226,10 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
             })
           ) : (
             <tbody>
-              {firstRows(rows, limit, fresh).map(rowEl)}
-              {rows.length > limit && (
+              {nest ? firstRows(nest.top, limit, fresh).flatMap((r) => treeEls(r, 0, new Set())) : firstRows(rows, limit, fresh).map((r) => rowEl(r))}
+              {(nest ? nest.top : rows).length > limit && (
                 <tr className="tg-more">
-                  <td colSpan={cols.length}><MoreRows shown={firstRows(rows, limit, fresh).length} total={rows.length} onMore={more} /></td>
+                  <td colSpan={cols.length}><MoreRows shown={firstRows(nest ? nest.top : rows, limit, fresh).length} total={(nest ? nest.top : rows).length} onMore={more} /></td>
                 </tr>
               )}
             </tbody>

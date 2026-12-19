@@ -49,6 +49,11 @@ export type Column = {
   backCol?: string;
   /** relation: ask the server to create the paired column (set by the column editor) */
   twoWay?: boolean;
+  /** relation: the name for the paired column the server creates (only sent with twoWay; never stored) */
+  backName?: string;
+  /** relation to this same database: the "Parent item" of Notion-style sub-items. Tables nest each
+   *  row under its parent; the paired column lists a row's sub-items. */
+  subItems?: boolean;
   /** formula: Notion-style expression, e.g. prop("Price") * prop("Qty") */
   formula?: string;
   /** rollup: relation column in this database, column in the linked database, and what to compute */
@@ -1001,4 +1006,43 @@ export function optionRenames(before: string[], after: string[]): Record<string,
     if (a && b !== a && !after.includes(b) && !before.includes(a)) out[b] = a;
   });
   return out;
+}
+
+/** The "Parent item" column when sub-items are on. */
+export const subItemsCol = (schema: Column[], dbId: string) => schema.find((c) => c.type === 'relation' && c.subItems && c.relation === dbId);
+
+/**
+ * Rows nested under their parents, in the order given. A row whose parent isn't in `rows` (filtered
+ * out, or none) is at the top, and so is every row caught in a loop (A under B under A).
+ */
+export function nestRows<R extends { id: string; props: Record<string, any> }>(rows: R[], colId: string): { top: R[]; kids: Map<string, R[]> } {
+  const here = new Set(rows.map((r) => r.id));
+  const parentOf = (r: R): string | null => {
+    const v = r.props[colId];
+    const p = Array.isArray(v) ? v.find((x) => typeof x === 'string' && x !== r.id) : null;
+    return p && here.has(p) ? p : null;
+  };
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  // A row is in a loop if walking up its parents comes back to it.
+  const looped = (r: R) => {
+    const seen = new Set<string>([r.id]);
+    for (let p = parentOf(r); p; p = parentOf(byId.get(p)!)) {
+      if (seen.has(p)) return true;
+      seen.add(p);
+    }
+    return false;
+  };
+  const top: R[] = [];
+  const kids = new Map<string, R[]>();
+  const placed = new Set<string>();
+  for (const r of rows) {
+    const p = parentOf(r);
+    if (!p || looped(r)) continue;
+    placed.add(r.id);
+    if (!kids.has(p)) kids.set(p, []);
+    kids.get(p)!.push(r);
+  }
+  // Rows caught in a loop all go on top, so none disappears.
+  for (const r of rows) if (!placed.has(r.id)) top.push(r);
+  return { top, kids };
 }

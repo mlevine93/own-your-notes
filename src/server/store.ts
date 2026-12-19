@@ -502,6 +502,8 @@ export class Store extends EventEmitter {
       for (const c of schema) {
         if (c.type !== 'relation') {
           delete c.twoWay;
+          delete c.backName;
+          delete c.subItems;
           // A two-way relation turned into another type: the other side becomes one-way.
           const was = old.find((o) => o.id === c.id);
           if (was?.type === 'relation' && was.backCol) {
@@ -522,7 +524,7 @@ export class Store extends EventEmitter {
           const target = this.row(c.relation);
           if (!target || target.kind !== 'database') throw new BadRequest('The linked database is gone');
           const backId = 'r' + crypto.randomUUID().slice(0, 8);
-          const back: Column = { id: backId, name: `Related to ${r.title || 'Untitled'}`, type: 'relation', relation: id, backCol: c.id };
+          const back: Column = { id: backId, name: (typeof c.backName === 'string' && c.backName.trim()) || `Related to ${r.title || 'Untitled'}`, type: 'relation', relation: id, backCol: c.id };
           this.editSchema(c.relation, id, schema, (cols) => {
             let name = back.name, n = 2;
             while (cols.some((o) => o.name === name)) name = `${back.name} (${n++})`;
@@ -532,6 +534,8 @@ export class Store extends EventEmitter {
           backfill.push(c);
         }
         delete c.twoWay;
+        delete c.backName;
+        if (c.subItems && c.relation !== id) delete c.subItems;
       }
       // Removing a column never deletes row values; they stay in props and come back if re-added.
       this.db.prepare('UPDATE pages SET schema = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(schema), this.now(), id);
