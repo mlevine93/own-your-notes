@@ -1,7 +1,13 @@
 # Own Your Notes vs Notion: feature by feature
 
 Status key: **Have** = built and covered by an automated test. **Partial** = works but with a named gap. **Missing** = not built.
-Last updated: 2026-12-17, 20:50 UTC (Notion API import keeps saved and linked views; earlier: email via Resend or SMTP, own domains for published pages; earlier: sidebar order on big imports, Notion comments via API, typing shortcuts, table/file block tests; before that: everything merged today: API + connector, databases, inline databases from import, 10,000-row databases, phone and desktop apps, AI with your own key, per-person AI keys, accounts, workspaces, sharing and guests, comments, mentions, inbox, publishing, presence, sign in with Google-style providers, API tokens per person). Notion facts are from notion.com pages fetched 2026-12-16 unless noted.
+Last updated: 2026-12-19, 21:40 UTC. Sections 1 to 7 are the detailed rows kept since 2026-12-16. Section 8 is a full sweep of everything Notion lists on its own [all-features page](https://www.notion.com/product/all-features) (326 entries, fetched 2026-12-19) plus its [release notes](https://www.notion.com/releases) through Dec 16, 2026, so nothing Notion sells is left off. Section 9 ranks the gaps worth building. Notion facts are from notion.com pages fetched 2026-12-16 to 2026-12-19 unless noted.
+
+## Does Notion join calls?
+
+No bot joins the call. Notion Notetaker (renamed from AI Meeting Notes on [Dec 1, 2026](https://www.notion.com/releases/2026-12-01)) records what your own device hears: in the desktop app that is your microphone plus the computer's sound, so it works with Zoom, Meet, Teams or anything else without adding a participant. In a browser or on a phone it only hears the microphone. It writes a transcript, a summary and action items into a Notion page, can prompt you when a calendar meeting starts, labels speakers in Zoom and Google Meet (Meet needs a Chrome extension), and asks you to get consent. It is Business ($20/seat yearly) or Enterprise only, with a 10 hours a day limit per person ([help](https://www.notion.com/help/ai-meeting-notes), [add-on](https://www.notion.com/help/install-the-notion-notetaker-add-on)). Notion Calendar separately has a one-click "join" button for video calls ([all features](https://www.notion.com/product/all-features)).
+
+Own Your Notes has nothing for meetings today: no recording, no transcription, no calendar join button.
 
 ## 1. Never losing notes
 
@@ -101,17 +107,96 @@ Last updated: 2026-12-17, 20:50 UTC (Notion API import keeps saved and linked vi
 | | Notion | Own Your Notes |
 |---|---|---|
 | Self-host | Not possible | Free |
-| Hosted | Free / $10 Plus / $20 Business per seat per month ([pricing](https://www.notion.com/pricing)) | Not built. Price not set |
+| Hosted | Free / Plus $10 / Business $20 ($24 monthly) per seat per month; Enterprise custom ([pricing](https://www.notion.com/pricing)). Agents, Notetaker and Enterprise Search need Business; Custom Agents also use paid Notion credits ([3.3](https://www.notion.com/releases/2026-02-24)) | Hosted mode is built and tested (one process, one folder per customer, Stripe Checkout, see HOSTED.md) but not launched. Planned $8/month with AI included (Mack approved the plan 2026-12-16) |
 
-## Who is closing what (parallel work since 2026-12-16)
-Merged into main today: API + connector (PR 2), teams/sharing/comments (PR 3), databases (PR 4, 6, 7), phone/desktop apps + AI (PR 5), per-person AI keys (PR 8). Still open:
-- Databases thread: done for now (Person linked to accounts in PR 11; "Me" filter, calendar on phones and offline databases in the latest database PR).
-- Teams thread: teamspaces, link sharing and access requests are in PR 12; SAML/SCIM skipped for now.
-- QA thread ("Stress-test Own Your Notes like a Notion veteran"): finds and fixes rough edges in daily use.
-- Hosted launch and pricing thread: plan only, nothing bought.
-- Website: PR 1, private preview, not deployed.
-- Editor, organizing, data safety, import quality, this file: the foundation thread.
+## 8. Everything else Notion offers (full sweep, 2026-12-19)
 
-## Biggest editor gaps left, in order
-1. Import comments from Notion's HTML export (needs a real export with comments to see the markup).
-2. Run the API import and the Claude/ChatGPT connector against real accounts (needs a public server; waits on Mack's go).
+Every entry on Notion's [all-features page](https://www.notion.com/product/all-features) was checked against the code on main (15b5aad). Rows already covered in sections 1 to 7 aren't repeated. "Missing" means nothing for it was found in the code.
+
+### 8a. Meetings, calendar and mail
+
+| Notion feature | What Notion does | Own Your Notes | Status |
+|---|---|---|---|
+| Notion Notetaker (meeting transcription, summary, action items) | Records device audio (no bot), transcript + summary + action items in a page, speaker labels, consent message, custom summary instructions, upload a recording to transcribe ([help](https://www.notion.com/help/ai-meeting-notes), [3.6](https://www.notion.com/sv/releases/2026-07-01)). Business+ | Nothing | Missing |
+| Meeting detection, one-click video join | Desktop app notices a call starting and offers to transcribe; Calendar joins Zoom/Meet in one click | Nothing | Missing |
+| Notion Calendar (separate app) | Google and iCloud calendars in one app, Notion databases on the calendar, scheduling/booking links, time zones, menu-bar countdown ([guide](https://www.notion.com/en-gb/help/guides/getting-started-with-notion-calendar)) | Calendar view of a database only; no Google/iCloud sync, no booking links | Missing (database calendar view: Have, section 4) |
+| Notion Mail (separate app) | Gmail inbox with views, AI auto-labels, AI drafts, scheduling, save emails to pages, multiple accounts ([help](https://www.notion.com/help/category/notion-mail/all), [3.2](https://notion.com/releases/2026-01-20)) | Nothing. Email is only used to send invites and notices | Missing |
+
+### 8b. AI and agents
+
+| Notion feature | What Notion does | Own Your Notes | Status |
+|---|---|---|---|
+| Bring your own AI key | Added Oct 19, 2026 ([releases](https://www.notion.com/releases)) | Your own Claude key from day one, per person or shared | Have (section 6) |
+| Notion Agent (does multi-step work: builds pages, databases, forms; edits many pages) | Business+ ([3.2](https://notion.com/releases/2026-01-20)) | Ask your notes (cited), Ask AI on a selection, Fill a column. Multi-step work happens from Claude or ChatGPT through our connector (12 tools), not inside the app | Partial |
+| Custom Agents (run on a schedule or on events: new row, property change, comment, Slack message; call sub-agents; 24-hour tasks with their own browser) | Business+, paid credits ([help](https://www.notion.com/help/custom-agents), [3.3](https://www.notion.com/releases/2026-02-24)) | Nothing | Missing |
+| Skills and skill library | Saved instructions any agent can run; downloadable to Claude Code, Cursor ([3.7](https://www.notion.com/releases)) | Nothing | Missing |
+| Model choice | GPT, Claude, Gemini, Grok, Auto router | Claude models only (your key) | Partial |
+| AI Autofill / AI properties (keeps a column filled as rows change) | Runs on Custom Agents ([3.4 part 2](https://www.notion.com/releases/2026-04-14)) | Fill a column once, on request | Partial |
+| Suggested edits (AI proposes, you approve each) | [Aug 28, 2026](https://www.notion.com/releases) | Ask AI shows its text first and you pick Replace or Insert below; the words before are always kept in History. No change-by-change review across a page | Partial |
+| AI web search, image generation, diagrams, slides | [3.4](https://www.notion.com/releases/2026-03-26) | Nothing | Missing |
+| Enterprise Search / AI connectors (search Slack, Teams, Google Drive, Jira, Salesforce, Box from Notion) | Business+ ([help](https://www.notion.com/help/enterprise-search)) | Searches your notes only | Missing |
+| AI memory, custom instructions, voice dictation | Yes | Nothing | Missing |
+| Custom Blocks / interactive HTML blocks (agent builds a small app or view from your data) | Beta, [Dec 16, 2026](https://www.notion.com/releases/2026-12-16) | Nothing | Missing |
+
+### 8c. Databases and workflows
+
+| Notion feature | What Notion does | Own Your Notes | Status |
+|---|---|---|---|
+| Database automations | Triggers: page added, property edited, schedule. Actions: edit, add page, edit pages elsewhere, notify, send Gmail, send webhook, Slack message, variables. Paid plans ([help](https://www.notion.com/help/database-automations)) | Button property does most of the actions (set values, add a row, notify people, open a link) but only when clicked. No triggers, no schedule, no email/Slack/webhook | Partial |
+| Forms | Form view on any database, question types from properties, anonymous or named, public link, conditional logic (Business), all plans ([help](https://notion.com/help/forms)) | Nothing | Missing |
+| Reminders | `@remind tomorrow 9am` in a page, reminders on date properties, push + email if you're away ([help](https://www.notion.com/help/reminders)) | Nothing (date properties have no reminder) | Missing |
+| Database templates, recurring templates, template buttons, property defaults | New rows start from a template; a template can repeat daily/weekly | Page templates only (save a page, pick it for a new page). Mack's own Notion uses row templates ([real-workspace check](NOTION-REAL-TEST.md)) | Missing |
+| Sub-items, dependencies, sprints | Parent/child tasks, blocked-by, sprint boards ([help](https://www.notion.com/help/tasks-and-dependencies)) | Can be faked with a relation column; no built-in sub-item nesting or dependency arrows | Missing |
+| Dashboard view | Charts, KPIs and other views on one screen, Business+ ([Mar 10, 2026](https://www.notion.com/releases/2026-03-10)) | Separate chart views only | Missing |
+| Feed view, multi-source databases, synced databases (Jira, GitHub, Salesforce), database sync via Workers | Yes ([3.8](https://www.notion.com/releases), [3.5](https://www.notion.com/releases/2026-05-13)) | Nothing | Missing |
+| Show/hide properties per view | Yes | Yes | Have (browser test) |
+| Conditional row color, freeze columns, bulk edit, locked views, duplicate view, quick filters, sub-grouping, wrap cells | Yes | Not found in code | Missing |
+| Column-based permissions, "can create pages" permission | [3.8](https://www.notion.com/releases), [3.4 part 2](https://www.notion.com/releases/2026-04-14) | Page-level permissions only | Missing |
+| Page verification / wikis | Mark pages verified with an expiry | Verification property on database rows (who, until when, Expired) | Partial |
+
+### 8d. Pages and editor
+
+| Notion feature | What Notion does | Own Your Notes | Status |
+|---|---|---|---|
+| Embeds and web bookmarks (YouTube, Figma, Loom, Miro, Google Drive, Typeform, maps, any URL card), link previews | Yes | Uploaded image, video, audio and files play; outside links are plain links. Imported Notion embeds and bookmarks become a plain link | Missing |
+| Tabs block, H4 headings, presentation mode, Mermaid diagrams | [3.4](https://www.notion.com/releases/2026-03-26) | Nothing (headings go to H3) | Missing |
+| Database page layouts | Arrange properties and tabs on a row page ([help](https://www.notion.com/help/layouts)) | Fixed property list above the row's body | Missing |
+| Page font (serif/mono), small text, full width, custom emoji | Yes | Nothing | Missing |
+| Lock page, archive page (hide from search without deleting) | Yes ([3.4](https://www.notion.com/releases/2026-03-26)) | Trash only | Missing |
+| Find in page | Yes | Browser's own find only | Missing |
+| Page and workspace analytics (views, editors) | Yes ([help](https://www.notion.com/help/page-analytics)) | Nothing | Missing |
+| Export one page | PDF, HTML, Markdown | Download as Markdown from the page menu; full zip for everything; no PDF | Partial |
+| Template gallery and marketplace | Yes | Your own templates only | Partial (section 3) |
+
+### 8e. Import, apps and platforms
+
+| Notion feature | What Notion does | Own Your Notes | Status |
+|---|---|---|---|
+| Importers | Confluence, Asana, Evernote, Trello, Quip, Dropbox Paper, Google Docs, Monday, Granola, WorkFlowy; Word, PDF, HTML, Markdown, CSV, Excel, EPUB, OPML ([help](https://www.notion.com/help/import-data-into-notion)) | Notion only (export zip or account). A plain Markdown/CSV folder inside a zip isn't tested | Missing (except Notion) |
+| Web Clipper | Chrome, Firefox, Safari extension | Android share sheet on the installed phone app only | Missing |
+| Quick capture | Fast note entry | Desktop Quick note (Ctrl+Alt+N or tray) saves to Inbox | Partial (tested on Linux only) |
+| Native phone apps, phone home-screen widgets, push notifications | Yes | Installable web app (PWA); no push, no phone widget | Partial (section 6) |
+| Desktop tabs | Several tabs in the desktop app | One window | Missing |
+| Slack / Microsoft Teams notifications, integration directory | Yes ([3.8](https://www.notion.com/releases)) | Email notices only; REST API and MCP for builders | Missing |
+| Webhooks (API events), Workers, CLI, Agent SDK | [3.5](https://www.notion.com/releases/2026-05-13) | REST API and MCP; no outgoing webhooks | Missing |
+| Notion Sites extras: themes, Google Analytics, SEO title/description, navigation links, remove branding | Paid ([help](https://www.notion.com/help/edit-and-customize-your-notion-sites)) | Publish with your own domain (section 5); no themes, analytics or SEO fields | Partial |
+
+### 8f. Security and admin
+
+| Notion feature | What Notion does | Own Your Notes | Status |
+|---|---|---|---|
+| Two-step verification / MFA | Yes | Not built (Google-style sign-in can carry the provider's own 2-step) | Missing |
+| SAML SSO, SCIM, user groups, audit log, IP limits, legal hold, DLP, HIPAA, encryption key management | Enterprise | Nothing | Missing |
+| Data residency, no training on your data | Enterprise / policy | Self-hosting: notes stay on your machine; AI calls go only to Anthropic with your key | Have (by design) |
+
+## 9. Gaps worth building first
+
+Ranked by how much everyday Notion users lean on them. There's no public usage data per feature, so this is judgment from what Notion puts on every plan, what Mack's real workspace uses (NOTION-REAL-TEST.md), and what an importer user would hit on day one.
+
+1. **Database row templates (incl. recurring).** Task, CRM and journal databases start every row from one. Mack's own workspace uses them and our import drops them today.
+2. **Reminders.** `@remind` and reminders on date properties are how task lists nag you. We already have the Inbox and email notices, so this is mostly a scheduler.
+3. **Embeds and web bookmarks.** Almost every real page has a YouTube, Figma, Loom, Drive or link card. Today those turn into bare links on import, which makes a switcher's pages look broken.
+4. **Automations with triggers.** Our Button property already does the actions; adding "when a row is added / a property changes / on a schedule" plus webhook and email actions closes most of Notion's paid automation.
+5. **Forms.** Free on every Notion plan and the usual way teams collect requests into a database.
+
+Not in the top 5 on purpose: meeting transcription. It's Notion's headline launch, but it's Business-only, needs an audio transcription service (Claude doesn't take audio), and calls-into-notes is already crowded. Worth a look later as a "record locally, your own key" feature, not before the five above.
