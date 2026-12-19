@@ -85,6 +85,8 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     // a date mention stays a date (as written, in the writer's time); Notion's API doesn't say if it was a reminder
     expect(onb[3].content[2]).toMatchObject({ type: 'datemention', props: { date: '2026-12-24', time: '15:30', remind: false } });
     expect(onb[4].type).toBe('toc');
+    // Heading 4 stays level 4 (it used to become a Heading 3).
+    expect(onb.find((b) => b.content?.[0]?.text === 'Fine print')).toMatchObject({ type: 'heading', props: { level: 4 } });
   });
 
   it('keeps synced blocks synced: original and duplicate point at one shared content page', () => {

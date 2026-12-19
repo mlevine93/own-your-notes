@@ -130,6 +130,8 @@ export function makeWorkspace(fileBase: string) {
   blk(ID.onboarding, { type: 'synced_block', synced_block: { synced_from: { type: 'block_id', block_id: syncedOriginal.id } } }, [para(rt('Rent is due on the 1st'))]);
   // A duplicate whose original this connection can't see: no children come back.
   blk(ID.onboarding, { type: 'synced_block', synced_block: { synced_from: { type: 'block_id', block_id: dash('dddddddddddddddddddddddddddddddd') } } });
+  // Notion's newer heading level (3.4).
+  blk(ID.onboarding, { type: 'heading_4', heading_4: { rich_text: [rt('Fine print')], color: 'default', is_toggleable: false } });
 
   // ---- row bodies ----
   blk(ID.launch, para(rt('Ship by Friday.')));

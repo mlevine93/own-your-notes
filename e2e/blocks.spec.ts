@@ -62,3 +62,17 @@ test('file block: upload from the / menu, name shows, kept after reload, link do
   const md = await (await page.request.get(`/api/pages/${id}/markdown`)).text();
   expect(md).toContain('lease-abstract.txt');
 });
+
+test('Heading 4 from the / menu: kept after reload and written as #### in Markdown', async ({ page }) => {
+  const id = await newPage(page, 'Heading levels');
+  await page.keyboard.type('/heading 4');
+  await expect(page.locator('.bn-suggestion-menu-item').first()).toContainText('Heading 4');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Fine print');
+  await expect(editor(page).locator('h4')).toHaveText('Fine print');
+  await waitSaved(page);
+  await page.reload();
+  await expect(editor(page).locator('h4')).toHaveText('Fine print');
+  const md = await (await page.request.get(`/api/pages/${id}/markdown`)).text();
+  expect(md).toContain('#### Fine print');
+});

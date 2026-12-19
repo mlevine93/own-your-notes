@@ -762,7 +762,7 @@ export class NotionApiImporter {
       case 'heading_2':
       case 'heading_3':
       case 'heading_4':
-        return text('heading', { level: Math.min(3, Number(b.type.slice(-1))), ...(d.is_toggleable ? { isToggleable: true } : {}) })();
+        return text('heading', { level: Number(b.type.slice(-1)), ...(d.is_toggleable ? { isToggleable: true } : {}) })();
       case 'bulleted_list_item':
         return text('bulletListItem')();
       case 'numbered_list_item':
