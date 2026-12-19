@@ -23,6 +23,8 @@ export type PageRow = {
   /** who saved it last (user id), when known */
   edited_by: string | null;
   restricted: number;
+  /** 1: Lock page is on (the app shows it read-only until someone unlocks it) */
+  locked: number;
   position: number;
   head_rev: number;
   props: string | null;
@@ -635,6 +637,14 @@ export class Store extends EventEmitter {
       const a = Array.isArray(after?.[c.id]) ? (after![c.id] as string[]) : [];
       this.syncBack(rowId, c, b, a);
     }
+  }
+
+  /** Lock page on or off. Not a version: it changes how the page opens, not what it says. */
+  setLocked(id: string, on: boolean) {
+    const r = this.row(id);
+    if (!r || r.deleted_at) throw new NotFound('Page not found');
+    this.db.prepare('UPDATE pages SET locked = ? WHERE id = ?').run(on ? 1 : 0, id);
+    this.changed();
   }
 
   setViews(id: string, views: View[]) {

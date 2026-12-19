@@ -150,6 +150,12 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
     });
     return c.json(r);
   });
+  app.put('/api/pages/:id/lock', async (c) => {
+    const b: any = await c.req.json().catch(() => ({}));
+    if (typeof b.locked !== 'boolean') throw new BadRequest('locked must be true or false');
+    store.setLocked(c.req.param('id'), b.locked);
+    return c.json({ locked: b.locked });
+  });
   app.put('/api/pages/:id', async (c) => {
     const b: any = await c.req.json();
     if (typeof b.baseRev !== 'number') throw new BadRequest('baseRev is required');

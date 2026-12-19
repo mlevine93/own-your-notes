@@ -158,6 +158,14 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
       alive = false;
     };
   }, [id, reloadKey]);
+  const setLock = async (on: boolean) => {
+    try {
+      await api.lock(id, on);
+      setPage((p) => (p && p.id === id ? { ...p, locked: on ? 1 : 0 } : p));
+    } catch (e) {
+      setNotice((e as Error).message);
+    }
+  };
 
   if (ask) return <RequestAccess id={id} pending={ask.pending} onGranted={() => { setReloadKey((k) => k + 1); onTreeChange(); }} />;
   if (error) return <div className="empty"><h2>Can’t open this page</h2><p>{error}</p></div>;
@@ -196,9 +204,15 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
             Comments{openCount > 0 && <span className="c-count" aria-label={`${openCount} open`}>{openCount}</span>}
           </button>
           <button className="btn-quiet bar-wide" onClick={() => setShowHistory((v) => !v)}>History</button>
-          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} onComments={toggleComments} commentCount={openCount} onHistory={() => setShowHistory((v) => !v)} />
+          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} onComments={toggleComments} commentCount={openCount} onHistory={() => setShowHistory((v) => !v)} onLock={setLock} />
         </div>
       </div>
+      {!!page.locked && page.kind === 'page' && (
+        <div className="notice lock-note" role="status">
+          🔒 This page is locked, so it can’t be changed by accident.{' '}
+          {mayEdit(page) && <button className="link" onClick={() => void setLock(false)}>Unlock</button>}
+        </div>
+      )}
       {notice && <div className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Dismiss</button></div>}
       {trashed && (
         <div className="notice" role="status">
@@ -558,7 +572,7 @@ function DomainSection({ st, busy, run }: { st: Extract<PublishStatus, { publish
   );
 }
 
-function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistory }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onComments: () => void; commentCount: number; onHistory: () => void }) {
+function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistory, onLock }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onComments: () => void; commentCount: number; onHistory: () => void; onLock: (on: boolean) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   // Following: edits by others reach your inbox. Only with accounts (one person has no one to hear from).
   const accounts = !DEMO && !!getSessionMe();
@@ -615,6 +629,19 @@ function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistor
               }}
             >
               {following ? '✓ Following' : 'Follow'}
+            </button>
+          )}
+          {page.kind === 'page' && !page.template && mayEdit(page) && (
+            <button
+              role="menuitemcheckbox"
+              aria-checked={!!page.locked}
+              title="Stops accidental edits; anyone who can edit can turn it off"
+              onClick={() => {
+                setOpen(false);
+                void onLock(!page.locked);
+              }}
+            >
+              {page.locked ? '✓ Lock page' : 'Lock page'}
             </button>
           )}
           {!DEMO && <a role="menuitem" href={`/api/pages/${page.id}/markdown`} download={`${page.title || 'Untitled'}.md`}>Download as Markdown</a>}
@@ -1494,7 +1521,10 @@ function toBody(title: HTMLTextAreaElement, text = '') {
   move();
 }
 
-const canEdit = (page: Page) => !page.role || RANK[page.role] >= RANK.edit;
+/** Your access lets you change the page (whether or not Lock page is on). */
+const mayEdit = (page: Page) => !page.role || RANK[page.role] >= RANK.edit;
+/** The page can be typed in now: you may edit it and it isn't locked. */
+const canEdit = (page: Page) => mayEdit(page) && !page.locked;
 const canComment = (page: Page) => !page.role || RANK[page.role] >= RANK.comment;
 
 /** BlockNote's formatting toolbar, plus Comment on the selected text (also for people who can only comment). */

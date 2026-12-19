@@ -73,6 +73,8 @@ export type Page = {
   schema: Column[] | null;
   views?: View[] | null;
   template?: number;
+  /** 1: Lock page is on: shown read-only until someone who can edit unlocks it */
+  locked?: number;
   deleted_at?: number | null;
   created_by?: string | null;
   edited_by?: string | null;
@@ -246,6 +248,7 @@ export const api = {
   checkDomain: (id: string) => req<PublishStatus>('POST', `/api/pages/${id}/publish/domain/check`),
   removeDomain: (id: string) => req<PublishStatus>('DELETE', `/api/pages/${id}/publish/domain`),
   favorite: (id: string, on: boolean) => req('POST', `/api/pages/${id}/favorite`, { on }),
+  lock: (id: string, locked: boolean) => req<{ locked: boolean }>('PUT', `/api/pages/${id}/lock`, { locked }),
   trash: (id: string) => req('DELETE', `/api/pages/${id}`),
   restore: (id: string) => req('POST', `/api/pages/${id}/restore`),
   history: (id: string) => req<any[]>('GET', `/api/pages/${id}/history`),

@@ -163,7 +163,7 @@ Every entry on Notion's [all-features page](https://www.notion.com/product/all-f
 | Tabs block, H4 headings, presentation mode, Mermaid diagrams | [3.4](https://www.notion.com/releases/2026-03-26) | Nothing (headings go to H3) | Missing |
 | Database page layouts | Arrange properties and tabs on a row page ([help](https://www.notion.com/help/layouts)) | Fixed property list above the row's body | Missing |
 | Page font (serif/mono), small text, full width, custom emoji | Yes | Nothing | Missing |
-| Lock page, archive page (hide from search without deleting) | Yes ([3.4](https://www.notion.com/releases/2026-03-26)) | Trash only | Missing |
+| Lock page, archive page (hide from search without deleting) | Yes ([3.4](https://www.notion.com/releases/2026-03-26)) | Lock page in the More menu: title and body read-only with a "locked" note until someone who can edit unlocks it; kept after reload, not a new version (unit + browser test). A device that already has the page open sees the lock when it reopens it. The API and Claude/ChatGPT connector can still edit a locked page. Missing: lock database (views and properties), archive | Partial |
 | Find in page | Yes | Browser's own find only | Missing |
 | Page and workspace analytics (views, editors) | Yes ([help](https://www.notion.com/help/page-analytics)) | Nothing | Missing |
 | Export one page | PDF, HTML, Markdown | Download as Markdown from the page menu; full zip for everything; no PDF | Partial |

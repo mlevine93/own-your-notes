@@ -436,6 +436,8 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX forms_db ON forms(db_id);
   `,
+  // Lock page: a guard against accidental edits (Notion's Lock page). Anyone who can edit can unlock.
+  `ALTER TABLE pages ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export function migrate(db: Migratable) {
