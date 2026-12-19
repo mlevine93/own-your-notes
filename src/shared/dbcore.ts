@@ -159,6 +159,14 @@ export const STATUS_DEFAULT: { options: string[]; groups: Record<string, StatusG
   options: ['Not started', 'In progress', 'Done'],
   groups: { 'Not started': 'todo', 'In progress': 'doing', Done: 'done' },
 };
+/** Columns a database made with "New database" starts with: a name, where it stands, and when. */
+export function starterSchema(): Column[] {
+  return [
+    { id: 'title', name: 'Name', type: 'title' },
+    { id: 'status', name: 'Status', type: 'status', options: [...STATUS_DEFAULT.options], groups: { ...STATUS_DEFAULT.groups } },
+    { id: 'date', name: 'Date', type: 'date' },
+  ];
+}
 export const STATUS_GROUP_LABEL: Record<StatusGroup, string> = { todo: 'To-do', doing: 'In progress', done: 'Complete' };
 
 export function statusGroup(col: Column, v: unknown): StatusGroup | null {

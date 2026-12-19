@@ -5,6 +5,7 @@ import { Store, NotFound, BadRequest, type Column } from './store.js';
 import { Publisher, verifyName, verifyValue } from './publish.js';
 import { Access, Forbidden, atLeast, type Role } from './access.js';
 import { commentRoutes } from './comment-routes.js';
+import { starterSchema } from '../shared/dbcore.js';
 
 export type RouteHooks = {
   gen: (id: string) => string | undefined;
@@ -99,6 +100,8 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
       kind: template ? 'page' : b.kind === 'database' ? 'database' : b.kind === 'synced' ? 'synced' : 'page',
       props: b.props ?? null,
       content: Array.isArray(b.content) ? b.content : [],
+      // "New database" in the app starts with Status and Date, so Board and Calendar work at once.
+      schema: !template && b.kind === 'database' && b.starter === true ? starterSchema() : undefined,
       workspaceId: wsId,
       createdBy: userId,
     });

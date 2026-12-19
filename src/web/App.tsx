@@ -210,7 +210,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
     setCreating(true);
     startTypeahead();
     try {
-      const p = await api.create({ parentId, kind, title: '', section });
+      const p = await api.create({ parentId, kind, title: '', section, starter: kind === 'database' || undefined });
       navigate(`/p/${p.id}`);
       void refresh();
     } catch (e) {
@@ -280,14 +280,16 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
           teams={teams}
         />
         <nav className="side-foot">
-          {!DEMO && <SideLink to="/people">People</SideLink>}
           {!DEMO && session.isAdmin && <SideLink to="/import">Import from Notion</SideLink>}
           <SideLink to="/templates">Templates</SideLink>
           <SideLink to="/trash">Trash</SideLink>
-          {!DEMO && session.isAdmin && <SideLink to="/safety">Backups and export</SideLink>}
-          {!DEMO && <SideLink to="/connect">Connect apps</SideLink>}
-          {(DEMO || !session.accounts || session.isAdmin) && <SideLink to="/ai">AI settings</SideLink>}
-          <ThemePick />
+          <SettingsGroup>
+            {!DEMO && <SideLink to="/people">People</SideLink>}
+            {!DEMO && session.isAdmin && <SideLink to="/safety">Backups and export</SideLink>}
+            {!DEMO && <SideLink to="/connect">Connect apps</SideLink>}
+            {(DEMO || !session.accounts || session.isAdmin) && <SideLink to="/ai">AI settings</SideLink>}
+            <ThemePick />
+          </SettingsGroup>
           {!DEMO && <InstallApp />}
         </nav>
       </aside>
@@ -318,6 +320,33 @@ function InboxLink() {
     <a href="/inbox" className={`inbox-link${path === '/inbox' ? ' here' : ''}`} onClick={(e) => { e.preventDefault(); navigate('/inbox'); }}>
       Inbox{n > 0 && <span className="inbox-count" aria-label={`${n} unread`}>{n}</span>}
     </a>
+  );
+}
+
+const SETTINGS_PATHS = ['/people', '/safety', '/connect', '/ai'];
+
+/** Things set once (people, backups, apps, AI key, theme) live behind one Settings row, so the
+ *  sidebar is about pages. It opens by itself on those screens and remembers if you left it open. */
+function SettingsGroup({ children }: { children: React.ReactNode }) {
+  const path = usePath();
+  const [open, setOpen] = useState(() => localStorage.getItem('oyn:settingsOpen') === '1');
+  const shown = open || SETTINGS_PATHS.includes(path);
+  const toggle = () => {
+    const next = !shown;
+    setOpen(next);
+    try {
+      localStorage.setItem('oyn:settingsOpen', next ? '1' : '0');
+    } catch {}
+    // Closing it while on one of its screens would hide where you are: go home instead.
+    if (!next && SETTINGS_PATHS.includes(path)) navigate('/');
+  };
+  return (
+    <>
+      <button type="button" className={`side-settings${shown ? ' open' : ''}`} aria-expanded={shown} aria-controls="side-settings" onClick={toggle}>
+        Settings <span aria-hidden="true">{shown ? '▾' : '▸'}</span>
+      </button>
+      {shown && <div id="side-settings" className="side-settings-list">{children}</div>}
+    </>
   );
 }
 

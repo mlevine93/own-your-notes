@@ -60,6 +60,7 @@ await p.goto(base);
 await p.locator('ul.tree[role=tree]').waitFor({ timeout: 20000 });
 
 await check('settings', async () => {
+  await p.getByRole('button', { name: 'Settings', exact: true }).click();
   await p.getByRole('link', { name: 'AI settings' }).click();
   await p.getByText('AI in this preview').waitFor(T);
   await p.getByRole('button', { name: 'Test Claude' }).click();

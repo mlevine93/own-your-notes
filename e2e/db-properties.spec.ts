@@ -16,6 +16,11 @@ const newDatabase = async (page: Page, title: string) => {
   await page.getByLabel('Page title').fill(title);
   await page.getByLabel('Page title').press('Tab');
   await expect(page.locator('.tree')).toContainText(title);
+  // These tests build their own columns from a bare table, so drop the starter Status and Date.
+  const plainId = page.url().split('/p/')[1];
+  expect((await page.request.put(`/api/databases/${plainId}/schema`, { data: { schema: [{ id: 'title', name: 'Name', type: 'title' }] } })).ok()).toBeTruthy();
+  await page.reload();
+  await expect(page.locator('.db-table thead')).not.toContainText('Status');
   return page.url().split('/p/')[1];
 };
 const addColumn = async (page: Page, name: string, type: string, extra?: (p: Page) => Promise<unknown>) => {

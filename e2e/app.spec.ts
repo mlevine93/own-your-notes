@@ -17,6 +17,12 @@ const waitSaved = (page: Page) => expect(page.locator('.save')).toHaveText('Save
 
 test.describe.configure({ mode: 'serial' });
 
+/** Settings in the sidebar folds away; open it (if it isn't already) to reach People, AI settings, theme... */
+const openSettings = async (page: Page) => {
+  const b = page.getByRole('button', { name: 'Settings', exact: true });
+  if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click();
+};
+
 test('write a page; it survives a reload and appears as a Markdown file', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: /Your notes/ })).toBeVisible();
@@ -541,6 +547,7 @@ test('synced block: same content on two pages, edit on either, Unsync keeps a co
 test('dark mode: pick it, it stays after reload, Auto follows the device', async ({ page }) => {
   await page.goto('/');
   await page.locator('.tree a', { hasText: 'Deal pipeline' }).click();
+  await openSettings(page);
   await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark' }).click();
   const bg = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -693,6 +700,11 @@ const newDatabase = async (page: Page, title: string) => {
   await page.getByLabel('Page title').fill(title);
   await page.getByLabel('Page title').press('Tab');
   await expect(page.locator('.tree')).toContainText(title);
+  // These tests build their own columns from a bare table, so drop the starter Status and Date.
+  const plainId = page.url().split('/p/')[1];
+  expect((await page.request.put(`/api/databases/${plainId}/schema`, { data: { schema: [{ id: 'title', name: 'Name', type: 'title' }] } })).ok()).toBeTruthy();
+  await page.reload();
+  await expect(page.locator('.db-table thead')).not.toContainText('Status');
   return page.url().split('/p/')[1];
 };
 const addColumn = async (page: Page, name: string, type: string, extra?: (p: Page) => Promise<void>) => {
@@ -1212,6 +1224,7 @@ test('inbox and a commenter: two people on their own server', async ({ browser }
 test('connect apps: connector address, copy, create and revoke an API token', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/');
+  await openSettings(page);
   await page.locator('.side-foot a', { hasText: 'Connect apps' }).click();
   await expect(page).toHaveURL(/\/connect$/);
   await expect(page.getByRole('heading', { name: 'Connect apps', level: 1 })).toBeVisible();
@@ -1474,4 +1487,40 @@ test('a page is mostly writing: no empty comment box, Saved floats in the corner
   await page.getByRole('button', { name: 'History' }).click();
   await expect(page.locator('.history-list li', { hasText: 'Empty page' }).first()).toBeVisible();
   await expect(page.locator('.history-list li').first()).not.toContainText('Empty page');
+});
+
+test('sidebar: settings fold into one Settings row that remembers, and opens on its own screens', async ({ page }) => {
+  await page.goto('/');
+  const foot = page.locator('.side-foot');
+  const settings = page.getByRole('button', { name: 'Settings', exact: true });
+  await expect(settings).toHaveAttribute('aria-expanded', 'false');
+  // Day-to-day links stay out; the set-once ones are folded away.
+  await expect(foot.getByRole('link', { name: 'Trash' })).toBeVisible();
+  await expect(foot.getByRole('link', { name: 'Templates' })).toBeVisible();
+  for (const name of ['People', 'Backups and export', 'Connect apps', 'AI settings']) await expect(foot.getByRole('link', { name })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Theme' })).toHaveCount(0);
+  await settings.click();
+  for (const name of ['People', 'Backups and export', 'Connect apps', 'AI settings']) await expect(foot.getByRole('link', { name })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Theme' })).toBeVisible();
+  await page.reload();
+  await expect(settings).toHaveAttribute('aria-expanded', 'true');
+  await settings.click();
+  await expect(settings).toHaveAttribute('aria-expanded', 'false');
+  // Going straight to one of its screens shows where you are.
+  await page.goto('/safety');
+  await expect(settings).toHaveAttribute('aria-expanded', 'true');
+  await expect(foot.getByRole('link', { name: 'Backups and export' })).toHaveClass(/here/);
+});
+
+test('New database starts with Name, Status and Date, so Board and Calendar work at once', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New database' }).click();
+  await page.getByLabel('Page title').fill('Starter check');
+  await expect(page.locator('.db-table thead th')).toContainText(['Name', 'Status', 'Date']);
+  const id = page.url().split('/p/')[1];
+  const db = await (await page.request.get('/api/databases/' + id)).json();
+  expect(db.page.schema.map((c: { name: string; type: string }) => `${c.name}:${c.type}`)).toEqual(['Name:title', 'Status:status', 'Date:date']);
+  // A database made through the API stays exactly as asked: just Name.
+  const plain = await (await page.request.post('/api/pages', { data: { kind: 'database', title: 'Plain' } })).json();
+  expect(plain.schema.map((c: { name: string }) => c.name)).toEqual(['Name']);
 });
