@@ -30,8 +30,9 @@ const TIMEOUT = 6000;
 
 export class PreviewError extends Error {}
 
-function get(url: URL, allowPrivate: boolean): Promise<{ status: number; location?: string; type: string; body: Buffer }> {
-  const lookup: LookupFunction = (hostname, options, cb) => {
+/** A DNS lookup that drops private addresses (unless allowed), used at connect time. */
+function guardedLookup(allowPrivate: boolean): LookupFunction {
+  return (hostname, options, cb) => {
     dns.lookup(hostname, { ...options, all: true }, (err, addrs) => {
       if (err) return cb(err, '', 4);
       const list = (addrs as unknown as dns.LookupAddress[]).filter((a) => allowPrivate || !isPrivateAddress(a.address));
@@ -40,6 +41,10 @@ function get(url: URL, allowPrivate: boolean): Promise<{ status: number; locatio
       cb(null, list[0].address, list[0].family);
     });
   };
+}
+
+function get(url: URL, allowPrivate: boolean): Promise<{ status: number; location?: string; type: string; body: Buffer }> {
+  const lookup = guardedLookup(allowPrivate);
   return new Promise((resolve, reject) => {
     // A literal IP skips the lookup, so check it here.
     const bare = url.hostname.replace(/^\[|\]$/g, '');
@@ -146,4 +151,39 @@ export async function linkPreview(raw: string, opts: { allowPrivate?: boolean } 
     return parsePreview(html, url.href);
   }
   throw new PreviewError('Too many redirects');
+}
+
+/**
+ * POST JSON to a web address (automation webhooks, Slack). Same guard as previews: no private or local
+ * addresses unless the server allows them, no redirects followed, 10 seconds at most. Resolves with
+ * the status; rejects with a PreviewError saying what went wrong.
+ */
+export function postJson(raw: string, body: unknown, opts: { allowPrivate?: boolean } = {}): Promise<number> {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return Promise.reject(new PreviewError('That isn’t a web address'));
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return Promise.reject(new PreviewError('Only http and https addresses'));
+  const allowPrivate = !!opts.allowPrivate;
+  const bare = url.hostname.replace(/^\[|\]$/g, '');
+  if (net.isIP(bare) && !allowPrivate && isPrivateAddress(bare)) return Promise.reject(new PreviewError('That address is on a private network'));
+  const data = Buffer.from(JSON.stringify(body));
+  return new Promise((resolve, reject) => {
+    const mod = url.protocol === 'https:' ? https : http;
+    const req = mod.request(
+      url,
+      { method: 'POST', lookup: guardedLookup(allowPrivate), timeout: 10_000, headers: { 'Content-Type': 'application/json', 'Content-Length': data.length, 'User-Agent': 'OwnYourNotes-Automation/1.0' } },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      },
+    );
+    const all = setTimeout(() => req.destroy(new PreviewError('No answer within 10 seconds')), 10_000);
+    req.on('close', () => clearTimeout(all));
+    req.on('timeout', () => req.destroy(new PreviewError('No answer within 10 seconds')));
+    req.on('error', (e: NodeJS.ErrnoException) => reject(e.code === 'EPRIVATE' ? new PreviewError(e.message) : e instanceof PreviewError ? e : new PreviewError(`Couldn’t reach ${url.host}`)));
+    req.end(data);
+  });
 }

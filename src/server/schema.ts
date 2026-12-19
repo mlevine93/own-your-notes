@@ -392,6 +392,33 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX reminders_page ON reminders(page_id);
   CREATE INDEX reminders_due ON reminders(at) WHERE sent_at IS NULL;
   `,
+  `
+  -- Database automations: when a row is added, a property is edited, or on a schedule, do actions
+  -- (src/shared/automation.ts). They run with the rights of the person who made them.
+  CREATE TABLE automations (
+    id          TEXT PRIMARY KEY,
+    db_id       TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    trigger     TEXT NOT NULL,                       -- JSON AutoTrigger
+    actions     TEXT NOT NULL,                       -- JSON AutoAction[]
+    created_by  TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    next_at     INTEGER                              -- schedule: when it runs next (ms)
+  );
+  CREATE INDEX automations_db ON automations(db_id);
+  CREATE INDEX automations_due ON automations(next_at) WHERE next_at IS NOT NULL;
+  -- The last runs of each automation, for its "Last runs" list (kept to 20 each).
+  CREATE TABLE automation_runs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    automation_id TEXT NOT NULL,
+    page_id       TEXT,
+    at            INTEGER NOT NULL,
+    ok            INTEGER NOT NULL,
+    detail        TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX automation_runs_auto ON automation_runs(automation_id, id);
+  `,
 ];
 
 export function migrate(db: Migratable) {

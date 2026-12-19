@@ -82,3 +82,13 @@
 .tpl-days { display: flex; flex-wrap: wrap; gap: 4px 10px; }
 .tpl-day { display: inline-flex; gap: 4px; align-items: center; }
 .tpl-repeat-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+/* Automations panel */
+.auto-item { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.auto-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.auto-on { display: flex; gap: 6px; align-items: center; margin-right: auto; }
+.auto-actions { margin: 0; padding-left: 18px; }
+.auto-form { display: grid; gap: 10px; margin-top: 8px; }
+.auto-form fieldset { border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: grid; gap: 8px; }
+.auto-sched, .auto-action { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.auto-action .field { flex: 1 1 160px; }

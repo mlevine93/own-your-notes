@@ -525,6 +525,7 @@ export class Comments {
         assigned: 'added you to',
         button: 'sent you a note about',
         reminder: 'reminded you about',
+        automation: 'automation on',
         edit: 'edited',
       } as Record<string, string>
     )[kind] ?? 'updated';

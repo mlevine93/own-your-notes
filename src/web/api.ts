@@ -102,7 +102,7 @@ export type Thread = {
 export type ThreadList = { threads: Thread[]; people: Record<string, PersonInfo>; me: string; role: 'view' | 'comment' | 'edit' | 'full' };
 export type InboxItem = {
   id: string;
-  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted' | 'assigned' | 'button' | 'edit' | 'reminder';
+  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted' | 'assigned' | 'button' | 'edit' | 'reminder' | 'automation';
   pageId: string;
   pageTitle: string;
   pageIcon: string | null;
@@ -172,6 +172,10 @@ export type Session = {
   /** map view tiles (null = no background map) */
   map?: { tiles: string | null; attribution: string };
 };
+
+export type Automation = AutomationInput & { id: string; dbId: string; createdBy: string; nextAt: number | null; runs: { at: number; ok: boolean; pageId: string | null; detail: string }[] };
+export type { AutomationInput, AutoAction, AutoTrigger } from '../shared/automation';
+import type { AutomationInput } from '../shared/automation';
 
 export const api = {
   session: () => req<Session>('GET', '/api/session'),
@@ -249,6 +253,11 @@ export const api = {
   emptyTrash: (ids?: string[]) => req<{ deleted: number }>('POST', '/api/trash/empty', { confirm: 'DELETE', ids }),
   search: (q: string) => req<{ id: string; title: string; kind: string; snippet: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}`),
   database: (id: string, template?: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[]; comments?: CellComments }>('GET', `/api/databases/${id}${template ? `?template=${encodeURIComponent(template)}` : ''}`),
+  automations: (dbId: string) => req<Automation[]>('GET', `/api/databases/${dbId}/automations`),
+  addAutomation: (dbId: string, a: AutomationInput) => req<Automation>('POST', `/api/databases/${dbId}/automations`, a),
+  saveAutomation: (dbId: string, id: string, a: AutomationInput) => req<Automation>('PUT', `/api/databases/${dbId}/automations/${id}`, a),
+  deleteAutomation: (dbId: string, id: string) => req('DELETE', `/api/databases/${dbId}/automations/${id}`),
+  runAutomation: (dbId: string, id: string, rowId?: string) => req<Automation>('POST', `/api/databases/${dbId}/automations/${id}/run`, { rowId }),
   rowTemplates: (dbId: string) => req<RowTemplate[]>('GET', `/api/databases/${dbId}/templates`),
   addRowTemplate: (dbId: string, title = '') => req<Page>('POST', `/api/databases/${dbId}/templates`, { title }),
   setDefaultTemplate: (dbId: string, templateId: string | null) => req<RowTemplate[]>('PUT', `/api/databases/${dbId}/templates/default`, { templateId }),

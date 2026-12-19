@@ -258,10 +258,10 @@ export class Store extends EventEmitter {
       if (input.props && !input.template) {
         this.afterPropsChange(id, parentId, null, input.props);
         // Imports don't notify anyone: nobody just assigned them.
-        if (input.source !== 'import') this.emit('props', { id, parentId, before: null, after: input.props, userId: input.createdBy ?? null });
+        if (input.source !== 'import') this.emit('props', { id, parentId, before: null, after: input.props, userId: input.createdBy ?? null, created: true });
       }
     })();
-    this.emit('created', id, parentId);
+    this.emit('created', id, parentId, { source: input.source ?? 'create', userId: input.createdBy ?? null, template: !!input.template });
     this.changed();
     return this.get(id);
   }

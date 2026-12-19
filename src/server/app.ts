@@ -35,6 +35,7 @@ import { apiV1 } from './api/v1.js';
 import { mcpRoutes } from './api/mcp.js';
 import { oauthRoutes } from './api/oauth.js';
 import { linkPreview, PreviewError } from './linkpreview.js';
+import { Automations, automationRoutes } from './automations.js';
 
 export type AppOptions = {
   dataDir: string;
@@ -60,6 +61,10 @@ export type AppOptions = {
   repeatEveryMs?: number;
   /** tests only: let link previews reach a server on this machine */
   linkPreviewPrivate?: boolean;
+  /** let automation webhooks reach private addresses (LAN tools like n8n); default from OYN_ALLOW_PRIVATE_WEBHOOKS=1 */
+  webhookPrivate?: boolean;
+  /** how long edits are gathered before automations check them (ms, default 3000) */
+  automationGatherMs?: number;
   /** map view tiles; default from OYN_MAP_TILES / OYN_MAP_ATTRIBUTION, else OpenStreetMap */
   map?: MapConfig;
   mailFrom?: string;
@@ -163,7 +168,7 @@ export function createApp(opts: AppOptions) {
       const title = page.title || 'Untitled';
       const link = `${pubBase}/p/${page.id}`;
       const reminder = e.kind === 'reminder';
-      const line = reminder ? `Reminder: “${title}”` : `${actor} ${Comments.what(e.kind)} “${title}”`;
+      const line = reminder ? `Reminder: “${title}”` : e.kind === 'automation' ? `Automation: “${title}”` : `${actor} ${Comments.what(e.kind)} “${title}”`;
       const text = [`${line}.`, e.snippet ? `\n“${e.snippet}”` : '', `\nOpen it: ${link}`, '\nYou can also turn these off under People > Your account.'].join('\n');
       mailer
         .send({ to: u.email, subject: line, text, kind: 'notice', unsubscribeUrl: unsubscribeUrl(u.id) })
@@ -538,6 +543,15 @@ export function createApp(opts: AppOptions) {
     flush: (id) => collab.flush(id),
     beforeEmptyTrash: () => snapshots.take(),
   });
+  // Database automations (row added, property edited, schedule).
+  const automations = new Automations(store, access, comments, {
+    gatherMs: opts.automationGatherMs,
+    allowPrivate: opts.webhookPrivate ?? process.env.OYN_ALLOW_PRIVATE_WEBHOOKS === '1',
+    publicUrl: opts.publicUrl,
+  });
+  automationRoutes(app, automations, who, access);
+  const runAutomations = () => automations.runDue().catch((e) => (console.error('[automations] failed:', e), 0));
+
   // Repeating database templates: check each minute for rows that are due.
   const runRepeats = async () => {
     for (const id of store.dueRepeats()) {
@@ -561,10 +575,12 @@ export function createApp(opts: AppOptions) {
   const repeatTimer = setInterval(() => {
     void runRepeats();
     runReminders();
+    void runAutomations();
   }, opts.repeatEveryMs ?? 60_000);
   repeatTimer.unref();
   void runRepeats();
   runReminders();
+  void runAutomations();
 
   // ----- bookmark cards: the server reads a link's title, description and picture -----
   app.post('/api/link-preview', async (c) => {
@@ -913,6 +929,7 @@ export function createApp(opts: AppOptions) {
 
   const close = async () => {
     clearInterval(repeatTimer);
+    automations.stop();
     mirror.cancel();
     await collab.flushAll();
     await collab.hocuspocus.destroy().catch(() => undefined);
@@ -920,5 +937,5 @@ export function createApp(opts: AppOptions) {
     await mirror.stop();
     db.close();
   };
-  return { app, store, files, mirror, snapshots, db, collab, tokens, access, domainFetch, runRepeats, runReminders, close };
+  return { app, store, files, mirror, snapshots, db, collab, tokens, access, domainFetch, runRepeats, runReminders, automations, close };
 }

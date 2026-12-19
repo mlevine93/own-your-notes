@@ -181,7 +181,7 @@ export function statusGroup(col: Column, v: unknown): StatusGroup | null {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const ymdhm = (d: Date) => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const ymdhm = (d: Date) => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 /** Parse one stored date ("2026-01-05", "2026-01-05T09:30") as local time. */
 export function parseDay(s: string): Date | null {
