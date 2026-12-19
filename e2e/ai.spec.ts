@@ -20,6 +20,12 @@ async function create(page: Page, body: Record<string, unknown>) {
 
 test.describe.configure({ mode: 'serial' });
 
+/** Settings in the sidebar folds away; open it (if it isn't already) to reach People, AI settings, theme... */
+const openSettings = async (page: Page) => {
+  const b = page.getByRole('button', { name: 'Settings', exact: true });
+  if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click();
+};
+
 test('without a key, Ask AI lets you paste one right there and carry on', async ({ page }) => {
   const p = await create(page, { title: 'Empty AI page', content: [para('Something to summarize')] });
   await page.goto(`/p/${p.id}`);
@@ -44,6 +50,7 @@ test('without a key, Ask AI lets you paste one right there and carry on', async 
 
 test('AI settings: save a key (only its end is shown), test it, pick a model', async ({ page }) => {
   await page.goto('/');
+  await openSettings(page);
   await page.getByRole('link', { name: 'AI settings' }).click();
   await page.getByLabel('Claude API key').fill(KEY);
   await page.getByRole('button', { name: 'Save key' }).click();

@@ -30,6 +30,12 @@ async function newPage(ctx: BrowserContext | Page, body: Record<string, unknown>
 
 test.describe.configure({ mode: 'serial' });
 
+/** Settings in the sidebar folds away; open it (if it isn't already) to reach People, AI settings, theme... */
+const openSettings = async (page: Page) => {
+  const b = page.getByRole('button', { name: 'Settings', exact: true });
+  if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click();
+};
+
 test('manifest is served with the right type, its icons load, and Chrome finds the app installable', async ({ page }) => {
   const res = await page.request.get('/manifest.webmanifest');
   expect(res.status()).toBe(200);
@@ -335,6 +341,7 @@ test('phone: 16px fields, finger-sized targets, status bar follows the theme, no
   await shot(page, 'pwa-phone-drawer.png');
 
   // The status bar colour follows the app's theme, including one picked in the sidebar.
+  await openSettings(page);
   await page.getByRole('button', { name: 'Dark' }).click();
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0f151b');
   await expect(page.locator('meta[name="theme-color"]')).toHaveCount(1);

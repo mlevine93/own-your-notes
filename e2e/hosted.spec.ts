@@ -1,7 +1,7 @@
 // Hosted mode in a real browser: sign up on the root address, go to Stripe Checkout (a stand-in),
 // open your own notes at <you>.localhost once Stripe says the trial started, then buy extra AI credit.
 // Stripe is test/fake-stripe.ts and Claude is test/fake-anthropic.ts, so nothing is charged.
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +14,12 @@ let server: ChildProcess;
 let stripe: Awaited<ReturnType<typeof fakeStripe>>;
 
 test.describe.configure({ mode: 'serial' });
+
+/** Settings in the sidebar folds away; open it (if it isn't already) to reach People, AI settings, theme... */
+const openSettings = async (page: Page) => {
+  const b = page.getByRole('button', { name: 'Settings', exact: true });
+  if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click();
+};
 
 test.beforeAll(async () => {
   stripe = await fakeStripe();
@@ -87,6 +93,7 @@ test('sign up, check out with Stripe, open your notes, buy extra AI credit', asy
   await page.getByLabel('Email', { exact: true }).fill('dana@example.com');
   await page.getByLabel('Password', { exact: true }).fill('dana-password-1');
   await page.getByRole('button', { name: 'Sign in' }).click();
+  await openSettings(page);
   await page.getByRole('link', { name: 'AI settings' }).click();
   await expect(page.getByText('AI is included with your plan.')).toBeVisible();
   await expect(page.getByRole('meter', { name: 'AI used this month' })).toBeVisible();
@@ -100,6 +107,7 @@ test('sign up, check out with Stripe, open your notes, buy extra AI credit', asy
   const paid = stripe.event('checkout.session.completed', { id: 'cs_topup_e2e', object: 'checkout.session', mode: 'payment', payment_status: 'paid', client_reference_id: 'acme', metadata: stripe.sessions.at(-1).metadata });
   expect((await fetch(`${root}/stripe/webhook`, { method: 'POST', body: paid.payload, headers: { 'stripe-signature': paid.header } })).status).toBe(200);
   await page.goto(`http://acme.localhost:${port}/`);
+  await openSettings(page);
   await page.getByRole('link', { name: 'AI settings' }).click();
   await expect(page.getByText('Extra AI credit left: $4.00.')).toBeVisible();
 });

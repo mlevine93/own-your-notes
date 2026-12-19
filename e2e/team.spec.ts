@@ -20,6 +20,12 @@ let idp: FakeOidc;
 
 test.describe.configure({ mode: 'serial' });
 
+/** Settings in the sidebar folds away; open it (if it isn't already) to reach People, AI settings, theme... */
+const openSettings = async (page: Page) => {
+  const b = page.getByRole('button', { name: 'Settings', exact: true });
+  if ((await b.getAttribute('aria-expanded')) !== 'true') await b.click();
+};
+
 test.beforeAll(async () => {
   const dir = path.resolve(`.data-e2e-people-${port}`);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -56,6 +62,7 @@ test('turn on accounts, then sign in with email and password', async ({ browser 
   await page.keyboard.type('Private thoughts about the Austin deal');
   await waitSaved(page);
 
+  await openSettings(page);
   await page.getByRole('link', { name: 'People' }).click();
   await expect(page.getByRole('heading', { name: 'Turn on accounts' })).toBeVisible();
   await page.getByLabel('Your name').fill('Olive Owner');
@@ -104,6 +111,7 @@ test('invite a member with a link; they see workspace pages but not private ones
   await waitSaved(page);
   await expect(page.getByRole('region', { name: 'Workspace' })).toContainText('Team roadmap');
 
+  await openSettings(page);
   await page.getByRole('link', { name: 'People' }).click();
   await page.getByLabel('Their email (optional: only that email can use the link)').fill('maya@example.com');
   await page.getByRole('button', { name: 'Create invite link' }).click();
@@ -248,6 +256,7 @@ test('invite a guest by email from the Share menu; the guest sees only that page
   await expect(g.page.locator('.sidebar')).not.toContainText('Owner diary');
   // No Workspace section to add pages to, and no member list.
   await expect(g.page.getByRole('button', { name: 'New page in Workspace' })).toHaveCount(0);
+  await openSettings(g.page);
   await g.page.getByRole('link', { name: 'People' }).click();
   await expect(g.page.getByRole('heading', { name: 'Members' })).toHaveCount(0);
   await g.ctx.close();
@@ -358,6 +367,7 @@ test('join from an invite link with an outside account (single sign-on), then si
   await n.page.getByRole('button', { name: 'Sign in' }).click();
   await expect(n.page.getByRole('region', { name: 'Workspace' })).toContainText('Team roadmap');
   // No password yet; she can add one.
+  await openSettings(n.page);
   await n.page.getByRole('link', { name: 'People' }).click();
   await expect(n.page.getByRole('button', { name: 'Set a password' })).toBeVisible();
   await expect(n.page.getByLabel('Current password')).toHaveCount(0);
@@ -473,6 +483,7 @@ test('teamspaces: make one, add a page to it, someone asks for access, approve i
   await expect(m.page.locator('.inbox-item').first()).toContainText('Olive Owner gave you access to Pipeline review');
 
   // She joins the open teamspace from People; it shows up in her sidebar.
+  await openSettings(m.page);
   await m.page.getByRole('link', { name: 'People' }).click();
   const row = m.page.getByRole('list', { name: 'Teamspaces' }).locator('li', { hasText: 'Acquisitions' });
   await row.getByRole('button', { name: 'Join' }).click();
@@ -662,6 +673,12 @@ test('database: see which cell someone is in, follow them, and comment on one pr
   await o.page.goto('/');
   await o.page.getByRole('button', { name: 'New database' }).click();
   await o.page.getByLabel('Page title').fill('Pipeline');
+  // This test adds its own Stage column to a bare table, so drop the starter Status and Date.
+  await expect(o.page).toHaveURL(/\/p\//);
+  const pipeId = o.page.url().split('/p/')[1];
+  expect((await o.page.request.put(`/api/databases/${pipeId}/schema`, { data: { schema: [{ id: 'title', name: 'Name', type: 'title' }] } })).ok()).toBeTruthy();
+  await o.page.reload();
+  await expect(o.page.locator('.db-table thead')).not.toContainText('Status');
   await o.page.getByRole('button', { name: 'Add column' }).click();
   await o.page.getByLabel('Name', { exact: true }).fill('Stage');
   await o.page.getByRole('button', { name: 'Save' }).click();
