@@ -176,6 +176,9 @@ export type Session = {
 export type Automation = AutomationInput & { id: string; dbId: string; createdBy: string; nextAt: number | null; runs: { at: number; ok: boolean; pageId: string | null; detail: string }[] };
 export type { AutomationInput, AutoAction, AutoTrigger } from '../shared/automation';
 import type { AutomationInput } from '../shared/automation';
+import type { FormInput } from '../shared/form';
+export type { FormInput, FormQuestion } from '../shared/form';
+export type DbForm = FormInput & { id: string; dbId: string; token: string; responses: number };
 
 export const api = {
   session: () => req<Session>('GET', '/api/session'),
@@ -253,6 +256,11 @@ export const api = {
   emptyTrash: (ids?: string[]) => req<{ deleted: number }>('POST', '/api/trash/empty', { confirm: 'DELETE', ids }),
   search: (q: string) => req<{ id: string; title: string; kind: string; snippet: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}`),
   database: (id: string, template?: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[]; comments?: CellComments }>('GET', `/api/databases/${id}${template ? `?template=${encodeURIComponent(template)}` : ''}`),
+  forms: (dbId: string) => req<DbForm[]>('GET', `/api/databases/${dbId}/forms`),
+  addForm: (dbId: string, f: FormInput) => req<DbForm>('POST', `/api/databases/${dbId}/forms`, f),
+  saveForm: (dbId: string, id: string, f: FormInput) => req<DbForm>('PUT', `/api/databases/${dbId}/forms/${id}`, f),
+  newFormLink: (dbId: string, id: string) => req<DbForm>('POST', `/api/databases/${dbId}/forms/${id}/new-link`),
+  deleteForm: (dbId: string, id: string) => req('DELETE', `/api/databases/${dbId}/forms/${id}`),
   automations: (dbId: string) => req<Automation[]>('GET', `/api/databases/${dbId}/automations`),
   addAutomation: (dbId: string, a: AutomationInput) => req<Automation>('POST', `/api/databases/${dbId}/automations`, a),
   saveAutomation: (dbId: string, id: string, a: AutomationInput) => req<Automation>('PUT', `/api/databases/${dbId}/automations/${id}`, a),

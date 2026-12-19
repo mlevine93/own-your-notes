@@ -22,6 +22,7 @@ import { uuid } from '../uuid';
 import { PropertiesMenu, GroupControl } from './PropertiesMenu';
 import { TemplatesMenu } from './TemplatesMenu';
 import { AutomationsMenu } from './AutomationsMenu';
+import { FormsMenu } from './FormsMenu';
 import { DEMO } from '../demo';
 import { kindOf } from '../../shared/dbcore';
 import { keepDatabase, keptDatabase, unreachable, type DbCopy } from '../offline';
@@ -54,8 +55,8 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
   const [fillCol, setFillCol] = useState<Column | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   /** the toolbar panel that is open: filters, sorts or properties */
-  const [panel, setPanel] = useState<'filter' | 'sort' | 'props' | 'templates' | 'automations' | null>(null);
-  const togglePanel = (p: 'filter' | 'sort' | 'props' | 'templates' | 'automations') => setPanel((cur) => (cur === p ? null : p));
+  const [panel, setPanel] = useState<'filter' | 'sort' | 'props' | 'templates' | 'automations' | 'forms' | null>(null);
+  const togglePanel = (p: 'filter' | 'sort' | 'props' | 'templates' | 'automations' | 'forms') => setPanel((cur) => (cur === p ? null : p));
 
   const fail = (e: unknown) =>
     setErr(unreachable(e) ? 'Can’t reach the server, so that change wasn’t saved. With no connection you can change values in rows; new rows, properties and views need the connection.' : (e as Error).message);
@@ -330,6 +331,11 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
             ⚡ Automations
           </button>
         )}
+        {!offline && !DEMO && (
+          <button className={panel === 'forms' ? 'btn-quiet tb-btn on' : 'btn-quiet tb-btn'} aria-expanded={panel === 'forms'} onClick={() => togglePanel('forms')}>
+            Forms
+          </button>
+        )}
         <button className="btn-secondary" onClick={() => setEditCol({ id: newId('c'), name: '', type: 'text' })}>Add column</button>
         {view && <button className="btn-quiet" onClick={() => setEditView(view)}>View settings</button>}
         {view && panel !== 'filter' && (
@@ -341,6 +347,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
         {view && panel === 'sort' && (
           <SortMenu schema={schema} sorts={view.sorts?.length ? view.sorts : view.sort ? [view.sort] : []} onChange={(s) => patchView({ sorts: s, sort: null })} onClose={() => setPanel(null)} />
         )}
+        {panel === 'forms' && <FormsMenu dbId={id} dbTitle={title} schema={schema} onClose={() => setPanel(null)} />}
         {panel === 'automations' && <AutomationsMenu dbId={id} schema={schema} tree={tree} onClose={() => setPanel(null)} onRan={() => { void load(); onTreeChange(); }} />}
         {panel === 'templates' && <TemplatesMenu dbId={id} schema={schema} onClose={() => setPanel(null)} onMade={() => { void load(); onTreeChange(); }} />}
         {view && panel === 'props' && (

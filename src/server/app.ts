@@ -36,6 +36,7 @@ import { mcpRoutes } from './api/mcp.js';
 import { oauthRoutes } from './api/oauth.js';
 import { linkPreview, PreviewError } from './linkpreview.js';
 import { Automations, automationRoutes } from './automations.js';
+import { Forms, formRoutes, FORM_CSS } from './forms.js';
 
 export type AppOptions = {
   dataDir: string;
@@ -550,6 +551,8 @@ export function createApp(opts: AppOptions) {
     publicUrl: opts.publicUrl,
   });
   automationRoutes(app, automations, who, access);
+  // Forms: answers at /f/<token> become rows.
+  formRoutes(app, new Forms(store, access), who, access, whoFromCookies);
   const runAutomations = () => automations.runDue().catch((e) => (console.error('[automations] failed:', e), 0));
 
   // Repeating database templates: check each minute for rows that are due.
@@ -745,7 +748,7 @@ export function createApp(opts: AppOptions) {
   });
 
   // ----- published pages: public, read-only, no sign-in (outside /api and /files, so the guard never sees them) -----
-  app.get('/pub/site.css', (c) => c.body(PUB_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' }));
+  app.get('/pub/site.css', (c) => c.body(PUB_CSS + FORM_CSS, 200, { 'Content-Type': 'text/css; charset=utf-8', 'Cache-Control': 'public, max-age=3600', 'X-Content-Type-Options': 'nosniff' }));
   app.get('/pub/:slug/files/:id/:name', (c) => {
     if (!pub.fileAllowed(c.req.param('slug'), c.req.param('id'))) return c.text('Not found', 404, { 'Cache-Control': 'no-store' });
     // Short cache, so unpublishing takes effect quickly.

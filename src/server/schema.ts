@@ -419,6 +419,23 @@ export const MIGRATIONS: string[] = [
   );
   CREATE INDEX automation_runs_auto ON automation_runs(automation_id, id);
   `,
+  `
+  -- Forms: a public page (/f/<token>) whose answers become new rows of a database (src/server/forms.ts).
+  CREATE TABLE forms (
+    id          TEXT PRIMARY KEY,
+    db_id       TEXT NOT NULL,
+    token       TEXT NOT NULL UNIQUE,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    questions   TEXT NOT NULL,                       -- JSON FormQuestion[]
+    signed_in   INTEGER NOT NULL DEFAULT 0,          -- 1: only people signed in to this server can answer
+    open        INTEGER NOT NULL DEFAULT 1,
+    responses   INTEGER NOT NULL DEFAULT 0,
+    created_by  TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+  );
+  CREATE INDEX forms_db ON forms(db_id);
+  `,
 ];
 
 export function migrate(db: Migratable) {
