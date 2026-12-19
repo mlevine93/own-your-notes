@@ -133,6 +133,8 @@ export type View = {
   scale?: 'day' | 'week' | 'month';
   /** map: the Place column whose points it shows */
   placeCol?: string;
+  /** table: the first column stays in place when scrolling sideways */
+  freeze?: boolean;
 };
 
 export type DbRow = {

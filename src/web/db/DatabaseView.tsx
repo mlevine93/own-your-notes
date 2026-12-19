@@ -436,6 +436,14 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
             saveViews(views.map((x) => (x.id === v.id ? v : x)));
             setEditView(null);
           }}
+          onDuplicate={(v) => {
+            // A copy with every setting (filters, sorts, grouping, hidden columns), placed right after it.
+            const copy: View = { ...structuredClone(v), id: newId('v'), name: `${v.name} (copy)` };
+            const i = views.findIndex((x) => x.id === v.id);
+            saveViews([...views.slice(0, i + 1), copy, ...views.slice(i + 1)]);
+            setViewId(copy.id);
+            setEditView(null);
+          }}
           onRemove={(v) => {
             const next = views.filter((x) => x.id !== v.id);
             saveViews(next);

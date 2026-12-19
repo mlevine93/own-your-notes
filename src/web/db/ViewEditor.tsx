@@ -3,8 +3,8 @@ import { groupable as canGroup, type Column, type View, type Computer, type DbIn
 import { VIEW_LABEL } from './shared';
 import { ExtraViewSettings } from './views/ViewSettings';
 
-export function ViewEditor({ view, schema, canRemove, onSave, onRemove, onClose, comp, db }: {
-  view: View; schema: Column[]; canRemove: boolean; onSave: (v: View) => void; onRemove: (v: View) => void; onClose: () => void; comp?: Computer; db?: DbInfo;
+export function ViewEditor({ view, schema, canRemove, onSave, onRemove, onDuplicate, onClose, comp, db }: {
+  view: View; schema: Column[]; canRemove: boolean; onSave: (v: View) => void; onRemove: (v: View) => void; onDuplicate?: (v: View) => void; onClose: () => void; comp?: Computer; db?: DbInfo;
 }) {
   const [draft, setDraft] = useState<View>(view);
   const [name, setName] = useState(view.name);
@@ -49,10 +49,16 @@ export function ViewEditor({ view, schema, canRemove, onSave, onRemove, onClose,
             </label>
           ) : <p className="muted">Add a Date column first, then pick it here.</p>
         )}
+        {view.type === 'table' && (
+          <label className="small">
+            <input type="checkbox" checked={!!draft.freeze} onChange={(e) => setDraft((d) => ({ ...d, freeze: e.target.checked || undefined }))} /> Keep the first column in place when scrolling sideways
+          </label>
+        )}
         <ExtraViewSettings view={draft} schema={schema} comp={comp} db={db} onChange={(p) => setDraft((d) => ({ ...d, ...p }))} />
         <div className="row-btns">
           <button type="submit" className="btn-primary">Save</button>
           <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
+          {onDuplicate && <button type="button" className="btn-quiet" onClick={() => onDuplicate(view)}>Duplicate view</button>}
           {canRemove && <button type="button" className="btn-quiet danger" onClick={() => onRemove(view)}>Delete view</button>}
         </div>
       </form>

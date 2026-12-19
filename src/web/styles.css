@@ -908,3 +908,16 @@ td.cell-here { outline: 2px solid var(--here); outline-offset: -2px; position: r
 .paste-link-menu { position: fixed; z-index: 1000; display: grid; min-width: 180px; padding: 4px; background: var(--surface, #fff); border: 1px solid var(--line, #ddd); border-radius: 10px; }
 .paste-link-menu button { text-align: left; font: inherit; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
 .paste-link-menu button.on { background: var(--accent-tint, #ffe9df); }
+
+/* Table: pick rows for a change to all of them; optionally keep the first column in place. */
+.db-table .row-pick { flex: none; width: 16px; height: 16px; padding: 0; margin: 0 2px 0 8px; display: inline-grid; place-items: center; font-size: 11px; line-height: 1; border: 1.5px solid var(--ink-2); border-radius: 4px; background: var(--surface); color: var(--ink); cursor: pointer; opacity: 0; }
+.db-table .row-pick.on { background: var(--accent); border-color: var(--accent); }
+.db-table tr:hover .row-pick, .db-table .row-pick:focus-visible, .db-table .row-pick.on, .db-table.picking .row-pick { opacity: 1; }
+.db-table th .row-pick { vertical-align: middle; }
+.title-cell .row-pick { order: -1; }
+.bulk-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--accent-tint); }
+.bulk-bar .field { width: auto; }
+.bulk-value { min-width: 160px; background: var(--surface); border-radius: 8px; }
+.db-table.freeze td:first-child, .db-table.freeze th:first-child { position: sticky; left: 0; z-index: 1; }
+.db-table.freeze td:first-child { background: var(--surface); outline: 1px solid var(--line); }
+.db-table.freeze th:first-child { background: var(--head-bg); }

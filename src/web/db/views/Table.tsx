@@ -1,4 +1,5 @@
-import { Fragment, useMemo } from 'react';
+import { Fragment, useMemo, useState } from 'react';
+import { api } from '../../api';
 import { ROLLUP_FNS, aggregate, groupRows, groupable, isComputed, kindOf, NO_VALUE, type Column, type Kind, type RollupFn } from '../../../shared/dbcore';
 import { open, shownCols, type Row, type ViewProps } from '../shared';
 import { Cell, CellInput } from '../cells';
@@ -54,6 +55,16 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
   const toggle = (key: string) => patchView({ collapsed: collapsed.has(key) ? [...collapsed].filter((k) => k !== key) : [...collapsed, key] });
 
   const here = useOthersCells();
+  // Rows picked for a change to all of them at once (set a property, delete).
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const shown = new Set(rows.map((r) => r.id));
+  const sel = [...picked].filter((id) => shown.has(id));
+  const pick = (id: string, on: boolean) => setPicked((p) => {
+    const n = new Set(p);
+    if (on) n.add(id);
+    else n.delete(id);
+    return n;
+  });
   const rowEl = (r: Row) => (
     <tr key={r.id}>
       {cols.map((c) => {
@@ -69,6 +80,8 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
           {c.type === 'title' ? (
             <div className="title-cell">
               <CellInput value={r.title} onCommit={(v) => saveRow(r.id, { title: v })} placeholder="Untitled" />
+              {/* after the title in the page (so the title stays the row's first field), shown before it */}
+              <PickBox label={`Select ${r.title || 'Untitled'}`} on={picked.has(r.id)} onChange={(on) => pick(r.id, on)} />
               <a className="open" href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>Open</a>
               <CellComment rowId={r.id} c={comments?.[r.id]?.['']} what="this row" />
             </div>
@@ -88,8 +101,23 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
 
   return (
     <>
+      {sel.length > 0 && (
+        <BulkBar
+          count={sel.length}
+          schema={schema}
+          tree={tree}
+          onAddOption={onAddOption}
+          onSet={(colId, v) => { for (const id of sel) saveRow(id, { props: { [colId]: v } }); }}
+          onDelete={async () => {
+            for (const id of sel) await api.trash(id);
+            setPicked(new Set());
+            reload?.();
+          }}
+          onClear={() => setPicked(new Set())}
+        />
+      )}
       <div className="table-scroll">
-        <table className="db-table">
+        <table className={['db-table', view.freeze ? 'freeze' : '', sel.length ? 'picking' : ''].filter(Boolean).join(' ')}>
           <thead>
             <tr>
               {cols.map((c) => {
@@ -97,6 +125,9 @@ export function TableView({ schema, rows, view, db, patchView, onEditCol, saveRo
                 const s = sorts[si];
                 return (
                   <th key={c.id} scope="col">
+                    {c.type === 'title' && rows.length > 0 && (
+                      <PickBox label="Select all rows shown" on={sel.length === rows.length} onChange={(on) => setPicked(on ? new Set(rows.map((r) => r.id)) : new Set())} />
+                    )}
                     <button className="th-btn" onClick={() => onSort(c.id)} title="Sort">
                       {c.name}
                       {s ? (s.dir === 1 ? ' ↑' : ' ↓') : ''}
@@ -205,5 +236,59 @@ function CellComment({ rowId, c, what }: { rowId: string; c?: { n: number; first
     >
       💬 {c.n}
     </a>
+  );
+}
+
+/** What to do with the picked rows: set one property on all of them, or move them to the trash. */
+function BulkBar({ count, schema, tree, onAddOption, onSet, onDelete, onClear }: {
+  count: number;
+  schema: Column[];
+  tree: ViewProps['tree'];
+  onAddOption: ViewProps['onAddOption'];
+  onSet: (colId: string, v: unknown) => void;
+  onDelete: () => Promise<void>;
+  onClear: () => void;
+}) {
+  const [colId, setColId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const settable = schema.filter((c) => c.type !== 'title' && !isComputed(c) && c.type !== 'button' && c.type !== 'unique_id');
+  const col = settable.find((c) => c.id === colId);
+  return (
+    <div className="bulk-bar" role="toolbar" aria-label="Selected rows">
+      <strong>{count} selected</strong>
+      <select className="field" aria-label="Property to set" value={colId} onChange={(e) => setColId(e.target.value)}>
+        <option value="">Set a property…</option>
+        {settable.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+      </select>
+      {col && (
+        <span className="bulk-value" aria-label={`New ${col.name}`}>
+          <Cell col={col} value={null} tree={tree} onAddOption={onAddOption} onCommit={(v) => { onSet(col.id, v); setColId(''); }} />
+        </span>
+      )}
+      <button
+        className="btn-quiet btn-small"
+        disabled={busy}
+        onClick={() => {
+          if (!window.confirm(`Move ${count} ${count === 1 ? 'row' : 'rows'} to the trash? You can restore them from Trash.`)) return;
+          setBusy(true);
+          setErr('');
+          onDelete().catch((e) => setErr((e as Error).message)).finally(() => setBusy(false));
+        }}
+      >
+        Delete
+      </button>
+      <button className="btn-quiet btn-small" onClick={onClear}>Clear</button>
+      {err && <span className="bad small" role="alert">{err}</span>}
+    </div>
+  );
+}
+
+/** A tick box for picking rows. A button, not an <input>, so a row's only text fields stay its values. */
+function PickBox({ label, on, onChange }: { label: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <button type="button" role="checkbox" aria-checked={on} aria-label={label} className={on ? 'row-pick on' : 'row-pick'} onClick={() => onChange(!on)}>
+      <span aria-hidden="true">{on ? '✓' : ''}</span>
+    </button>
   );
 }
