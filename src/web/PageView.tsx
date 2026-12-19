@@ -3,6 +3,7 @@ import { useNotionKeys, plusShouldOpen } from './shortcuts';
 import { notionKeys, titleDown } from './notionKeys';
 import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems, FormattingToolbarController, FormattingToolbar, getFormattingToolbarItems, useComponentsContext } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
+import { usePasteLink } from './pastelink';
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
 import { CollaborationExtension } from '@blocknote/core/yjs';
 import * as Y from 'yjs';
@@ -1049,8 +1050,10 @@ function CoverPicker({ pageId, onPick, onClose }: { pageId: string; onPick: (c: 
 
 function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page; tree: TreeItem[]; live: Live; onTreeChange: () => void; onComment: () => void }) {
   const theme = useTheme();
+  const paste = usePasteLink();
   const editor = useCreateBlockNote({
     schema,
+    pasteHandler: paste.pasteHandler as never,
     uploadFile: async (file: File) => (await api.upload(file, page.id)).url,
     extensions: [
       CollaborationExtension({
@@ -1076,6 +1079,7 @@ function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page;
         <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
       </BlockNoteView>
       {ai.dialog}
+      {paste.menu}
     </>
   );
 }
@@ -1403,8 +1407,10 @@ function ReadOnlyEditor({ page }: { page: Page }) {
 
 function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void; onComment: () => void }) {
   const theme = useTheme();
+  const paste = usePasteLink();
   const editor = useCreateBlockNote({
     schema,
+    pasteHandler: paste.pasteHandler as never,
     initialContent: page.content.length ? (page.content as never) : undefined,
     uploadFile: (file: File) =>
       new Promise<string>((ok, bad) => {
@@ -1460,6 +1466,7 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
       <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
     </BlockNoteView>
     {ai.dialog}
+    {paste.menu}
     </>
   );
 }

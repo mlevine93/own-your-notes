@@ -65,3 +65,58 @@ test('/bookmark: a card with the address when the page can’t be read, and Refr
   const content = (await (await page.request.get(`/api/pages/${id}?fresh=1`)).json()).content as any[];
   expect(content.find((b) => b.type === 'bookmark').props).toMatchObject({ url: 'https://nothing-here.invalid/report', site: 'nothing-here.invalid' });
 });
+
+// Pasting a bare link offers Keep as link / Bookmark / Embed, like Notion.
+const pasteText = (page: Page, text: string) =>
+  page.evaluate((t) => {
+    const dt = new DataTransfer();
+    dt.setData('text/plain', t);
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, text);
+
+test('pasting a link offers to keep it, or make it an embed or a bookmark', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  await page.getByLabel('Page title').fill('Paste links');
+  await expect(editor(page)).toBeVisible();
+  await page.keyboard.press('Enter');
+  const id = page.url().split('/p/')[1];
+  const menu = page.getByRole('menu', { name: 'Pasted link' });
+
+  // Esc keeps it as a plain link in the text.
+  await page.keyboard.type('Tour: ');
+  await pasteText(page, 'https://example.org/tour');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(editor(page).locator('a[href="https://example.org/tour"]')).toHaveText('https://example.org/tour');
+
+  // Embed in the middle of a line: the link leaves the text and the embed goes below the line.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Video ');
+  await pasteText(page, 'https://youtu.be/dQw4w9WgXcQ');
+  await menu.getByRole('menuitem', { name: 'Embed' }).click();
+  await expect(editor(page).locator('figure.embed iframe')).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+  await expect(editor(page).locator('.bn-block-content', { hasText: 'Video' })).toHaveText('Video ');
+
+  // Keyboard, on an empty line: arrow down to Bookmark, Enter. The line becomes the card. The server
+  // can't read this test address, so the card shows it.
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  await pasteText(page, 'https://example.org/deck');
+  await expect(menu.getByRole('menuitem', { name: 'Keep as link' })).toHaveClass('on');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(editor(page).locator('.bookmark')).toHaveAttribute('href', 'https://example.org/deck');
+
+  // Plain text pastes as usual, no menu.
+  await editor(page).locator('.bn-block-content', { hasText: 'Video' }).click({ position: { x: 4, y: 8 } });
+  await pasteText(page, 'not a link');
+  await expect(menu).toHaveCount(0);
+
+  await waitSaved(page);
+  const content = (await (await page.request.get(`/api/pages/${id}?fresh=1`)).json()).content as any[];
+  expect(content.map((b) => b.type)).toEqual(expect.arrayContaining(['embed', 'bookmark']));
+  expect(content.find((b) => b.type === 'bookmark').props.url).toBe('https://example.org/deck');
+  expect(JSON.stringify(content)).not.toContain('"text":"https://example.org/deck"');
+});

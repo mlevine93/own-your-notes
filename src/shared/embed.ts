@@ -113,3 +113,15 @@ export function linkPlain(p: { url?: unknown; title?: unknown; caption?: unknown
   const url = String(p.url ?? '');
   return label ? `${label} ${url}` : url;
 }
+
+/** The pasted text when it is one http(s) link and nothing else. */
+export function pastedLink(text: string): string | null {
+  const t = text.trim();
+  if (t.length > 2000 || !/^https?:\/\/[^\s<>"]+$/i.test(t)) return null;
+  try {
+    const u = new URL(t);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? t : null;
+  } catch {
+    return null;
+  }
+}
