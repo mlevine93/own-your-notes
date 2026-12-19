@@ -46,8 +46,9 @@ test('a form takes an answer as a new row, and a closed form refuses answers', a
   await expect.poll(async () => (await db()).rows.map((r: any) => r.title)).toContain('48 units, Tampa');
   const row = (await db()).rows.find((r: any) => r.title === '48 units, Tampa');
   expect(row.props[status.id]).toBe(opt);
-  await page.reload(); // an open table doesn't pick up rows added elsewhere until it's opened again
-  await expect(page.getByRole('row', { name: /48 units, Tampa/ })).toContainText(opt);
+  // The table that was open the whole time picks up the answer by itself.
+  await expect(page.getByRole('row', { name: /48 units, Tampa/ })).toContainText(opt, { timeout: 15_000 });
+  await panel.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Forms' }).click();
   await expect(item).toContainText('1 answer');
 

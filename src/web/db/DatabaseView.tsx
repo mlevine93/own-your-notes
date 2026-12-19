@@ -202,6 +202,46 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offline, id]);
 
+  // Rows added or changed elsewhere (another person, a form answer, an automation, the API) show up
+  // without reopening: ask the server for a small fingerprint every 10 s while the tab is visible,
+  // and reload only when it moved and nothing is being typed or waiting to be sent here.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    if (DEMO || offline) return;
+    let last: string | null = null;
+    let busy = false;
+    const typing = () => {
+      const a = document.activeElement as HTMLElement | null;
+      return !!a && !!a.closest('.db') && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+    };
+    const check = async () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      try {
+        const { stamp } = await api.dbStamp(id);
+        if (last !== null && stamp !== last && !typing() && !waitingRows(id).size && !waitingAdds(id).length) {
+          await loadRef.current();
+          last = stamp;
+        } else if (last === null) last = stamp;
+      } catch {
+        // No connection: the next try, or the offline copy, takes over.
+      } finally {
+        busy = false;
+      }
+    };
+    void check();
+    const t = window.setInterval(() => void check(), 10_000);
+    const onShow = () => void check();
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('focus', onShow);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', onShow);
+      window.removeEventListener('focus', onShow);
+    };
+  }, [id, offline]);
+
   const fresh = useRef(new Set<string>());
   const addRow: AddRow = async (props = {}) => {
     // With no connection the row is made here first and sent when the connection is back.

@@ -255,6 +255,7 @@ export const api = {
   trashList: () => req<any[]>('GET', '/api/trash'),
   emptyTrash: (ids?: string[]) => req<{ deleted: number }>('POST', '/api/trash/empty', { confirm: 'DELETE', ids }),
   search: (q: string) => req<{ id: string; title: string; kind: string; snippet: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}`),
+  dbStamp: (id: string) => req<{ stamp: string }>('GET', `/api/databases/${id}/stamp`),
   database: (id: string, template?: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[]; comments?: CellComments }>('GET', `/api/databases/${id}${template ? `?template=${encodeURIComponent(template)}` : ''}`),
   forms: (dbId: string) => req<DbForm[]>('GET', `/api/databases/${dbId}/forms`),
   addForm: (dbId: string, f: FormInput) => req<DbForm>('POST', `/api/databases/${dbId}/forms`, f),

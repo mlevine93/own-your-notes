@@ -153,6 +153,22 @@ export class Store extends EventEmitter {
   }
 
   /** A database with its rows. `withTemplate` adds one of its templates as a row (to edit its values). */
+  /** A short fingerprint of a database and its rows: it changes whenever a row is added, edited,
+   *  moved, deleted or restored, or the database's own properties or views change. Open tables ask for
+   *  it now and then and reload only when it moved. */
+  dbStamp(id: string): string {
+    const r = this.db
+      .prepare(
+        `SELECT (SELECT updated_at FROM pages WHERE id = ?) AS self,
+                COUNT(*) FILTER (WHERE deleted_at IS NULL) AS n,
+                MAX(updated_at) AS up, MAX(deleted_at) AS del, SUM(head_rev) AS revs
+           FROM pages WHERE parent_id = ?`,
+      )
+      .get(id, id) as { self: number | null; n: number; up: number | null; del: number | null; revs: number | null };
+    if (r.self == null) throw new NotFound('Page not found');
+    return [r.self, r.n, r.up ?? 0, r.del ?? 0, r.revs ?? 0].join('.');
+  }
+
   database(id: string, withTemplate?: string) {
     const page = this.get(id);
     if (page.kind !== 'database') throw new BadRequest('Not a database');

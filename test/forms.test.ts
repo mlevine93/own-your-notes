@@ -129,3 +129,34 @@ describe('forms (server)', () => {
     }
   });
 });
+
+describe('database fingerprint for open tables', () => {
+  it('moves when a row is added, edited, trashed or restored, or views change; not otherwise', async () => {
+    let t = Date.UTC(2026, 11, 19, 12);
+    const { Store } = await import('../src/server/store.js');
+    const { openDb } = await import('../src/server/db.js');
+    const s = new Store(openDb(tmp()), () => t);
+    const db = s.create({ title: 'Deals', kind: 'database' });
+    // Each change gives a stamp unlike the one before it (an open table compares with what it last saw).
+    let prev = '';
+    const step = (what: string) => {
+      t += 1000;
+      const st = s.dbStamp(db.id);
+      expect(st, what).not.toBe(prev);
+      prev = st;
+    };
+    step('start');
+    expect(s.dbStamp(db.id)).toBe(prev); // asking twice changes nothing
+    const row = s.create({ parentId: db.id, title: '12 Main St' });
+    step('row added');
+    s.save(row.id, { baseRev: s.row(row.id)!.head_rev, props: { status: 'Done' } } as never);
+    step('row edited');
+    s.trash(row.id);
+    step('row trashed');
+    s.restore(row.id);
+    step('row restored');
+    s.setViews(db.id, [{ id: 'b', name: 'Board', type: 'board' }] as never);
+    step('views changed');
+    expect(() => s.dbStamp('nope')).toThrow();
+  });
+});

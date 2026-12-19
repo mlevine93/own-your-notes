@@ -346,6 +346,7 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
 
   // ----- databases -----
   // Open comments per row and property, for the little counts in table cells.
+  app.get('/api/databases/:id/stamp', (c) => c.json({ stamp: store.dbStamp(c.req.param('id')) }));
   app.get('/api/databases/:id', (c) => c.json({ ...store.database(c.req.param('id'), c.req.query('template') || undefined), comments: comments.cellCounts(c.req.param('id')) }));
   // ----- database templates: new rows start from one; the default is used for every new row; one can repeat -----
   app.get('/api/databases/:id/templates', (c) => c.json(store.rowTemplates(c.req.param('id'))));
