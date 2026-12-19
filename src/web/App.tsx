@@ -13,6 +13,7 @@ import { currentWs } from './api';
 import { AiSettingsPage, AskPage } from './AiScreens';
 import { keepAll, keepTree, keptTree, unreachable } from './offline';
 import { InstallApp, NewPageRoute, ShareScreen, StandaloneBack, UpdateBanner } from './PwaScreens';
+import { usePwa } from './pwa';
 import { CHANGES_CHANNEL, QuickCapture } from './Quick';
 
 export function App() {
@@ -100,6 +101,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
   const [tree, setTree] = useState<TreeItem[]>([]);
   const [save, setSave] = useState<{ s: SaveState; info?: string }>({ s: 'saved' });
   const [navOpen, setNavOpen] = useState(false);
+  const pwa = usePwa();
   const [searchOpen, setSearchOpen] = useState(false);
   const [offline, setOffline] = useState<number | null>(null); // when the copy shown was taken, while the server can't be reached
   // Teamspaces of this workspace (once accounts are on); the People screen says when they change.
@@ -243,6 +245,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
       />
     );
 
+  const floatBar = path.startsWith('/p/') && offline === null && !pwa.installed;
   return (
     <div className={`shell ${navOpen ? 'nav-open' : ''}`}>
       <aside className="sidebar" aria-label="Pages">
@@ -284,9 +287,10 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
         </nav>
       </aside>
       <div className="scrim" onClick={() => setNavOpen(false)} />
-      <main className="main">
-        {/* On a wide screen the home's top bar would be an empty strip; phones keep it for the Pages button. */}
-        <header className={`topbar${path === '/' && save.s === 'saved' && offline === null ? ' topbar-bare' : ''}`}>
+      <main className={floatBar ? 'main main-float' : 'main'}>
+        {/* On a wide screen the home's top bar would be an empty strip; phones keep it for the Pages button.
+            On a page it floats: the save badge sits in the corner instead of taking a whole row above the writing. */}
+        <header className={`topbar${path === '/' && save.s === 'saved' && offline === null ? ' topbar-bare' : ''}${floatBar ? ' topbar-float' : ''}`}>
           {!DEMO && <StandaloneBack />}
           <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages"><span className="logo" aria-hidden="true"><i /><i /><i /></span> Pages</button>
           {offline !== null && <span className="offline-pill" role="status">Offline: showing the copy on this device</span>}

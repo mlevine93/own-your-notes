@@ -506,3 +506,35 @@ test('a new number column shows thousands separators', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('button', { name: 'Price: 18,500,000' })).toBeVisible();
 });
+
+test('date cell: opens under the cell on a wide screen, Today fills it in one click', async ({ page }) => {
+  await newDatabase(page, 'Due dates');
+  await addColumn(page, 'Due', 'date');
+  const row = await newRow(page, 'Send the memo');
+  const cell = row.getByRole('button', { name: /^Due:/ });
+  await cell.click();
+  const dlg = page.getByRole('dialog', { name: 'Due' });
+  const c = (await cell.boundingBox())!;
+  const d = (await dlg.boundingBox())!;
+  // Right below the cell, not a pop-up in the middle of the screen.
+  expect(d.y).toBeGreaterThanOrEqual(c.y + c.height);
+  expect(d.y).toBeLessThan(c.y + c.height + 20);
+  // Lined up with the cell (moved left only as far as it takes to stay on screen).
+  expect(d.x).toBeLessThanOrEqual(c.x + 1);
+  expect(d.x + d.width).toBeGreaterThan(c.x);
+  expect(d.x + d.width).toBeLessThanOrEqual((page.viewportSize()?.width ?? 0) - 8 + 1);
+  await dlg.getByRole('button', { name: 'Today' }).click();
+  await expect(dlg).toBeHidden();
+  const today = await page.evaluate(() => {
+    const t = new Date();
+    return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+  });
+  await expect(cell).toHaveText(today);
+  await page.reload();
+  await expect(rows(page).first().getByRole('button', { name: /^Due:/ })).toHaveText(today);
+  // Escape closes it without changing anything.
+  await rows(page).first().getByRole('button', { name: /^Due:/ }).click();
+  await page.getByRole('dialog', { name: 'Due' }).getByLabel('Date', { exact: true }).press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Due' })).toBeHidden();
+  await expect(rows(page).first().getByRole('button', { name: /^Due:/ })).toHaveText(today);
+});

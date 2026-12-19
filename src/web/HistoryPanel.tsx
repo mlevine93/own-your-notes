@@ -43,6 +43,8 @@ export function HistoryPanel({ pageId, onClose, onRestored }: { pageId: string; 
               <button className={sel?.id === r.id ? 'picked' : ''} onClick={() => api.revision(pageId, r.id).then(setSel)}>
                 <span className="h-when">{when(r.updated_at)}</span>
                 <span className={`h-what ${r.source === 'conflict' ? 'warn' : ''}`}>{LABEL[r.source] ?? r.source}</span>
+                {/* Say which versions have nothing in them, so nobody restores a blank page by mistake. */}
+                {r.size <= 2 && <span className="h-empty">Empty page</span>}
               </button>
             </li>
           ))}
