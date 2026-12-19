@@ -6,6 +6,7 @@ import { Publisher, verifyName, verifyValue } from './publish.js';
 import { Access, Forbidden, atLeast, type Role } from './access.js';
 import { commentRoutes } from './comment-routes.js';
 import { starterSchema } from '../shared/dbcore.js';
+import { checkRepeat, type Repeat } from '../shared/repeat.js';
 
 export type RouteHooks = {
   gen: (id: string) => string | undefined;
@@ -90,6 +91,18 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
       if (had) {
         if (had.parent_id !== parentId || had.created_by !== userId) throw new BadRequest('That id is taken');
         return c.json(store.get(ownId), 200);
+      }
+    }
+    // A new database row starts from the template asked for, else the database's default one.
+    // Rows that come with their own words (or ask to start blank) don't.
+    if (parentId && !template && b.kind !== 'database' && store.row(parentId)?.kind === 'database') {
+      const asked = typeof b.templateId === 'string' && b.templateId ? b.templateId : null;
+      if (asked && store.row(asked)?.parent_id !== parentId) throw new BadRequest('That template belongs to another database');
+      const tplId = asked ?? (b.blank === true || (Array.isArray(b.content) && b.content.length) ? null : store.defaultTemplate(parentId));
+      if (tplId) {
+        await hooks.flush?.(tplId);
+        const row = store.rowFromTemplate(tplId, { id: ownId, props: b.props ?? null, title: typeof b.title === 'string' ? b.title : '', createdBy: userId });
+        return c.json(row, 201);
       }
     }
     const page = store.create({
@@ -327,7 +340,34 @@ export function pageRoutes(app: Hono, store: Store, hooks: RouteHooks) {
 
   // ----- databases -----
   // Open comments per row and property, for the little counts in table cells.
-  app.get('/api/databases/:id', (c) => c.json({ ...store.database(c.req.param('id')), comments: comments.cellCounts(c.req.param('id')) }));
+  app.get('/api/databases/:id', (c) => c.json({ ...store.database(c.req.param('id'), c.req.query('template') || undefined), comments: comments.cellCounts(c.req.param('id')) }));
+  // ----- database templates: new rows start from one; the default is used for every new row; one can repeat -----
+  app.get('/api/databases/:id/templates', (c) => c.json(store.rowTemplates(c.req.param('id'))));
+  app.post('/api/databases/:id/templates', async (c) => {
+    const b: any = await c.req.json().catch(() => ({}));
+    return c.json(store.addRowTemplate(c.req.param('id'), { title: typeof b.title === 'string' ? b.title : '', createdBy: me(c) }), 201);
+  });
+  app.put('/api/databases/:id/templates/default', async (c) => {
+    const b: any = await c.req.json().catch(() => ({}));
+    store.setDefaultTemplate(c.req.param('id'), typeof b.templateId === 'string' && b.templateId ? b.templateId : null);
+    return c.json(store.rowTemplates(c.req.param('id')));
+  });
+  app.put('/api/databases/:id/templates/:tid/repeat', async (c) => {
+    const b: any = await c.req.json().catch(() => ({}));
+    const id = c.req.param('id');
+    const tid = c.req.param('tid');
+    if (store.row(tid)?.parent_id !== id) throw new NotFound('That template is gone');
+    let repeat: Repeat | null = null;
+    if (b.repeat) {
+      const r = checkRepeat(b.repeat);
+      if (typeof r === 'string') throw new BadRequest(r);
+      const col = r.dateCol ? (store.get(id).schema ?? []).find((x) => x.id === r.dateCol) : null;
+      if (r.dateCol && col?.type !== 'date') throw new BadRequest('Pick a Date column for the day');
+      repeat = r;
+    }
+    store.setRepeat(tid, repeat);
+    return c.json(store.rowTemplates(id));
+  });
   app.put('/api/databases/:id/schema', async (c) => {
     const b: any = await c.req.json();
     store.setSchema(c.req.param('id'), b.schema as Column[]);

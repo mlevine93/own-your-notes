@@ -66,3 +66,19 @@
   .db-tools .fb-join .field { margin-top: 0; width: auto; }
   .fb-group.nested { width: 100%; }
 }
+
+/* Templates panel */
+.tpl-help { margin: 2px 0 6px; }
+.tpl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.tpl-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.tpl-use { font-weight: 700; text-align: left; overflow-wrap: anywhere; }
+.tpl-badge { font-size: 12px; font-weight: 700; background: var(--accent-tint); border: 1px solid var(--accent); border-radius: 999px; padding: 1px 8px; }
+.tpl-rep { flex-basis: 100%; }
+.tpl-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.tpl-repeat { flex-basis: 100%; display: grid; gap: 8px; padding: 8px 0 4px; }
+.tpl-repeat select, .tpl-repeat input[type=time] { font: inherit; padding: 4px 6px; }
+.db-tools .tpl-repeat .field { width: auto; display: inline-block; min-height: 36px; }
+.tpl-num { width: 70px !important; }
+.tpl-days { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.tpl-day { display: inline-flex; gap: 4px; align-items: center; }
+.tpl-repeat-actions { display: flex; flex-wrap: wrap; gap: 6px; }

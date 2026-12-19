@@ -54,6 +54,10 @@ export const currentWs = {
   set: (id: string | null) => (id ? localStorage.setItem('oyn:ws', id) : localStorage.removeItem('oyn:ws')),
 };
 import type { Column, View, DbInfo } from '../shared/dbcore';
+import type { Repeat } from '../shared/repeat';
+export type { Repeat };
+/** A database template (a page inside the database that new rows can start from). */
+export type RowTemplate = { id: string; title: string; icon: string | null; isDefault: boolean; repeat: Repeat | null; nextAt: number | null };
 export type { Column, View, DbInfo };
 export type DbRowFull = { id: string; title: string; icon?: string | null; cover?: string | null; props: Record<string, any>; head_rev: number; position: number; created_at: number; updated_at: number; created_by?: string | null; edited_by?: string | null };
 export type Page = {
@@ -215,7 +219,7 @@ export const api = {
   pageFresh: (id: string) => req<Page>('GET', `/api/pages/${id}?fresh=1`),
   pageCopy: (id: string) => req<Page>('GET', `/api/pages/${id}?copy=1`),
   backlinks: (id: string) => req<{ id: string; title: string; kind: string }[]>('GET', `/api/pages/${id}/backlinks`),
-  create: (b: { id?: string; section?: 'workspace' | 'private' | `team:${string}`; parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean; starter?: boolean }) => req<Page>('POST', '/api/pages', b),
+  create: (b: { id?: string; section?: 'workspace' | 'private' | `team:${string}`; parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean; starter?: boolean; templateId?: string; blank?: boolean }) => req<Page>('POST', '/api/pages', b),
   save: (id: string, b: { baseRev: number; title?: string; content?: any[]; props?: any; clientId: string }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PUT', `/api/pages/${id}`, b, { keepalive }),
   patch: (id: string, b: { title?: string; props?: any; icon?: string | null; cover?: string | null }, keepalive = false) =>
@@ -243,7 +247,11 @@ export const api = {
   trashList: () => req<any[]>('GET', '/api/trash'),
   emptyTrash: (ids?: string[]) => req<{ deleted: number }>('POST', '/api/trash/empty', { confirm: 'DELETE', ids }),
   search: (q: string) => req<{ id: string; title: string; kind: string; snippet: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}`),
-  database: (id: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[]; comments?: CellComments }>('GET', `/api/databases/${id}`),
+  database: (id: string, template?: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[]; comments?: CellComments }>('GET', `/api/databases/${id}${template ? `?template=${encodeURIComponent(template)}` : ''}`),
+  rowTemplates: (dbId: string) => req<RowTemplate[]>('GET', `/api/databases/${dbId}/templates`),
+  addRowTemplate: (dbId: string, title = '') => req<Page>('POST', `/api/databases/${dbId}/templates`, { title }),
+  setDefaultTemplate: (dbId: string, templateId: string | null) => req<RowTemplate[]>('PUT', `/api/databases/${dbId}/templates/default`, { templateId }),
+  setTemplateRepeat: (dbId: string, templateId: string, repeat: Repeat | null) => req<RowTemplate[]>('PUT', `/api/databases/${dbId}/templates/${templateId}/repeat`, { repeat }),
   setSchema: (id: string, schema: Column[]) => req('PUT', `/api/databases/${id}/schema`, { schema }),
   setViews: (id: string, views: View[], keepalive = false) => req('PUT', `/api/databases/${id}/views`, { views }, { keepalive }),
   status: () => req<any>('GET', '/api/status'),

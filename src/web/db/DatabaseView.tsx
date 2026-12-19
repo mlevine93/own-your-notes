@@ -20,6 +20,7 @@ import { FilterBar, FilterChips, countRules } from './FilterBar';
 import { SortMenu } from './SortMenu';
 import { uuid } from '../uuid';
 import { PropertiesMenu, GroupControl } from './PropertiesMenu';
+import { TemplatesMenu } from './TemplatesMenu';
 import { kindOf } from '../../shared/dbcore';
 import { DEMO } from '../demo';
 import { keepDatabase, keptDatabase, unreachable, type DbCopy } from '../offline';
@@ -52,8 +53,8 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
   const [fillCol, setFillCol] = useState<Column | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   /** the toolbar panel that is open: filters, sorts or properties */
-  const [panel, setPanel] = useState<'filter' | 'sort' | 'props' | null>(null);
-  const togglePanel = (p: 'filter' | 'sort' | 'props') => setPanel((cur) => (cur === p ? null : p));
+  const [panel, setPanel] = useState<'filter' | 'sort' | 'props' | 'templates' | null>(null);
+  const togglePanel = (p: 'filter' | 'sort' | 'props' | 'templates') => setPanel((cur) => (cur === p ? null : p));
 
   const fail = (e: unknown) =>
     setErr(unreachable(e) ? 'Can’t reach the server, so that change wasn’t saved. With no connection you can change values in rows; new rows, properties and views need the connection.' : (e as Error).message);
@@ -219,7 +220,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
     try {
       const p = await api.create({ parentId: id, title: '', props });
       fresh.current.add(p.id);
-      setRows((rs) => [...rs, { id: p.id, title: '', props: p.props ?? props, head_rev: p.head_rev, position: 0, created_at: p.created_at, updated_at: p.updated_at, created_by: p.created_by, edited_by: p.edited_by }]);
+      setRows((rs) => [...rs, { id: p.id, title: p.title ?? '', props: p.props ?? props, head_rev: p.head_rev, position: 0, created_at: p.created_at, updated_at: p.updated_at, created_by: p.created_by, edited_by: p.edited_by }]);
       // Two-way relations may have changed rows in other databases.
       if (Object.keys(props).length) void load();
       onTreeChange();
@@ -318,6 +319,11 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
             </button>
           </>
         )}
+        {!offline && (
+          <button className={panel === 'templates' ? 'btn-quiet tb-btn on' : 'btn-quiet tb-btn'} aria-expanded={panel === 'templates'} onClick={() => togglePanel('templates')}>
+            Templates
+          </button>
+        )}
         <button className="btn-secondary" onClick={() => setEditCol({ id: newId('c'), name: '', type: 'text' })}>Add column</button>
         {view && <button className="btn-quiet" onClick={() => setEditView(view)}>View settings</button>}
         {view && panel !== 'filter' && (
@@ -329,6 +335,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
         {view && panel === 'sort' && (
           <SortMenu schema={schema} sorts={view.sorts?.length ? view.sorts : view.sort ? [view.sort] : []} onChange={(s) => patchView({ sorts: s, sort: null })} onClose={() => setPanel(null)} />
         )}
+        {panel === 'templates' && <TemplatesMenu dbId={id} schema={schema} onClose={() => setPanel(null)} onMade={() => { void load(); onTreeChange(); }} />}
         {view && panel === 'props' && (
           <PropertiesMenu schema={schema} hidden={view.hidden ?? []} onChange={(h) => patchView({ hidden: h })} onClose={() => setPanel(null)} />
         )}

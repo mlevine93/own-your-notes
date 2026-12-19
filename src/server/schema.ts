@@ -363,6 +363,20 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE published ADD COLUMN domain_verified_at INTEGER;
   CREATE UNIQUE INDEX published_domain ON published(domain) WHERE domain IS NOT NULL;
   `,
+  `
+  -- Database templates: template pages (pages.template = 1) whose parent is a database. New rows can
+  -- start from one; the default one is used for every new row; a repeating one makes a row on a schedule.
+  CREATE TABLE row_templates (
+    template_id TEXT PRIMARY KEY,
+    db_id       TEXT NOT NULL,
+    is_default  INTEGER NOT NULL DEFAULT 0,
+    repeat      TEXT,                                -- JSON (src/shared/repeat.ts), NULL = doesn't repeat
+    next_at     INTEGER,                             -- when the next row is due (ms)
+    last_at     INTEGER                              -- when it last made a row (ms)
+  );
+  CREATE INDEX row_templates_db ON row_templates(db_id);
+  CREATE INDEX row_templates_due ON row_templates(next_at) WHERE next_at IS NOT NULL;
+  `,
 ];
 
 export function migrate(db: Migratable) {

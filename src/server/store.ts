@@ -2,6 +2,7 @@
 import { EventEmitter } from 'node:events';
 import type { DB } from './db.js';
 import { blocksToText, type Block } from './text.js';
+import { nextRun, dayIn, type Repeat } from '../shared/repeat.js';
 
 import { isUserRef, USER_PREFIX, validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
 export type { Column, ColumnType, PropValue, View, DbInfo, DbRow };
@@ -110,7 +111,7 @@ export class Store extends EventEmitter {
   children(parentId: string | null): PageRow[] {
     return this.db
       .prepare(
-        `SELECT * FROM pages WHERE ${parentId ? 'parent_id = ?' : 'parent_id IS NULL'} AND deleted_at IS NULL ORDER BY position, created_at`,
+        `SELECT * FROM pages WHERE ${parentId ? 'parent_id = ?' : 'parent_id IS NULL'} AND deleted_at IS NULL AND template = 0 ORDER BY position, created_at`,
       )
       .all(...(parentId ? [parentId] : [])) as PageRow[];
   }
@@ -150,11 +151,14 @@ export class Store extends EventEmitter {
     return [...out.values()];
   }
 
-  database(id: string) {
+  /** A database with its rows. `withTemplate` adds one of its templates as a row (to edit its values). */
+  database(id: string, withTemplate?: string) {
     const page = this.get(id);
     if (page.kind !== 'database') throw new BadRequest('Not a database');
     const dbs = this.dbBundle(id);
-    const rows = this.children(id).map((r) => ({
+    const tpl = withTemplate ? this.row(withTemplate) : undefined;
+    const extra = tpl && tpl.template && tpl.parent_id === id && !tpl.deleted_at ? [tpl] : [];
+    const rows = [...this.children(id), ...extra].map((r) => ({
       id: r.id,
       title: r.title,
       icon: r.icon,
@@ -220,7 +224,7 @@ export class Store extends EventEmitter {
       // A row of a database with Unique ID columns gets the next number of each.
       const parentSchema: Column[] = parentId ? JSON.parse(this.row(parentId)?.schema ?? '[]') : [];
       for (const c of parentSchema) {
-        if (c.type !== 'unique_id') continue;
+        if (c.type !== 'unique_id' || input.template) continue;
         if (input.keepIds && typeof input.props?.[c.id] === 'number') continue;
         input.props = { ...(input.props ?? {}), [c.id]: this.nextId(parentId!, c.id) };
       }
@@ -249,7 +253,8 @@ export class Store extends EventEmitter {
         );
       this.insertRevision(id, 1, title, content, input.props ?? null, input.source ?? 'create', null);
       this.index(id, title, content);
-      if (input.props) {
+      // A database template isn't a row: its values link nothing and notify nobody.
+      if (input.props && !input.template) {
         this.afterPropsChange(id, parentId, null, input.props);
         // Imports don't notify anyone: nobody just assigned them.
         if (input.source !== 'import') this.emit('props', { id, parentId, before: null, after: input.props, userId: input.createdBy ?? null });
@@ -361,7 +366,7 @@ export class Store extends EventEmitter {
         .prepare('UPDATE pages SET title = ?, props = ?, icon = ?, cover = ?, head_rev = ?, updated_at = ?, edited_by = COALESCE(?, edited_by) WHERE id = ?')
         .run(title, props ? JSON.stringify(props) : null, input.icon !== undefined ? input.icon : r.icon, input.cover !== undefined ? input.cover : r.cover, rev, t, input.userId ?? null, id);
       this.index(id, title, content);
-      if (sync && input.props !== undefined) {
+      if (sync && input.props !== undefined && !r.template) {
         const before = r.props ? JSON.parse(r.props) : null;
         this.afterPropsChange(id, r.parent_id, before, props);
         // Listeners (e.g. the inbox) see who changed which values.
@@ -625,6 +630,12 @@ export class Store extends EventEmitter {
           const row = this.get(r.id);
           this.create({ parentId: copy.id, title: row.title, content: row.content, props: row.props, icon: row.icon, cover: row.cover, source: 'duplicate' });
         }
+        // Its templates come along (a repeating one stays off in the copy, so rows aren't made twice).
+        for (const t of this.rowTemplates(src.id)) {
+          const tp = this.get(t.id);
+          const made = this.create({ parentId: copy.id, template: true, title: tp.title, content: tp.content, props: tp.props, icon: tp.icon, cover: tp.cover, source: 'duplicate' });
+          this.db.prepare('INSERT INTO row_templates (template_id, db_id, is_default) VALUES (?, ?, ?)').run(made.id, copy.id, t.isDefault ? 1 : 0);
+        }
       }
       // A plain duplicate sits right below the original.
       if (!opts.asTemplate && !fromTemplate && opts.parentId === undefined) {
@@ -663,9 +674,123 @@ export class Store extends EventEmitter {
       .all(id, `"sourceId":"${id}"`) as { id: string; title: string }[];
   }
 
+  // ---------- database templates ----------
+
+  /** A database's templates, oldest first, with which one is the default and how each repeats. */
+  rowTemplates(dbId: string): { id: string; title: string; icon: string | null; isDefault: boolean; repeat: Repeat | null; nextAt: number | null }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT p.id, p.title, p.icon, t.is_default, t.repeat, t.next_at FROM pages p LEFT JOIN row_templates t ON t.template_id = p.id
+           WHERE p.parent_id = ? AND p.template = 1 AND p.deleted_at IS NULL ORDER BY p.position, p.created_at`,
+        )
+        .all(dbId) as { id: string; title: string; icon: string | null; is_default: number | null; repeat: string | null; next_at: number | null }[]
+    ).map((r) => ({ id: r.id, title: r.title, icon: r.icon, isDefault: !!r.is_default, repeat: r.repeat ? JSON.parse(r.repeat) : null, nextAt: r.next_at }));
+  }
+
+  /** A new, empty template in a database. */
+  addRowTemplate(dbId: string, input: { title?: string; createdBy?: string | null } = {}): Page {
+    const db = this.row(dbId);
+    if (!db || db.kind !== 'database' || db.deleted_at) throw new BadRequest('Not a database');
+    let page!: Page;
+    this.db.transaction(() => {
+      page = this.create({ parentId: dbId, template: true, title: input.title ?? '', createdBy: input.createdBy ?? null, source: 'template' });
+      this.db.prepare('INSERT INTO row_templates (template_id, db_id) VALUES (?, ?)').run(page.id, dbId);
+    })();
+    return page;
+  }
+
+  private dbTemplate(templateId: string): PageRow {
+    const t = this.row(templateId);
+    if (!t || !t.template || !t.parent_id || t.deleted_at || this.row(t.parent_id)?.kind !== 'database') throw new NotFound('That template is gone');
+    return t;
+  }
+
+  /** The template every new row starts from (null = start blank). */
+  setDefaultTemplate(dbId: string, templateId: string | null) {
+    if (templateId && this.dbTemplate(templateId).parent_id !== dbId) throw new BadRequest('That template belongs to another database');
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE row_templates SET is_default = 0 WHERE db_id = ?').run(dbId);
+      if (templateId) {
+        this.db.prepare('INSERT INTO row_templates (template_id, db_id, is_default) VALUES (?, ?, 1) ON CONFLICT(template_id) DO UPDATE SET is_default = 1').run(templateId, dbId);
+      }
+    })();
+    this.changed();
+  }
+
+  defaultTemplate(dbId: string): string | null {
+    const r = this.db
+      .prepare(`SELECT t.template_id id FROM row_templates t JOIN pages p ON p.id = t.template_id WHERE t.db_id = ? AND t.is_default = 1 AND p.deleted_at IS NULL AND p.parent_id = t.db_id LIMIT 1`)
+      .get(dbId) as { id: string } | undefined;
+    return r?.id ?? null;
+  }
+
+  /** Make (or stop) a template repeat. The first row is made at the next matching time. */
+  setRepeat(templateId: string, repeat: Repeat | null) {
+    const t = this.dbTemplate(templateId);
+    const next = repeat ? nextRun(repeat, this.now()) : null;
+    this.db
+      .prepare('INSERT INTO row_templates (template_id, db_id, repeat, next_at) VALUES (?, ?, ?, ?) ON CONFLICT(template_id) DO UPDATE SET repeat = excluded.repeat, next_at = excluded.next_at')
+      .run(templateId, t.parent_id, repeat ? JSON.stringify(repeat) : null, next);
+    this.changed();
+    return next;
+  }
+
+  /**
+   * A new row made from a template. Values given here win over the template's (a board column's
+   * status, a calendar day); a title given here wins too. The words come from the template.
+   */
+  rowFromTemplate(templateId: string, input: { props?: Record<string, PropValue> | null; title?: string; id?: string; createdBy?: string | null; source?: string; dateCol?: string | null; day?: string } = {}): Page {
+    const t = this.dbTemplate(templateId);
+    const tpl = this.get(templateId);
+    const props: Record<string, PropValue> = { ...(tpl.props ?? {}), ...(input.props ?? {}) };
+    if (input.dateCol && input.day) props[input.dateCol] = input.day;
+    return this.create({
+      id: input.id,
+      parentId: t.parent_id,
+      title: input.title || tpl.title,
+      content: tpl.content,
+      props: Object.keys(props).length ? props : null,
+      icon: tpl.icon,
+      cover: tpl.cover,
+      createdBy: input.createdBy ?? null,
+      source: input.source ?? 'from-template',
+    });
+  }
+
+  /** Repeating templates whose next row is due. */
+  dueRepeats(now = this.now()): string[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT t.template_id id FROM row_templates t JOIN pages p ON p.id = t.template_id
+           WHERE t.next_at IS NOT NULL AND t.next_at <= ? AND p.deleted_at IS NULL AND p.template = 1`,
+        )
+        .all(now) as { id: string }[]
+    ).map((r) => r.id);
+  }
+
+  /** Make a repeating template's due row and move it to the next time. A server that was off for a
+   *  while makes one row, not one per missed time. Returns the new row's id. */
+  runRepeat(templateId: string): string | null {
+    const meta = this.db.prepare('SELECT repeat, next_at FROM row_templates WHERE template_id = ?').get(templateId) as { repeat: string | null; next_at: number | null } | undefined;
+    const now = this.now();
+    if (!meta?.repeat || meta.next_at === null || meta.next_at > now) return null;
+    const repeat = JSON.parse(meta.repeat) as Repeat;
+    let made: string | null = null;
+    this.db.transaction(() => {
+      // Claim this run first, so two calls can't both make a row for it.
+      const claimed = this.db.prepare('UPDATE row_templates SET next_at = ?, last_at = ? WHERE template_id = ? AND next_at = ?').run(nextRun(repeat, now), now, templateId, meta.next_at);
+      if (!claimed.changes) return;
+      const by = this.row(templateId)?.created_by ?? null;
+      made = this.rowFromTemplate(templateId, { createdBy: by, source: 'repeat', dateCol: repeat.dateCol, day: dayIn(meta.next_at!, repeat.tz) }).id;
+    })();
+    return made;
+  }
+
   templates() {
     return this.db
-      .prepare('SELECT id, title, icon, updated_at FROM pages WHERE template = 1 AND deleted_at IS NULL ORDER BY title COLLATE NOCASE')
+      .prepare('SELECT id, title, icon, updated_at FROM pages WHERE template = 1 AND parent_id IS NULL AND deleted_at IS NULL ORDER BY title COLLATE NOCASE')
       .all() as { id: string; title: string; icon: string | null; updated_at: number }[];
   }
 
@@ -834,7 +959,7 @@ export class Store extends EventEmitter {
         .prepare('UPDATE pages SET title = ?, props = ?, head_rev = ?, updated_at = ? WHERE id = ?')
         .run(rev.title, rev.props ? JSON.stringify(rev.props) : null, next, t, id);
       this.index(id, rev.title, rev.content);
-      this.afterPropsChange(id, r.parent_id, r.props ? JSON.parse(r.props) : null, rev.props);
+      if (!r.template) this.afterPropsChange(id, r.parent_id, r.props ? JSON.parse(r.props) : null, rev.props);
     })();
     this.changed();
     return { ok: true, rev: next };

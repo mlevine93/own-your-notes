@@ -1,7 +1,7 @@
 # Own Your Notes vs Notion: feature by feature
 
 Status key: **Have** = built and covered by an automated test. **Partial** = works but with a named gap. **Missing** = not built.
-Last updated: 2026-12-19, 21:40 UTC. Sections 1 to 7 are the detailed rows kept since 2026-12-16. Section 8 is a full sweep of everything Notion lists on its own [all-features page](https://www.notion.com/product/all-features) (326 entries, fetched 2026-12-19) plus its [release notes](https://www.notion.com/releases) through Dec 16, 2026, so nothing Notion sells is left off. Section 9 ranks the gaps worth building. Notion facts are from notion.com pages fetched 2026-12-16 to 2026-12-19 unless noted.
+Last updated: 2026-12-19, 21:50 UTC (database templates). Sections 1 to 7 are the detailed rows kept since 2026-12-16. Section 8 is a full sweep of everything Notion lists on its own [all-features page](https://www.notion.com/product/all-features) (326 entries, fetched 2026-12-19) plus its [release notes](https://www.notion.com/releases) through Dec 16, 2026, so nothing Notion sells is left off. Section 9 ranks the gaps worth building. Notion facts are from notion.com pages fetched 2026-12-16 to 2026-12-19 unless noted.
 
 ## Does Notion join calls?
 
@@ -145,7 +145,7 @@ Every entry on Notion's [all-features page](https://www.notion.com/product/all-f
 | Database automations | Triggers: page added, property edited, schedule. Actions: edit, add page, edit pages elsewhere, notify, send Gmail, send webhook, Slack message, variables. Paid plans ([help](https://www.notion.com/help/database-automations)) | Button property does most of the actions (set values, add a row, notify people, open a link) but only when clicked. No triggers, no schedule, no email/Slack/webhook | Partial |
 | Forms | Form view on any database, question types from properties, anonymous or named, public link, conditional logic (Business), all plans ([help](https://notion.com/help/forms)) | Nothing | Missing |
 | Reminders | `@remind tomorrow 9am` in a page, reminders on date properties, push + email if you're away ([help](https://www.notion.com/help/reminders)) | Nothing (date properties have no reminder) | Missing |
-| Database templates, recurring templates, template buttons, property defaults | New rows start from a template; a template can repeat daily/weekly | Page templates only (save a page, pick it for a new page). Mack's own Notion uses row templates ([real-workspace check](NOTION-REAL-TEST.md)) | Missing |
+| Database templates, recurring templates, template buttons, property defaults | New rows start from a template; a template can repeat daily/weekly | Templates panel on every database: make templates (a page with words and values), start a row from one, set one as the default for every new row (board, calendar and other views' "+ New" too; a value from the column you clicked wins), make one repeat every day, chosen weekdays or a day of the month at a time in your time zone, with the day put in a Date column. Templates aren't rows: no ID number, no relation links, no notices; the Markdown copy keeps them in the database's _templates folder; duplicating a database copies them. Not yet: template buttons in a page, importing Notion's own templates | Partial (unit + browser tests) |
 | Sub-items, dependencies, sprints | Parent/child tasks, blocked-by, sprint boards ([help](https://www.notion.com/help/tasks-and-dependencies)) | Can be faked with a relation column; no built-in sub-item nesting or dependency arrows | Missing |
 | Dashboard view | Charts, KPIs and other views on one screen, Business+ ([Mar 10, 2026](https://www.notion.com/releases/2026-03-10)) | Separate chart views only | Missing |
 | Feed view, multi-source databases, synced databases (Jira, GitHub, Salesforce), database sync via Workers | Yes ([3.8](https://www.notion.com/releases), [3.5](https://www.notion.com/releases/2026-05-13)) | Nothing | Missing |
@@ -193,7 +193,7 @@ Every entry on Notion's [all-features page](https://www.notion.com/product/all-f
 
 Ranked by how much everyday Notion users lean on them. There's no public usage data per feature, so this is judgment from what Notion puts on every plan, what Mack's real workspace uses (NOTION-REAL-TEST.md), and what an importer user would hit on day one.
 
-1. **Database row templates (incl. recurring).** Task, CRM and journal databases start every row from one. Mack's own workspace uses them and our import drops them today.
+1. **Database row templates (incl. recurring).** Task, CRM and journal databases start every row from one. Built 2026-12-19 (PR 32); importing Notion's own templates is still open.
 2. **Reminders.** `@remind` and reminders on date properties are how task lists nag you. We already have the Inbox and email notices, so this is mostly a scheduler.
 3. **Embeds and web bookmarks.** Almost every real page has a YouTube, Figma, Loom, Drive or link card. Today those turn into bare links on import, which makes a switcher's pages look broken.
 4. **Automations with triggers.** Our Button property already does the actions; adding "when a row is added / a property changes / on a schedule" plus webhook and email actions closes most of Notion's paid automation.

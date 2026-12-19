@@ -55,6 +55,8 @@ export type AppOptions = {
   resendUrl?: string;
   /** Postal address for the email footer (OYN_MAIL_ADDRESS). */
   mailAddress?: string;
+  /** How often to look for repeating templates that are due (default one minute). */
+  repeatEveryMs?: number;
   /** map view tiles; default from OYN_MAP_TILES / OYN_MAP_ATTRIBUTION, else OpenStreetMap */
   map?: MapConfig;
   mailFrom?: string;
@@ -531,6 +533,21 @@ export function createApp(opts: AppOptions) {
     flush: (id) => collab.flush(id),
     beforeEmptyTrash: () => snapshots.take(),
   });
+  // Repeating database templates: check each minute for rows that are due.
+  const runRepeats = async () => {
+    for (const id of store.dueRepeats()) {
+      try {
+        await collab.flush(id);
+        store.runRepeat(id);
+      } catch (e) {
+        console.error('[repeat] failed:', e);
+      }
+    }
+  };
+  const repeatTimer = setInterval(() => void runRepeats(), opts.repeatEveryMs ?? 60_000);
+  repeatTimer.unref();
+  void runRepeats();
+
   // ----- connect a domain to a published page -----
   const requireDns = !!opts.customDomains?.requireDns;
   const resolveTxt = opts.resolveTxt ?? ((name: string) => dns.promises.resolveTxt(name));
@@ -865,6 +882,7 @@ export function createApp(opts: AppOptions) {
   }
 
   const close = async () => {
+    clearInterval(repeatTimer);
     mirror.cancel();
     await collab.flushAll();
     await collab.hocuspocus.destroy().catch(() => undefined);
@@ -872,5 +890,5 @@ export function createApp(opts: AppOptions) {
     await mirror.stop();
     db.close();
   };
-  return { app, store, files, mirror, snapshots, db, collab, tokens, access, domainFetch, close };
+  return { app, store, files, mirror, snapshots, db, collab, tokens, access, domainFetch, runRepeats, close };
 }

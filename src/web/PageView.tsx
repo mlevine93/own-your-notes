@@ -169,7 +169,13 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
     <div className={`page-wrap${showComments ? ' with-comments' : ''}`} onInput={(e) => !typed && (e.target as HTMLElement).closest?.('.bn-editor') && setTyped(true)}>
       <div className="page-bar">
         <nav className="crumbs" aria-label="Breadcrumb">
-          {!!page.template && <a href="/templates" onClick={(e) => { e.preventDefault(); navigate('/templates'); }}>Templates</a>}
+          {!!page.template && !page.parent_id && <a href="/templates" onClick={(e) => { e.preventDefault(); navigate('/templates'); }}>Templates</a>}
+          {!!page.template && page.parent_id && (
+            <span>
+              <a href={`/p/${page.parent_id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${page.parent_id}`); }}>{tree.find((t) => t.id === page.parent_id)?.title || 'Untitled'}</a>
+              <span className="sep">/</span>Templates
+            </span>
+          )}
           {!page.template && crumbs.map((c, i) => (
             <span key={c.id}>
               {i > 0 && <span className="sep">/</span>}
@@ -207,7 +213,24 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           </button>
         </div>
       )}
-      {!!page.template && (
+      {!!page.template && page.parent_id && (
+        <div className="notice tpl-note" role="note">
+          This is a template for the {tree.find((t) => t.id === page.parent_id)?.title || 'Untitled'} database. New rows made from it start with these values and words.{' '}
+          <button
+            className="link"
+            onClick={async () => {
+              await flushMeta();
+              await api.pageFresh(page.id);
+              const p = await api.create({ parentId: page.parent_id, title: '', templateId: page.id });
+              onTreeChange();
+              navigate(`/p/${p.id}`);
+            }}
+          >
+            Make a row from it
+          </button>
+        </div>
+      )}
+      {!!page.template && !page.parent_id && (
         <div className="notice tpl-note" role="note">
           This is a template. New pages made from it start as a copy of what you write here.{' '}
           <button
@@ -925,6 +948,7 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment, rowC
           key={page.id}
           rowId={page.id}
           dbId={page.parent_id}
+          isTemplate={!!page.template}
           tree={tree}
           onTreeChange={onTreeChange}
           threads={rowComments?.threads}
