@@ -15,6 +15,7 @@ import { DatabaseView } from './db/DatabaseView';
 import { RowProps } from './db/RowProps';
 import { HistoryPanel, when } from './HistoryPanel';
 import { navigate } from './router';
+import { takeTypeahead } from './typeahead';
 import { DEMO } from './demo';
 import { setTitles, loadPeople, getPeople } from './mention';
 import { schema, setDbBlockTree, databasesIn } from './dbblock';
@@ -795,7 +796,23 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment, rowC
         .catch(() => undefined)
         .finally(() => pending.clear(page.id, left.at));
     }
-    if (!page.title && !page.content.length) titleRef.current?.focus();
+    // Letters typed while this new page was being made start its title (and, after an Enter, its body).
+    const early = takeTypeahead();
+    if (!page.title && !page.content.length) {
+      const el = titleRef.current;
+      const nl = early.indexOf('\n');
+      const head = nl < 0 ? early : early.slice(0, nl);
+      const rest = nl < 0 ? '' : early.slice(nl + 1).replace(/\n/g, ' ');
+      if (early && el && canEdit(page)) {
+        // Put the letters in the box right now (not on the next render), so the very next key lands after them.
+        el.value = head;
+        setTitle(head);
+        meta.change({ title: head });
+      }
+      el?.focus();
+      if (early && el) el.setSelectionRange(el.value.length, el.value.length);
+      if (nl >= 0 && el && canEdit(page)) toBody(el, rest);
+    }
     const hide = () => document.visibilityState === 'hidden' && void meta.flush(true);
     document.addEventListener('visibilitychange', hide);
     return () => {
@@ -893,13 +910,7 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment, rowC
             e.preventDefault();
             // The page body may still be opening (it appears once the live copy has loaded): move the
             // cursor there as soon as it does. Until then, typing stays in the title, so nothing is lost.
-            const until = Date.now() + 5000;
-            const move = () => {
-              const body = document.querySelector('.doc .bn-editor') as HTMLElement | null;
-              if (body) body.focus();
-              else if (Date.now() < until && document.activeElement === titleRef.current) requestAnimationFrame(move);
-            };
-            move();
+            if (titleRef.current) toBody(titleRef.current);
           }
           titleDown(e);
         }}
@@ -1381,6 +1392,27 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
 
 const RANK = { view: 1, comment: 2, edit: 3, full: 4 } as const;
 /** Copies saved before accounts have no role: they were always yours to edit. */
+/**
+ * After Enter in the title: the page body may still be opening (it appears once the live copy has loaded), so
+ * move the cursor there as soon as it does. Until then, typing stays in the title, so nothing is lost.
+ * `text` (typed before the page was ready) goes into the body, or onto the title if the body never opens.
+ */
+function toBody(title: HTMLTextAreaElement, text = '') {
+  const until = Date.now() + 5000;
+  const move = () => {
+    const body = document.querySelector('.doc .bn-editor') as HTMLElement | null;
+    if (body) {
+      body.focus();
+      if (text) document.execCommand('insertText', false, text);
+    } else if (Date.now() < until && document.activeElement === title) requestAnimationFrame(move);
+    else if (text) {
+      title.focus();
+      document.execCommand('insertText', false, ' ' + text);
+    }
+  };
+  move();
+}
+
 const canEdit = (page: Page) => !page.role || RANK[page.role] >= RANK.edit;
 const canComment = (page: Page) => !page.role || RANK[page.role] >= RANK.comment;
 
