@@ -90,6 +90,7 @@ export function Composer({
   initialPicked,
   submitLabel = 'Comment',
   autoFocus,
+  quiet,
   onSubmit,
   onCancel,
 }: {
@@ -99,6 +100,8 @@ export function Composer({
   initialPicked?: Map<string, string>;
   submitLabel?: string;
   autoFocus?: boolean;
+  /** One line until used: the buttons only show once there's something to send. */
+  quiet?: boolean;
   onSubmit: (body: string) => Promise<unknown>;
   onCancel?: () => void;
 }) {
@@ -156,7 +159,7 @@ export function Composer({
   };
   return (
     <form
-      className="c-compose"
+      className={quiet ? 'c-compose quiet' : 'c-compose'}
       onSubmit={(e) => {
         e.preventDefault();
         void send();
@@ -167,7 +170,7 @@ export function Composer({
         className="field c-field"
         aria-label={label}
         placeholder={placeholder}
-        rows={2}
+        rows={quiet && !text ? 1 : 2}
         value={text}
         autoFocus={autoFocus}
         disabled={busy}
@@ -215,12 +218,12 @@ export function Composer({
           ))}
         </ul>
       )}
-      <div className="c-compose-actions">
+      {(!quiet || text.trim() !== '' || busy) && <div className="c-compose-actions">
         {onCancel && (
           <button type="button" className="btn-quiet btn-small" onClick={onCancel}>Cancel</button>
         )}
         <button type="submit" className="btn-primary btn-small" disabled={busy || !text.trim()}>{submitLabel}</button>
-      </div>
+      </div>}
       {err && <p className="bad small" role="alert">{err}</p>}
     </form>
   );
@@ -492,11 +495,11 @@ export function PageDiscussion({ pageId, threads, active }: { pageId: string; th
   const pageLevel = list.threads.filter((t) => !t.blockId && !t.resolvedAt);
   if (!pageLevel.length && !can(list.role, 'comment')) return null;
   return (
-    <section className="discussion" aria-label="Discussion">
-      <h3>Discussion</h3>
+    <section className={pageLevel.length ? 'discussion' : 'discussion quiet'} aria-label="Discussion">
+      {pageLevel.length > 0 && <h3>Discussion</h3>}
       {pageLevel.map((t) => <ThreadView key={t.id} pageId={pageId} thread={t} list={list} active={t.id === active} onChanged={() => void threads.reload()} />)}
       {can(list.role, 'comment') && (
-        <Composer label="Add a comment to this page" placeholder="Add a comment…" onSubmit={(body) => api.addThread(pageId, { body }).then(threads.reload)} />
+        <Composer quiet label="Add a comment to this page" placeholder="Add a comment…" onSubmit={(body) => api.addThread(pageId, { body }).then(threads.reload)} />
       )}
     </section>
   );

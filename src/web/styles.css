@@ -189,6 +189,7 @@ kbd { font: 12px var(--font); border: 1px solid var(--line); border-radius: 6px;
 .h-when { font-weight: 700; font-size: 14px; }
 .h-what { font-size: 13px; color: var(--ink-2); }
 .h-what.warn { color: var(--warn); font-weight: 700; }
+.h-empty { font-size: 12px; color: var(--ink-2); font-style: italic; }
 .history-preview { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-bottom: 20px; }
 .history-preview .bn-editor { padding-inline: 8px !important; }
 .preview-title { font-weight: 850; font-size: 24px; letter-spacing: -0.02em; }
@@ -381,6 +382,8 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .head-actions { display: flex; gap: 4px; opacity: 0; transition: opacity 0.12s; margin-left: -10px; }
 .doc:hover .head-actions, .head-actions:focus-within { opacity: 1; }
 @media (hover: none) { .head-actions, .cover-actions { opacity: 1; } }
+/* Touch screens can't hover, so these stay out, but small and faint so the title leads. */
+@media (hover: none) and (max-width: 820px) { .head-actions .btn-quiet { font-size: 13px; padding: 6px 10px; min-height: 36px; color: var(--ink-2); font-weight: 600; } }
 .emoji-pop { position: absolute; z-index: 20; top: 100%; left: 54px; width: min(360px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--ink); border-radius: 14px; padding: 12px; display: grid; gap: 10px; }
 .emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
 .emoji { font-size: 22px; line-height: 1; padding: 6px 0; border: 1px solid transparent; border-radius: 8px; background: none; }
@@ -551,6 +554,10 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .c-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--ink); display: inline-block; flex: none; }
 .discussion { max-width: 860px; margin: 0 auto 120px; padding: 0 22px 0 76px; display: grid; gap: 12px; }
 .discussion h3 { margin: 0; font-size: 15px; color: var(--ink-2); }
+/* No comments yet: one faint line, like Notion's, so it doesn't compete with the writing. */
+.c-compose.quiet .c-field:placeholder-shown:not(:focus) { min-height: 0; resize: none; border-color: transparent; background: transparent; }
+.c-compose.quiet .c-field:placeholder-shown:not(:focus):hover { border-color: var(--line); }
+.discussion.quiet .c-compose { border-top: 1px solid var(--line); padding-top: 8px; }
 .doc-holder .doc { padding-bottom: 48px; }
 .inbox-link { display: flex; align-items: center; justify-content: space-between; color: var(--ink-2); font-weight: 600; font-size: 15px; padding: 7px 8px; border-radius: 8px; }
 .inbox-link:hover, .inbox-link.here { background: var(--surface); color: var(--ink); text-decoration: none; }
@@ -859,4 +866,9 @@ td.cell-here { outline: 2px solid var(--here); outline-offset: -2px; position: r
   .demo-bar { padding: 8px 16px; font-size: 14px; }
   .welcome .lede { font-size: 17px; }
 }
-@media (min-width: 821px) { .topbar-bare { display: none; } }
+@media (min-width: 821px) {
+  .topbar-bare { display: none; }
+  .topbar-float { min-height: 0; height: 0; padding: 0; border: 0; background: none; overflow: visible; }
+  .topbar-float .save { position: absolute; top: 14px; right: 22px; }
+  .main-float .page-bar { padding-right: 104px; }
+}

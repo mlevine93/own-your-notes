@@ -20,7 +20,7 @@ async function create(page: Page, body: Record<string, unknown>) {
 
 test.describe.configure({ mode: 'serial' });
 
-test('without a key, Ask AI says where to add one', async ({ page }) => {
+test('without a key, Ask AI lets you paste one right there and carry on', async ({ page }) => {
   const p = await create(page, { title: 'Empty AI page', content: [para('Something to summarize')] });
   await page.goto(`/p/${p.id}`);
   await editor(page).click();
@@ -30,8 +30,16 @@ test('without a key, Ask AI says where to add one', async ({ page }) => {
   await page.getByRole('option', { name: /Ask AI/ }).click();
   const dlg = page.getByRole('dialog', { name: 'Ask AI' });
   await expect(dlg).toContainText('AI needs your Claude API key');
-  await dlg.getByRole('link', { name: 'Add it in AI settings' }).click();
-  await expect(page.getByRole('heading', { name: 'AI', exact: true })).toBeVisible();
+  await expect(dlg.getByRole('link', { name: 'AI settings' })).toHaveAttribute('href', '/ai');
+  await dlg.getByLabel('Claude API key').fill(KEY);
+  await dlg.getByLabel('Claude API key').press('Enter');
+  // Same dialog, now ready: no trip to settings, the page is still open behind it.
+  await expect(dlg.getByRole('button', { name: 'Summarize this page' })).toBeVisible();
+  expect(await page.content()).not.toContain('e2e-test-key');
+  await dlg.getByRole('button', { name: 'Summarize this page' }).click();
+  await expect(dlg.getByRole('button', { name: 'Insert below' })).toBeVisible();
+  await page.goto('/ai');
+  await expect(page.locator('code').first()).toHaveText('…wxyz');
 });
 
 test('AI settings: save a key (only its end is shown), test it, pick a model', async ({ page }) => {

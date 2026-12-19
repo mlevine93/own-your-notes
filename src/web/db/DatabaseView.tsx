@@ -302,7 +302,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
         </div>
       </div>
       <div className="db-tools">
-        <input className="field" placeholder="Filter rows" value={view?.filter ?? ''} onChange={(e) => patchView({ filter: e.target.value }, 600)} aria-label="Filter rows" />
+        <input className="field" placeholder="Search rows" value={view?.filter ?? ''} onChange={(e) => patchView({ filter: e.target.value }, 600)} aria-label="Search rows" />
         <span className="muted">{shown.length} of {rows.length} rows</span>
         {view && (
           <>

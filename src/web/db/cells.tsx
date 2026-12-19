@@ -350,7 +350,12 @@ function DateCell({ col, value, onCommit }: { col: Column; value: any; onCommit:
   const [end, setEnd] = useState('');
   const [hasEnd, setHasEnd] = useState(false);
   const [time, setTime] = useState(false);
-  const show = () => {
+  const [at, setAt] = useState<{ top: number; left: number } | null>(null);
+  const show = (e: React.MouseEvent<HTMLButtonElement>) => {
+    // Wide screens: open right under the cell, like Notion. Phones: centered, where thumbs reach.
+    const r = e.currentTarget.getBoundingClientRect();
+    const wide = window.innerWidth > 820;
+    setAt(wide ? { top: Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 380)), left: Math.max(8, Math.min(r.left, window.innerWidth - 340)) } : null);
     setStart(range?.start ?? '');
     setEnd(range?.end ?? '');
     setHasEnd(!!range?.end);
@@ -367,6 +372,15 @@ function DateCell({ col, value, onCommit }: { col: Column; value: any; onCommit:
     const next = !a ? null : hasEnd && b ? `${a}/${b}` : a;
     if ((next ?? '') !== s) onCommit(next);
   };
+  /** One tap: today or tomorrow, then close. Keeps the time if this date has one. */
+  const pickDay = (plus: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + plus);
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    setOpenPick(false);
+    const next = time ? `${day}T${(range?.start.slice(11, 16) || '00:00')}` : day;
+    if (next !== s) onCommit(next);
+  };
   const text = range ? dateText(s) : s;
   return (
     <>
@@ -374,9 +388,15 @@ function DateCell({ col, value, onCommit }: { col: Column; value: any; onCommit:
         {text || <span className="muted">Empty</span>}
       </button>
       {openPick && (
-        <div className="modal-back" onClick={finish}>
-          <div className="modal date-pick" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={col.name}>
+        <div className={at ? 'modal-back pop-back' : 'modal-back'} onClick={finish} onKeyDown={(e) => e.key === 'Escape' && finish()}>
+          <div className={at ? 'modal date-pick pop' : 'modal date-pick'} style={at ?? undefined} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={col.name}>
             <h3>{col.name}</h3>
+            {!hasEnd && (
+              <div className="date-quick">
+                <button type="button" className="btn-secondary btn-small" onClick={() => pickDay(0)}>Today</button>
+                <button type="button" className="btn-secondary btn-small" onClick={() => pickDay(1)}>Tomorrow</button>
+              </div>
+            )}
             <label className="lbl">{hasEnd ? 'Start' : 'Date'}
               <input className="field" type={time ? 'datetime-local' : 'date'} value={withTime(start, time)} onChange={(e) => setStart(e.target.value)} />
             </label>
