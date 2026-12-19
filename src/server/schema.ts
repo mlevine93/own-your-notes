@@ -438,6 +438,8 @@ export const MIGRATIONS: string[] = [
   `,
   // Lock page: a guard against accidental edits (Notion's Lock page). Anyone who can edit can unlock.
   `ALTER TABLE pages ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;`,
+  // Page style (Notion's font, small text, full width): JSON PageStyle, or null for the defaults.
+  `ALTER TABLE pages ADD COLUMN style TEXT;`,
 ];
 
 export function migrate(db: Migratable) {

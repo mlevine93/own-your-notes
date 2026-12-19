@@ -5,7 +5,7 @@ import { blocksToText, type Block } from './text.js';
 import { nextRun, dayIn, zonedTime, type Repeat } from '../shared/repeat.js';
 import { eachInline } from '../shared/mention.js';
 
-import { isUserRef, USER_PREFIX, validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
+import { isUserRef, USER_PREFIX, validateColumn, validateView, cleanStyle, type PageStyle, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
 export type { Column, ColumnType, PropValue, View, DbInfo, DbRow };
 const DEFAULT_VIEWS: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
 
@@ -25,6 +25,8 @@ export type PageRow = {
   restricted: number;
   /** 1: Lock page is on (the app shows it read-only until someone unlocks it) */
   locked: number;
+  /** JSON PageStyle, null for the defaults */
+  style: string | null;
   position: number;
   head_rev: number;
   props: string | null;
@@ -36,7 +38,8 @@ export type PageRow = {
   deleted_at: number | null;
 };
 
-export type Page = Omit<PageRow, 'props' | 'schema' | 'views'> & {
+export type Page = Omit<PageRow, 'props' | 'schema' | 'views' | 'style'> & {
+  style: PageStyle | null;
   content: Block[];
   props: Record<string, PropValue> | null;
   schema: Column[] | null;
@@ -92,6 +95,7 @@ export class Store extends EventEmitter {
       ...r,
       content: rev ? JSON.parse(rev.content) : [],
       props: r.props ? JSON.parse(r.props) : null,
+      style: r.style ? JSON.parse(r.style) : null,
       schema: r.schema ? JSON.parse(r.schema) : null,
       views: r.kind === 'database' ? (r.views ? JSON.parse(r.views) : DEFAULT_VIEWS) : null,
     };
@@ -641,6 +645,16 @@ export class Store extends EventEmitter {
       const a = Array.isArray(after?.[c.id]) ? (after![c.id] as string[]) : [];
       this.syncBack(rowId, c, b, a);
     }
+  }
+
+  /** Font, small text, full width. Like Lock page, not a version. */
+  setStyle(id: string, style: unknown): PageStyle | null {
+    const r = this.row(id);
+    if (!r || r.deleted_at) throw new NotFound('Page not found');
+    const clean = cleanStyle(style);
+    this.db.prepare('UPDATE pages SET style = ? WHERE id = ?').run(clean ? JSON.stringify(clean) : null, id);
+    this.changed();
+    return clean;
   }
 
   /** Lock page on or off. Not a version: it changes how the page opens, not what it says. */

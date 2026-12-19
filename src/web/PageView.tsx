@@ -22,6 +22,7 @@ import { setTitles, loadPeople, getPeople } from './mention';
 import { schema, setDbBlockTree, databasesIn } from './dbblock';
 import { CommentsPanel, PageDiscussion, selectionAnchor, takeThreadAsk, useCommentHighlights, useThreads, type Anchor } from './Comments';
 import type { Thread } from './api';
+import type { PageStyle } from '../shared/dbcore';
 import { EmojiGrid } from './EmojiGrid';
 import { useTheme } from './theme';
 import { keepPage, keptPage, unreachable } from './offline';
@@ -158,6 +159,14 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
       alive = false;
     };
   }, [id, reloadKey]);
+  const setStyle = async (style: PageStyle) => {
+    try {
+      const r = await api.setStyle(id, style);
+      setPage((p) => (p && p.id === id ? { ...p, style: r.style } : p));
+    } catch (e) {
+      setNotice((e as Error).message);
+    }
+  };
   const setLock = async (on: boolean) => {
     try {
       await api.lock(id, on);
@@ -204,7 +213,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
             Comments{openCount > 0 && <span className="c-count" aria-label={`${openCount} open`}>{openCount}</span>}
           </button>
           <button className="btn-quiet bar-wide" onClick={() => setShowHistory((v) => !v)}>History</button>
-          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} onComments={toggleComments} commentCount={openCount} onHistory={() => setShowHistory((v) => !v)} onLock={setLock} />
+          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} onComments={toggleComments} commentCount={openCount} onHistory={() => setShowHistory((v) => !v)} onLock={setLock} onStyle={setStyle} />
         </div>
       </div>
       {!!page.locked && page.kind === 'page' && (
@@ -572,7 +581,7 @@ function DomainSection({ st, busy, run }: { st: Extract<PublishStatus, { publish
   );
 }
 
-function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistory, onLock }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onComments: () => void; commentCount: number; onHistory: () => void; onLock: (on: boolean) => Promise<void> }) {
+function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistory, onLock, onStyle }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onComments: () => void; commentCount: number; onHistory: () => void; onLock: (on: boolean) => Promise<void>; onStyle: (s: PageStyle) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   // Following: edits by others reach your inbox. Only with accounts (one person has no one to hear from).
   const accounts = !DEMO && !!getSessionMe();
@@ -630,6 +639,32 @@ function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistor
             >
               {following ? '✓ Following' : 'Follow'}
             </button>
+          )}
+          {page.kind === 'page' && mayEdit(page) && (
+            <div className="menu-style" role="group" aria-label="Style">
+              <span className="menu-label">Style</span>
+              <div className="menu-fonts">
+                {([['', 'Default', 'Aa'], ['serif', 'Serif', 'Aa'], ['mono', 'Mono', 'Aa']] as const).map(([f, name, sample]) => (
+                  <button
+                    key={name}
+                    role="menuitemradio"
+                    aria-checked={(page.style?.font ?? '') === f}
+                    aria-label={`${name} font`}
+                    className={`menu-font font-${f || 'default'}`}
+                    onClick={() => void onStyle({ ...page.style, font: f || undefined })}
+                  >
+                    <span aria-hidden="true">{sample}</span>
+                    <small aria-hidden="true">{name}</small>
+                  </button>
+                ))}
+              </div>
+              <button role="menuitemcheckbox" aria-checked={!!page.style?.small} onClick={() => void onStyle({ ...page.style, small: page.style?.small ? undefined : true })}>
+                {page.style?.small ? '✓ Small text' : 'Small text'}
+              </button>
+              <button role="menuitemcheckbox" aria-checked={!!page.style?.wide} onClick={() => void onStyle({ ...page.style, wide: page.style?.wide ? undefined : true })}>
+                {page.style?.wide ? '✓ Full width' : 'Full width'}
+              </button>
+            </div>
           )}
           {page.kind === 'page' && !page.template && mayEdit(page) && (
             <button
@@ -885,7 +920,12 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment, rowC
 
   return (
     <div
-      className={page.kind === 'database' ? 'doc wide' : 'doc'}
+      className={[
+        'doc',
+        page.kind === 'database' || page.style?.wide ? 'wide' : '',
+        page.style?.small ? 'small-text' : '',
+        page.style?.font ? `font-${page.style.font}` : '',
+      ].filter(Boolean).join(' ')}
       onClick={(e) => {
         const a = (e.target as HTMLElement).closest('a');
         const href = a?.getAttribute('href');

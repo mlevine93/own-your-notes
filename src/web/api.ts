@@ -53,7 +53,7 @@ export const currentWs = {
   get: () => localStorage.getItem('oyn:ws'),
   set: (id: string | null) => (id ? localStorage.setItem('oyn:ws', id) : localStorage.removeItem('oyn:ws')),
 };
-import type { Column, View, DbInfo } from '../shared/dbcore';
+import type { Column, View, DbInfo, PageStyle } from '../shared/dbcore';
 import type { Repeat } from '../shared/repeat';
 export type { Repeat };
 /** A database template (a page inside the database that new rows can start from). */
@@ -75,6 +75,8 @@ export type Page = {
   template?: number;
   /** 1: Lock page is on: shown read-only until someone who can edit unlocks it */
   locked?: number;
+  /** font, small text, full width (null: defaults) */
+  style?: PageStyle | null;
   deleted_at?: number | null;
   created_by?: string | null;
   edited_by?: string | null;
@@ -248,6 +250,7 @@ export const api = {
   checkDomain: (id: string) => req<PublishStatus>('POST', `/api/pages/${id}/publish/domain/check`),
   removeDomain: (id: string) => req<PublishStatus>('DELETE', `/api/pages/${id}/publish/domain`),
   favorite: (id: string, on: boolean) => req('POST', `/api/pages/${id}/favorite`, { on }),
+  setStyle: (id: string, style: PageStyle | null) => req<{ style: PageStyle | null }>('PUT', `/api/pages/${id}/style`, { style }),
   lock: (id: string, locked: boolean) => req<{ locked: boolean }>('PUT', `/api/pages/${id}/lock`, { locked }),
   trash: (id: string) => req('DELETE', `/api/pages/${id}`),
   restore: (id: string) => req('POST', `/api/pages/${id}/restore`),

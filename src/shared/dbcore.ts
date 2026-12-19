@@ -1046,3 +1046,16 @@ export function nestRows<R extends { id: string; props: Record<string, any> }>(r
   for (const r of rows) if (!placed.has(r.id)) top.push(r);
   return { top, kids };
 }
+
+/** How a page is shown: Notion's font choice, small text and full width. Missing means the default. */
+export type PageStyle = { font?: 'serif' | 'mono'; small?: true; wide?: true };
+/** A clean style from anything a client sent, or null when it's all defaults. */
+export function cleanStyle(v: unknown): PageStyle | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const out: PageStyle = {};
+  if (o.font === 'serif' || o.font === 'mono') out.font = o.font;
+  if (o.small === true) out.small = true;
+  if (o.wide === true) out.wide = true;
+  return Object.keys(out).length ? out : null;
+}
