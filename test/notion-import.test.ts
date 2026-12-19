@@ -123,6 +123,14 @@ describe('Notion HTML export', () => {
     const att = (store.tree() as any[]).find((p) => p.title === 'Attachment Tests');
     const urls = JSON.stringify(store.get(att.id).content).match(/\/files\/[0-9a-f-]{36}\//g) ?? [];
     expect(urls.length).toBeGreaterThanOrEqual(5);
+    // A web bookmark keeps its card; an embedded webpage stays an embed with its caption.
+    const media = store.get(ref.id).content as any[];
+    const bm = media.find((b) => b.type === 'bookmark');
+    expect(bm.props).toMatchObject({ url: 'https://w.wiki/Wz6', title: 'Cat', site: 'w.wiki' });
+    expect(bm.props.description).toMatch(/^The cat, also referred to as the domestic cat/);
+    expect(bm.props.image).toMatch(/^https:\/\/upload\.wikimedia\.org\/.+Cat_August_2010-4\.jpg$/);
+    expect(media.find((b) => b.type === 'embed').props).toEqual({ url: 'https://w.wiki/Wz6', caption: 'Embedded webpage', height: 0 });
+    expect(refJson).not.toContain('bookmark-title');
     // Pages link to each other in-app.
     const top = (store.tree() as any[]).find((p) => p.title === 'Notion-Testspace');
     expect(JSON.stringify(store.get(top.id).content)).toContain(`/p/${ref.id}`);

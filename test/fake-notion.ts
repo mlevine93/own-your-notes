@@ -102,6 +102,8 @@ export function makeWorkspace(fileBase: string) {
   blk(ID.wiki, { type: 'child_page', child_page: { title: 'Onboarding' } }, undefined, ID.onboarding);
   blk(ID.wiki, { type: 'child_database', child_database: { title: 'Projects' } }, undefined, ID.projectsDb);
   blk(ID.wiki, { type: 'bookmark', bookmark: { url: 'https://notion.com/help', caption: [] } });
+  blk(ID.wiki, { type: 'video', video: { type: 'external', external: { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }, caption: [] } } as never);
+  blk(ID.wiki, { type: 'embed', embed: { url: 'https://www.figma.com/design/AbC123/Floor-plans', caption: [rt('Floor plans')] } } as never);
   blk(ID.wiki, { type: 'unsupported', unsupported: { block_type: 'form' } } as never);
   // A synced block: the original lives here, a duplicate on Onboarding points at it.
   const syncedOriginal = blk(ID.wiki, { type: 'synced_block', synced_block: { synced_from: null } }, [para(rt('Rent is due on the 1st'))]);

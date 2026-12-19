@@ -1,7 +1,7 @@
 # Own Your Notes vs Notion: feature by feature
 
 Status key: **Have** = built and covered by an automated test. **Partial** = works but with a named gap. **Missing** = not built.
-Last updated: 2026-12-19, 22:30 UTC (reminders). Sections 1 to 7 are the detailed rows kept since 2026-12-16. Section 8 is a full sweep of everything Notion lists on its own [all-features page](https://www.notion.com/product/all-features) (326 entries, fetched 2026-12-19) plus its [release notes](https://www.notion.com/releases) through Dec 16, 2026, so nothing Notion sells is left off. Section 9 ranks the gaps worth building. Notion facts are from notion.com pages fetched 2026-12-16 to 2026-12-19 unless noted.
+Last updated: 2026-12-19, 23:00 UTC (reminders, embeds and bookmarks). Sections 1 to 7 are the detailed rows kept since 2026-12-16. Section 8 is a full sweep of everything Notion lists on its own [all-features page](https://www.notion.com/product/all-features) (326 entries, fetched 2026-12-19) plus its [release notes](https://www.notion.com/releases) through Dec 16, 2026, so nothing Notion sells is left off. Section 9 ranks the gaps worth building. Notion facts are from notion.com pages fetched 2026-12-16 to 2026-12-19 unless noted.
 
 ## Does Notion join calls?
 
@@ -158,7 +158,7 @@ Every entry on Notion's [all-features page](https://www.notion.com/product/all-f
 
 | Notion feature | What Notion does | Own Your Notes | Status |
 |---|---|---|---|
-| Embeds and web bookmarks (YouTube, Figma, Loom, Miro, Google Drive, Typeform, maps, any URL card), link previews | Yes | Uploaded image, video, audio and files play; outside links are plain links. Imported Notion embeds and bookmarks become a plain link | Missing |
+| Embeds and web bookmarks (YouTube, Figma, Loom, Miro, Google Drive, Typeform, maps, any URL card), link previews | Yes | /embed shows a link inside the page: YouTube (privacy mode), Vimeo, Loom, Figma, Google Docs, Sheets, Slides, Forms and Drive, Google Maps and Calendar embed links, Miro, Typeform, Spotify, CodePen, Airtable, or any https page (sandboxed frame, with an Open link for sites that refuse to be framed). /bookmark makes a card with the page's title, description and picture, read by the server (it refuses private and local addresses, 3 redirects, 512 KB, 6 s). Notion import keeps them: zip HTML export bookmarks with their title, description and picture (checked on the real fixture), embeds with their caption; API import bookmarks, embeds and YouTube/Vimeo videos. Unit + browser tests. Gaps: no paste-a-link menu (Notion offers Bookmark/Embed when you paste a URL); bookmark pictures load straight from the other site; Google Maps needs its Share > Embed link; API-imported bookmarks show the address until you press Refresh | Partial |
 | Tabs block, H4 headings, presentation mode, Mermaid diagrams | [3.4](https://www.notion.com/releases/2026-03-26) | Nothing (headings go to H3) | Missing |
 | Database page layouts | Arrange properties and tabs on a row page ([help](https://www.notion.com/help/layouts)) | Fixed property list above the row's body | Missing |
 | Page font (serif/mono), small text, full width, custom emoji | Yes | Nothing | Missing |
@@ -195,7 +195,7 @@ Ranked by how much everyday Notion users lean on them. There's no public usage d
 
 1. **Database row templates (incl. recurring).** Task, CRM and journal databases start every row from one. Built 2026-12-19 (PR 32); importing Notion's own templates is still open.
 2. **Reminders.** `@remind` and reminders on date properties are how task lists nag you. Built 2026-12-19 (reminders PR); phone push is still open.
-3. **Embeds and web bookmarks.** Almost every real page has a YouTube, Figma, Loom, Drive or link card. Today those turn into bare links on import, which makes a switcher's pages look broken.
+3. **Embeds and web bookmarks.** Almost every real page has a YouTube, Figma, Loom, Drive or link card. Built 2026-12-19 (embeds PR); paste-a-link menu still open.
 4. **Automations with triggers.** Our Button property already does the actions; adding "when a row is added / a property changes / on a schedule" plus webhook and email actions closes most of Notion's paid automation.
 5. **Forms.** Free on every Notion plan and the usual way teams collect requests into a database.
 

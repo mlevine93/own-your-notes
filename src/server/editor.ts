@@ -9,6 +9,7 @@ import { tocConfig } from '../shared/toc.js';
 import { dbBlockConfig } from '../shared/dbblock.js';
 import { columnsConfig, columnConfig } from '../shared/columns.js';
 import { syncedConfig } from '../shared/synced.js';
+import { embedConfig, bookmarkConfig } from '../shared/embed.js';
 import { dateMentionConfig, whenPlain } from '../shared/when.js';
 
 const mention = createInlineContentSpec(mentionConfig, {
@@ -105,6 +106,19 @@ const database = createBlockSpec(dbBlockConfig, {
   },
 });
 
+// Embeds and bookmarks: a link in Markdown, "[title](url)" (the bookmark's title or the embed's caption).
+const linkBlock = (label: string, url: string) => {
+  const doc = getDocument();
+  const p = doc.createElement('p');
+  const a = doc.createElement('a');
+  a.setAttribute('href', url);
+  a.textContent = label || url;
+  p.appendChild(a);
+  return { dom: p as unknown as HTMLElement };
+};
+const embed = createBlockSpec(embedConfig, { render: (block) => linkBlock(block.props.caption, block.props.url) });
+const bookmark = createBlockSpec(bookmarkConfig, { render: (block) => linkBlock(block.props.title, block.props.url) });
+
 // Columns: plain divs on the server; in Markdown the columns' blocks simply follow one another.
 const frame = (cls: string) => () => {
   const d = getDocument().createElement('div');
@@ -120,7 +134,7 @@ const synced = createBlockSpec(syncedConfig, {
 });
 
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced(), database: database() },
+  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced(), database: database(), embed: embed(), bookmark: bookmark() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention, person, math, datemention },
 });
 

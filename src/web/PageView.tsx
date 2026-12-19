@@ -1092,6 +1092,22 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         icon: <span aria-hidden="true">💡</span>,
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never),
       },
+      {
+        title: 'Embed',
+        subtext: 'YouTube, Figma, Loom, Google Docs, Miro, any page',
+        aliases: ['embed', 'iframe', 'youtube', 'video', 'vimeo', 'loom', 'figma', 'google drive', 'google docs', 'sheets', 'slides', 'maps', 'google maps', 'miro', 'typeform', 'spotify', 'codepen', 'airtable'],
+        group: 'Embeds',
+        icon: <span aria-hidden="true">▣</span>,
+        onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'embed' } as never),
+      },
+      {
+        title: 'Web bookmark',
+        subtext: 'A card with a link’s title and picture',
+        aliases: ['bookmark', 'link preview', 'card', 'web', 'url'],
+        group: 'Embeds',
+        icon: <span aria-hidden="true">🔖</span>,
+        onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'bookmark' } as never),
+      },
       ...[2, 3, 4].map((n) => ({
         title: `${n} columns`,
         subtext: `Put blocks side by side in ${n} columns`,
@@ -1216,6 +1232,11 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
     const defaults: any[] = [...getDefaultReactSlashMenuItems(editor)];
     const at = defaults.map((d) => d.group).lastIndexOf('Basic blocks') + 1;
     defaults.splice(at || defaults.length, 0, custom.shift());
+    // Embed and Web bookmark lead the Media group, so "/embed" picks Embed before File (whose aliases include "embed").
+    const embeds = custom.filter((c) => c.group === 'Embeds').map((c) => ({ ...c, group: 'Media' }));
+    for (const e of embeds) custom.splice(custom.findIndex((c) => c.title === e.title), 1);
+    const media = defaults.findIndex((d) => d.group === 'Media');
+    defaults.splice(media < 0 ? defaults.length : media, 0, ...embeds);
     if (aiItem) defaults.unshift(aiItem);
     return [...filterSuggestionItems(defaults, query), ...custom.filter((c) => c.group === 'Link to page' || (c as { synced?: boolean }).synced || filterSuggestionItems([c as never], query).length)];
   };

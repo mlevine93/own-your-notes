@@ -65,6 +65,12 @@ describe('import from the Notion API (against a stand-in built from the SDK type
     expect(row.children.map((col: any) => [col.type, col.props.width])).toEqual([['column', 0.5], ['column', 0.5]]);
     expect(row.children[0].children[0].content[0].text).toBe('Left column');
     expect(row.children[1].children[0].content[0].text).toBe('Right column');
+    // bookmarks stay cards; a YouTube video and a Figma embed play inside the page
+    expect(c.find((b) => b.type === 'bookmark').props).toEqual({ url: 'https://notion.com/help', title: '', description: '', image: '', site: 'notion.com' });
+    expect(c.filter((b) => b.type === 'embed').map((b) => [b.props.url, b.props.caption])).toEqual([
+      ['https://www.youtube.com/watch?v=dQw4w9WgXcQ', ''],
+      ['https://www.figma.com/design/AbC123/Floor-plans', 'Floor plans'],
+    ]);
     // a mention of a page that wasn't shared becomes a link back to Notion
     expect(json(c)).toContain('https://www.notion.so/99999999999999999999999999999999');
     expect(json(c)).toContain('A Notion form block');

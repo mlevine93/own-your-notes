@@ -884,3 +884,22 @@ td.cell-here { outline: 2px solid var(--here); outline-offset: -2px; position: r
 .date-edit { display: grid; gap: 8px; }
 .date-edit label { display: grid; gap: 4px; font-size: 13px; }
 .date-edit .date-remind { display: flex; align-items: center; gap: 6px; }
+
+/* Embeds and web bookmarks */
+.embed { margin: 4px 0; width: 100%; }
+.embed iframe { display: block; width: 100%; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.embed-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; }
+.embed-bar a { color: inherit; }
+.link-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; width: 100%; padding: 12px; border: 1px dashed var(--line); border-radius: 12px; }
+.link-form .field { flex: 1 1 240px; }
+.link-form p { flex-basis: 100%; margin: 0; }
+.bookmark-wrap { width: 100%; }
+.bookmark { display: flex; gap: 12px; justify-content: space-between; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; color: inherit; text-decoration: none; overflow: hidden; }
+.bookmark:hover { background: var(--surface); }
+.bookmark-text { display: grid; gap: 4px; min-width: 0; }
+.bookmark-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bookmark-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bookmark-site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bookmark-img { width: 120px; max-height: 80px; object-fit: cover; border-radius: 8px; flex: none; }
+.bookmark-tools { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+@media (max-width: 600px) { .bookmark-img { width: 72px; } }

@@ -35,6 +35,11 @@ export function blocksToText(blocks: Block[]): string {
       const t = inline(b.content);
       if (t) out.push(t);
       if (b.props && typeof b.props.caption === 'string' && b.props.caption) out.push(b.props.caption);
+      // Bookmarks and embeds: their title, description and address are searchable.
+      if ((b.type === 'bookmark' || b.type === 'embed') && b.props) {
+        const line = [b.props.title, b.props.description, b.props.url].filter((x) => typeof x === 'string' && x).join(' ');
+        if (line) out.push(line);
+      }
       if (b.children?.length) walk(b.children);
     }
   };

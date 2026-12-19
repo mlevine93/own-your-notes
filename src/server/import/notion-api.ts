@@ -6,6 +6,7 @@
 // downloaded as they are seen), then write it all in one go with ids decided up front, so links
 // between pages, mentions and database relations all point at the right new pages.
 // Rule, as with the zip import: anything that can't be converted is kept as text, never dropped.
+import { embedTarget, siteOf } from '../../shared/embed.js';
 import { Client, isFullBlock, isFullPage, isFullDataSource, APIResponseError } from '@notionhq/client';
 import type { Store, Column, PropValue, View } from '../store.js';
 import { Files } from '../files.js';
@@ -786,16 +787,21 @@ export class NotionApiImporter {
       case 'image':
         return media('image');
       case 'video':
+        // A YouTube or Vimeo link plays as an embed; an uploaded video stays a video.
+        if (d.type === 'external' && d.external?.url && embedTarget(d.external.url)?.ratio) return [{ type: 'embed', props: { url: d.external.url, caption: plain(d.caption), height: 0 }, children: [] } as Block];
         return media('video');
       case 'audio':
         return media('audio');
       case 'pdf':
       case 'file':
         return media('file');
+      // Notion's API gives a bookmark's address only: the card shows it until someone presses Refresh
+      // (the import doesn't visit every linked site).
       case 'bookmark':
-      case 'embed':
       case 'link_preview':
-        return linkLine(d.url, plain(d.caption));
+        return d.url ? [{ type: 'bookmark', props: { url: d.url, title: plain(d.caption), description: '', image: '', site: siteOf(d.url) }, children: [] } as Block] : [];
+      case 'embed':
+        return d.url && embedTarget(d.url) ? [{ type: 'embed', props: { url: d.url, caption: plain(d.caption), height: 0 }, children: [] } as Block] : linkLine(d.url, plain(d.caption));
       case 'child_page':
         await this.readPage(b.id, page.id);
         return mentionLine(b.id, d.title ?? '');

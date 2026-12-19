@@ -34,6 +34,7 @@ import { Tokens, parseScopes } from './api/tokens.js';
 import { apiV1 } from './api/v1.js';
 import { mcpRoutes } from './api/mcp.js';
 import { oauthRoutes } from './api/oauth.js';
+import { linkPreview, PreviewError } from './linkpreview.js';
 
 export type AppOptions = {
   dataDir: string;
@@ -57,6 +58,8 @@ export type AppOptions = {
   mailAddress?: string;
   /** How often to look for repeating templates that are due (default one minute). */
   repeatEveryMs?: number;
+  /** tests only: let link previews reach a server on this machine */
+  linkPreviewPrivate?: boolean;
   /** map view tiles; default from OYN_MAP_TILES / OYN_MAP_ATTRIBUTION, else OpenStreetMap */
   map?: MapConfig;
   mailFrom?: string;
@@ -562,6 +565,18 @@ export function createApp(opts: AppOptions) {
   repeatTimer.unref();
   void runRepeats();
   runReminders();
+
+  // ----- bookmark cards: the server reads a link's title, description and picture -----
+  app.post('/api/link-preview', async (c) => {
+    const b: any = await c.req.json().catch(() => ({}));
+    if (typeof b.url !== 'string' || !b.url.trim() || b.url.length > 2000) throw new BadRequest('Give a web address');
+    try {
+      return c.json(await linkPreview(b.url, { allowPrivate: !!opts.linkPreviewPrivate }));
+    } catch (e) {
+      if (e instanceof PreviewError) return c.json({ error: e.message }, 422);
+      throw e;
+    }
+  });
 
   // ----- connect a domain to a published page -----
   const requireDns = !!opts.customDomains?.requireDns;
