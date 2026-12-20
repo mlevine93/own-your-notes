@@ -104,12 +104,12 @@
     <li><strong>A Notion-style editor.</strong>/ commands, to-dos, toggles, code and images.</li>
     <li><strong>Pages inside pages.</strong>Drag to move them in the sidebar.</li>
     <li><strong>Links that follow renames.</strong>Type @ to link a page, and see a "Linked from" list on every page.</li>
-    <li><strong>Databases.</strong>Table, board and calendar views. Rows are pages.</li>
-    <li><strong>Real column types.</strong>Select, multi-select, date, number, checkbox, link and relation.</li>
-    <li><strong>Live editing.</strong>Two devices on one page merge as you type.</li>
-    <li><strong>Search.</strong>Full text, with Ctrl or Cmd + K.</li>
+    <li><strong>Databases.</strong>Table, board, calendar, timeline, gallery, list, chart and map views. Rows are pages.</li>
+    <li><strong>Real column types.</strong>Formulas, rollups, two-way relations, people, files, status and more.</li>
+    <li><strong>Teams.</strong>Live editing, comments, @mentions and page permissions.</li>
+    <li><strong>AI with your own key.</strong>Ask your notes, rewrite, fill a column. Or connect Claude or ChatGPT.</li>
     <li><strong>Backups.</strong>Daily copies in your own folder, and one-click export of everything.</li>
-    <li><strong>Not there yet.</strong>Multi-user workspaces, comments, formulas, rollups, native apps. <a href="notion.html#missing">Full list</a></li>
+    <li><strong>Not there yet.</strong>Meeting notes, native phone apps, SAML SSO. <a href="notion.html#missing">Full list</a></li>
   </ul>
 </div></section>
 
@@ -144,7 +144,7 @@
 
 <section id="lifetime"><div class="wrap intro center-box">
   <h2>Launch week: hosted for life, $99 once</h2>
-  <p class="muted">For the first 100 people who claim a spot during launch week. Pay once instead of $8 a month: hosted Own Your Notes with off-site backups, for as long as we run it. AI isn't included. Add your own Claude key and pay Anthropic directly, with no markup. If hosted ever closes, you keep your notes as Markdown files plus a database you can run yourself.</p>
+  <p class="muted">For the first 100 people who claim a spot during launch week. Pay once instead of $8 a month: hosted Own Your Notes with off-site backups, for as long as we run it. AI isn't included. Add your own Claude key and pay Anthropic directly, with no markup. Includes 10 GB of uploaded files. If hosted ever closes, you keep your notes as Markdown files plus a database you can run yourself.</p>
   <form class="wl" action="/api/waitlist" method="post" data-waitlist data-done="Your spot is saved. We'll email you when hosted opens.">
     <input type="hidden" name="source" value="lifetime">
     <div class="hp" aria-hidden="true"><label>Company <input name="company" tabindex="-1" autocomplete="off"></label></div>
@@ -184,8 +184,8 @@ docker compose up -d --build
   <h2 class="center">Questions</h2>
   <details><summary>Is it really free?</summary><p>Yes. The code is AGPL-3.0. Self-hosting costs nothing but your own computer or server.</p></details>
   <details><summary>What happens to my notes if you stop working on this?</summary><p>You keep the Markdown folder and the database file. Both open without this app.</p></details>
-  <details><summary>Does it import my Notion databases?</summary><p>Yes, from Notion's Markdown &amp; CSV or HTML export, as tables with typed columns. Formulas and rollups come across as text for now.</p></details>
-  <details><summary>Can my team use it?</summary><p>Not yet. Today it's one person, one password. Multi-user is on the roadmap.</p></details>
+  <details><summary>Does it import my Notion databases?</summary><p>Yes, as tables with typed columns and your views. Notion's export has no formulas, so from a .zip they arrive as values. Importing straight from your Notion account keeps formulas and rollups as live columns.</p></details>
+  <details><summary>Can my team use it?</summary><p>Yes. Turn on accounts in People, invite your team, and share pages as full, edit, comment or view. Comments, @mentions and live editing work for everyone.</p></details>
 </div></section>
 
 <section class="cta"><div class="wrap">
