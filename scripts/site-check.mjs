@@ -11,7 +11,7 @@ import { handleWaitlist } from '../api/_waitlist.js';
 const root = path.resolve('site');
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (shots) fs.mkdirSync(shots, { recursive: true });
-const types = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain' };
+const types = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain', '.mp4': 'video/mp4' };
 // The real waitlist rules run here against an in-memory stand-in for Vercel Blob.
 const kv = new Map();
 const store = { has: async (k) => kv.has(k), add: async (k, v) => { kv.set(k, JSON.stringify(v)); } };
@@ -115,16 +115,26 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
     const det = p.locator('details summary').first();
     if (await det.count()) { await det.click(); if (!(await p.locator('details').first().evaluate((d) => d.open))) fail(`${f}: FAQ didn't open`); await det.click(); }
     // Waitlist form: a real signup is stored once, the success message shows, the hidden honeypot stays hidden.
-    const wl = p.locator('form[data-waitlist]');
-    if (await wl.count()) {
-      if (await p.locator('.hp').evaluate((e) => e.getBoundingClientRect().right > 0)) fail(`${label} ${f}: honeypot field is visible`);
-      const email = `Check+${label}-${f}@Example.com`;
+    const forms = p.locator('form[data-waitlist]');
+    for (let i = 0; i < await forms.count(); i++) {
+      const wl = forms.nth(i);
+      if (await wl.locator('.hp').evaluate((e) => e.getBoundingClientRect().right > 0)) fail(`${label} ${f}: honeypot field is visible`);
+      const want = await wl.locator('input[name=source]').inputValue();
+      if (want !== 'lifetime' && want !== f.replace('.html', '').replace('index', 'home')) fail(`${label} ${f}: form ${i + 1} has source ${want}`);
+      const email = `Check+${label}-${want}-${f}@Example.com`;
       await wl.locator('input[type=email]').fill(email);
       await wl.locator('button').click();
-      await p.locator('.wl-msg.ok').waitFor({ timeout: 5000 }).catch(() => fail(`${label} ${f}: waitlist signup showed no success message`));
+      const msg = wl.locator('xpath=following-sibling::p[1]');
+      await msg.and(p.locator('.wl-msg.ok')).waitFor({ timeout: 5000 }).catch(() => fail(`${label} ${f}: form ${i + 1} showed no success message`));
       const saved = kv.get(email.toLowerCase());
-      if (!saved || JSON.parse(saved).source !== f.replace('.html', '').replace('index', 'home')) fail(`${label} ${f}: waitlist signup not stored right: ${saved}`);
+      if (!saved || JSON.parse(saved).source !== want) fail(`${label} ${f}: form ${i + 1} signup not stored right: ${saved}`);
       if (await wl.locator('input[type=email]').inputValue()) fail(`${label} ${f}: email box not cleared after signup`);
+    }
+    // Hero video plays from the page (file loads, has frames).
+    const vid = p.locator('video');
+    for (let i = 0; i < await vid.count(); i++) {
+      const ok = await vid.nth(i).evaluate((v) => new Promise((r) => { if (v.readyState >= 2) r(v.videoWidth > 0); else { v.addEventListener('loadeddata', () => r(v.videoWidth > 0)); v.addEventListener('error', () => r(false)); setTimeout(() => r(false), 5000); } }));
+      if (!ok) fail(`${label} ${f}: video ${i + 1} didn't load`);
     }
     if (shots) await p.screenshot({ path: path.join(shots, `${label}-${f.replace('.html', '')}.png`), fullPage: true });
     await p.close();

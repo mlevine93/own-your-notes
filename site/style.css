@@ -61,6 +61,7 @@ header nav a.try{color:var(--ink);font-weight:800}
 .frame{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
 .frame .cap{padding:10px 14px;border-top:1px solid var(--line);font-size:14px;font-weight:600;color:var(--ink-2);text-align:left}
 .frame.hero-shot{margin-top:48px;border-color:var(--ink)}
+.frame video{display:block;width:100%;height:auto}
 .phone{max-width:260px;margin:0 auto;border:1px solid var(--line);border-radius:22px;overflow:hidden}
 
 /* Notion vs us */

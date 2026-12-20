@@ -23,9 +23,9 @@
   <p class="pill">Open source · A Notion alternative</p>
   <h1>The notes app that <span class="hl">can't lose</span> your notes.</h1>
   <p class="lede">Every version kept forever. A plain Markdown copy on your own disk. Your Notion workspace moved over in one upload.</p>
-  <div class="btns"><a class="btn main" href="try/">Try it now, no signup</a><a class="btn" href="notion.html">Import from Notion, free</a></div>
+  <div class="btns"><a class="btn main" href="try/">Try it now, no signup</a><a class="btn" href="notion.html">Switch from Notion</a></div>
   <p class="trust">Open source (AGPL-3.0). Runs on your computer or server. No account needed.</p>
-  <figure class="frame hero-shot"><img src="img/board.jpg" alt="Own Your Notes showing a content calendar database as a board with Idea, Drafting and Editing columns" width="2560" height="1600"><figcaption class="cap">A database as a board. Drag cards between columns.</figcaption></figure>
+  <figure class="frame hero-shot"><video src="img/import.mp4" poster="img/import-poster.jpg" width="1200" height="750" autoplay muted loop playsinline aria-label="A Notion export being uploaded, then its Habit Tracker database open as a table"></video><figcaption class="cap">A real Notion export coming across: 8 pages and a 270-row database.</figcaption></figure>
   <p class="caption">Screens show the real app with sample notes.</p>
 </div></section>
 
@@ -52,6 +52,15 @@
     </div>
   </div>
   <p class="small center" style="margin-top:18px">Notion facts from <a href="https://www.notion.com/pricing">Notion pricing</a>, <a href="https://www.notion.com/help/export-your-content">exporting</a> and <a href="https://www.notion.com/help/duplicate-delete-and-restore-content">trash</a> help pages, read December 16, 2026. <a href="notion.html#compare">Full comparison</a></p>
+</div></section>
+
+<section id="changed"><div class="wrap">
+  <h2 class="center">Notion changed the deal this fall.</h2>
+  <div class="versus">
+    <div class="card"><h3>Hit the 5,000-block limit?</h3><p>New one-person free Notion workspaces made since November 23, 2026 stop at 5,000 blocks, and deleting pages doesn't give blocks back. Own Your Notes has no block limits. Run it yourself for free and it holds as much as your disk does.</p><a class="more" href="notion.html">Bring your Notion workspace over</a></div>
+    <div class="card"><h3>AI credits gone too fast?</h3><p>Since October 2026 all Notion AI runs on credits, and the $10 Plus plan only gets a trial. Here you can use your own Claude key and pay Anthropic directly, with no markup. Or connect Claude or ChatGPT and let them work in your notes.</p><a class="more" href="pricing.html">AI on the hosted plan</a></div>
+  </div>
+  <p class="small center" style="margin-top:18px">Notion facts from <a href="https://www.notion.com/help/understanding-block-usage">block usage</a> and <a href="https://www.notion.com/pricing/ai">AI pricing</a> pages, plus the 5,000-block number and start date as reported by <a href="https://matthiasfrank.de/en/notion-updates/notion-free-plan-block-limit-for-one-person-workspaces-and-a-file-storage-limit-on-every-plan/">Matthias Frank</a> and <a href="https://fastcompany.com/91654035/notions-ai-pivot-is-alienating-the-users-who-made-it-popular">Fast Company</a>. Read December 19, 2026.</p>
 </div></section>
 
 <section id="promises"><div class="wrap">
@@ -128,9 +137,23 @@
   <p class="center sub">Every feature, with no limits we add.</p>
   <div class="price">
     <div class="card pick"><h3>Run it yourself</h3><div class="big">Free</div><p>Everything, on your machine. Docker or Node.</p><a class="btn main" href="self-host.html">How to self-host</a></div>
-    <div class="card"><h3>Hosted <span class="tag">Coming soon</span></h3><div class="big">$8<small>/month</small></div><p>Per person, AI included. We run it with off-site backups, and you can still download your Markdown folder any time.</p><a class="btn" href="#waitlist">Join the waitlist</a></div>
+    <div class="card"><h3>Hosted <span class="tag">Coming soon</span></h3><div class="big">$8<small>/month</small></div><p>Per person, AI included. We run it with off-site backups, and you can still download your Markdown folder any time.</p><a class="btn" href="#waitlist">Join the waitlist</a><p class="small" style="margin-top:12px;flex:none">Launch week: <a href="#lifetime">$99 once, for life</a></p></div>
     <div class="card"><h3>Commercial license</h3><div class="big">Ask</div><p>For companies that want to change it and run it without sharing their changes under AGPL.</p><a class="btn" href="pricing.html">Pricing details</a></div>
   </div>
+</div></section>
+
+<section id="lifetime"><div class="wrap intro center-box">
+  <h2>Launch week: hosted for life, $99 once</h2>
+  <p class="muted">For the first 100 people who claim a spot during launch week. Pay once instead of $8 a month: hosted Own Your Notes with off-site backups, for as long as we run it. AI isn't included. Add your own Claude key and pay Anthropic directly, with no markup. If hosted ever closes, you keep your notes as Markdown files plus a database you can run yourself.</p>
+  <form class="wl" action="/api/waitlist" method="post" data-waitlist data-done="Your spot is saved. We'll email you when hosted opens.">
+    <input type="hidden" name="source" value="lifetime">
+    <div class="hp" aria-hidden="true"><label>Company <input name="company" tabindex="-1" autocomplete="off"></label></div>
+    <label class="vh" for="lt-email">Email</label>
+    <input id="lt-email" type="email" name="email" required autocomplete="email" placeholder="you@example.com" maxlength="254">
+    <button class="btn main" type="submit">Claim a lifetime spot</button>
+  </form>
+  <p class="wl-msg" role="status" aria-live="polite"></p>
+  <p class="small muted">No payment today. When hosted opens, spots go in the order they were claimed, and each gets a $99 payment link by email.</p>
 </div></section>
 
 <section id="waitlist"><div class="wrap intro center-box">
@@ -179,7 +202,7 @@ document.querySelectorAll('form[data-waitlist]').forEach((f) => f.addEventListen
   try {
     const r = await fetch(f.action, { method: 'POST', body: new FormData(f) });
     const j = await r.json().catch(() => ({}));
-    if (r.ok && j.ok) { msg.textContent = "You're on the list. Thanks!"; msg.classList.add('ok'); f.reset(); }
+    if (r.ok && j.ok) { msg.textContent = f.dataset.done || "You're on the list. Thanks!"; msg.classList.add('ok'); f.reset(); }
     else { msg.textContent = j.error || 'That didn\'t go through. Try again in a minute.'; msg.classList.add('bad'); }
   } catch { msg.textContent = 'That didn\'t go through. Check your connection and try again.'; msg.classList.add('bad'); }
   btn.disabled = false;
