@@ -54,3 +54,40 @@ test('pick rows to set a property on all or delete them; duplicate a view; freez
   await expect(page.locator('.db-table')).toHaveClass(/freeze/);
   await expect.poll(async () => (await db()).page.views.map((v: any) => !!v.freeze)).toEqual([false, true]);
 });
+
+test('conditional color: rows whose Status is Done turn green; removing the rule clears it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New database' }).click();
+  await page.getByLabel('Page title').fill('Colored deals');
+  await page.getByLabel('Page title').press('Tab');
+  await expect(page.locator('.tree a', { hasText: 'Colored deals' }).first()).toBeVisible();
+  const dbId = page.url().split('/p/')[1];
+  const db = async () => (await (await page.request.get(`/api/databases/${dbId}`)).json()) as any;
+  const status = ((await db()).page.schema as any[]).find((c) => c.type === 'status');
+  const done = status.options[status.options.length - 1] as string;
+  await page.request.post('/api/pages', { data: { parentId: dbId, title: 'Closed deal', props: { [status.id]: done } } });
+  await page.request.post('/api/pages', { data: { parentId: dbId, title: 'Open deal' } });
+  await page.reload();
+  await expect(page.locator('.db-table tbody .title-cell')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'View settings' }).click();
+  await page.getByRole('button', { name: '+ Add color rule' }).click();
+  const rule = page.getByRole('group', { name: 'Color rule 1' });
+  await rule.getByLabel('Color').selectOption({ label: 'Green' });
+  await rule.getByLabel('Filter property').selectOption({ label: status.name });
+  await rule.getByLabel('Filter condition').selectOption('is');
+  await rule.getByLabel('Filter value').selectOption(done);
+  await page.getByRole('button', { name: 'Save' }).click();
+
+  const green = page.locator('.db-table tbody tr.row-tint-green');
+  await expect(green).toHaveCount(1);
+  await expect(green.getByRole('button', { name: `${status.name}: ${done}` })).toBeVisible();
+  expect((await db()).page.views[0].colors).toEqual([{ color: 'green', rule: { col: status.id, op: 'is', value: done } }]);
+
+  await page.reload();
+  await expect(page.locator('.db-table tbody tr.row-tint-green')).toHaveCount(1);
+  await page.getByRole('button', { name: 'View settings' }).click();
+  await page.getByRole('group', { name: 'Color rule 1' }).getByLabel('Remove filter rule').click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.locator('.db-table tbody tr[class*="row-tint-"]')).toHaveCount(0);
+});

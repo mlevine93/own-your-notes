@@ -945,3 +945,17 @@ td.cell-here { outline: 2px solid var(--here); outline-offset: -2px; position: r
 .menu-font.font-mono span { font-family: var(--font); }
 .doc.font-serif .title-input, .doc.font-mono .title-input, .doc.font-serif .bn-editor, .doc.font-mono .bn-editor { font-family: var(--font) !important; }
 .doc.small-text .bn-editor { font-size: 14px; }
+
+/* Conditional row colors (table view settings). Light tints like callouts; quiet in dark mode. */
+.row-tint-gray { --tint: #f1f1ef; } .row-tint-brown { --tint: #f4eeea; } .row-tint-orange { --tint: #fbecdd; }
+.row-tint-yellow { --tint: #fbf3dc; } .row-tint-green { --tint: #edf3ec; } .row-tint-blue { --tint: #e7f3f8; }
+.row-tint-purple { --tint: #f6f3f9; } .row-tint-pink { --tint: #faf1f5; } .row-tint-red { --tint: #fdebec; }
+:root[data-theme="dark"] .row-tint-gray { --tint: #2a2f35; } :root[data-theme="dark"] .row-tint-brown { --tint: #33291f; }
+:root[data-theme="dark"] .row-tint-orange { --tint: #3a2a1c; } :root[data-theme="dark"] .row-tint-yellow { --tint: #393218; }
+:root[data-theme="dark"] .row-tint-green { --tint: #1e3326; } :root[data-theme="dark"] .row-tint-blue { --tint: #1a2f3a; }
+:root[data-theme="dark"] .row-tint-purple { --tint: #2c2538; } :root[data-theme="dark"] .row-tint-pink { --tint: #3a2230; }
+:root[data-theme="dark"] .row-tint-red { --tint: #3d2222; }
+.db-table tr[class*="row-tint-"] td { background: var(--tint); }
+.tint-pick { width: auto; background: var(--tint, var(--surface)); }
+.color-rules { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 8px; }
+.color-rule { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

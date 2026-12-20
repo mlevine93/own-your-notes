@@ -140,7 +140,12 @@ export type View = {
   placeCol?: string;
   /** table: the first column stays in place when scrolling sideways */
   freeze?: boolean;
+  /** table: conditional colors, first matching rule wins (Notion's "Conditional color") */
+  colors?: ColorRule[];
 };
+export const TINTS = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'] as const;
+export type Tint = (typeof TINTS)[number];
+export type ColorRule = { rule: FilterRule; color: Tint };
 
 export type DbRow = {
   id: string;
@@ -777,6 +782,31 @@ function matchRule(rule: FilterRule, col: Column, v: unknown, kind: Kind, now: D
 const isGroup = (x: FilterRule | FilterGroup): x is FilterGroup => 'rules' in x;
 
 /** Rows that pass a view's quick search and property filters, sorted by its sorts. */
+/** Whether a row passes a filter group (as a view's filter would show it). */
+export function rowMatches(db: DbInfo, comp: Computer, g: FilterGroup, r: DbRow, now = new Date(), kinds?: Map<string, Kind>): boolean {
+  const results = g.rules.map((x) => {
+    if (isGroup(x)) return x.rules.length ? rowMatches(db, comp, x, r, now, kinds) : true;
+    const col = db.schema.find((c) => c.id === x.col);
+    if (!col) return true;
+    if (isPersonCol(col) && x.value === ME && (x.op === 'contains' || x.op === 'not_contains')) {
+      // "Me" means whoever is looking, so one saved view shows each person their own rows.
+      const has = !!comp.me && asList(comp.value(r.id, col)).includes(USER_PREFIX + comp.me);
+      return x.op === 'contains' ? has : !has;
+    }
+    return matchRule(x, col, comp.display(col, comp.value(r.id, col)), kinds?.get(col.id) ?? kindOf(col, comp, db), now);
+  });
+  return g.mode === 'or' ? results.some(Boolean) : results.every(Boolean);
+}
+
+/** A table row's color: the first conditional color rule it matches (a rule on a removed property never matches). */
+export function rowTint(db: DbInfo, comp: Computer, colors: ColorRule[] | undefined, r: DbRow, now = new Date()): Tint | null {
+  for (const c of colors ?? []) {
+    if (!TINTS.includes(c.color) || !db.schema.some((col) => col.id === c.rule.col)) continue;
+    if (rowMatches(db, comp, { mode: 'and', rules: [c.rule] }, r, now)) return c.color;
+  }
+  return null;
+}
+
 export function applyView(db: DbInfo, comp: Computer, view: Partial<View>, now = new Date()): DbRow[] {
   const kinds = new Map(db.schema.map((c) => [c.id, kindOf(c, comp, db)]));
   let rows = db.rows;
@@ -785,23 +815,7 @@ export function applyView(db: DbInfo, comp: Computer, view: Partial<View>, now =
     rows = rows.filter((r) => r.title.toLowerCase().includes(q) || db.schema.some((c) => c.type !== 'title' && cellText(c, comp.display(c, comp.value(r.id, c))).toLowerCase().includes(q)));
   }
   const where = view.where;
-  if (where && where.rules.length) {
-    const test = (g: FilterGroup, r: DbRow): boolean => {
-      const results = g.rules.map((x) => {
-        if (isGroup(x)) return x.rules.length ? test(x, r) : true;
-        const col = db.schema.find((c) => c.id === x.col);
-        if (!col) return true;
-        if (isPersonCol(col) && x.value === ME && (x.op === 'contains' || x.op === 'not_contains')) {
-          // "Me" means whoever is looking, so one saved view shows each person their own rows.
-          const has = !!comp.me && asList(comp.value(r.id, col)).includes(USER_PREFIX + comp.me);
-          return x.op === 'contains' ? has : !has;
-        }
-        return matchRule(x, col, comp.display(col, comp.value(r.id, col)), kinds.get(col.id)!, now);
-      });
-      return g.mode === 'or' ? results.some(Boolean) : results.every(Boolean);
-    };
-    rows = rows.filter((r) => test(where, r));
-  }
+  if (where && where.rules.length) rows = rows.filter((r) => rowMatches(db, comp, where, r, now, kinds));
   const sorts = view.sorts?.length ? view.sorts : view.sort ? [view.sort] : [];
   if (sorts.length) {
     const cols = sorts.map((s) => ({ s, col: db.schema.find((c) => c.id === s.col) })).filter((x) => x.col);

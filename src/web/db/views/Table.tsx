@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { api } from '../../api';
-import { ROLLUP_FNS, aggregate, groupRows, groupable, isComputed, kindOf, NO_VALUE, nestRows, subItemsCol, type Column, type Kind, type RollupFn } from '../../../shared/dbcore';
+import { ROLLUP_FNS, aggregate, groupRows, groupable, isComputed, kindOf, NO_VALUE, nestRows, subItemsCol, rowTint, type Column, type Kind, type RollupFn } from '../../../shared/dbcore';
 import { open, shownCols, type Row, type ViewProps } from '../shared';
 import { Cell, CellInput } from '../cells';
 import { calcFns, calcText } from '../FilterBar';
@@ -65,6 +65,15 @@ export function TableView({ dbId, schema, rows, view, db, patchView, onEditCol, 
     else n.delete(id);
     return n;
   });
+  // Conditional color: worked out once per change, not per render of each row.
+  const tints = useMemo(() => {
+    const m = new Map<string, string>();
+    if (view.colors?.length) for (const r of rows) {
+      const t = rowTint(db, comp, view.colors, r);
+      if (t) m.set(r.id, t);
+    }
+    return m;
+  }, [view.colors, rows, db, comp]);
   // Sub-items: rows nest under their "Parent item" (tables that aren't grouped).
   const parentCol = subItemsCol(schema, dbId);
   const nest = useMemo(() => (parentCol ? nestRows(rows, parentCol.id) : null), [parentCol, rows]);
@@ -93,7 +102,7 @@ export function TableView({ dbId, schema, rows, view, db, patchView, onEditCol, 
     return out;
   };
   const rowEl = (r: Row, depth = 0, sub?: { count: number; open: boolean }) => (
-    <tr key={r.id} className={depth ? 'sub-row' : undefined}>
+    <tr key={r.id} className={[depth ? 'sub-row' : '', tints.get(r.id) ? `row-tint-${tints.get(r.id)}` : ''].filter(Boolean).join(' ') || undefined}>
       {cols.map((c) => {
         const who = here.get(`${r.id}:${c.id}`);
         return (
