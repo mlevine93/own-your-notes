@@ -28,9 +28,23 @@
 <section><div class="wrap">
   <div class="price">
     <div class="card pick"><h3>Run it yourself</h3><div class="big">Free</div><p class="muted">Every feature, on your computer or server. Docker or Node. No account, no limits we add.</p><a class="btn main" href="self-host.html" style="width:100%">How to self-host</a></div>
-    <div class="card"><h3>Hosted <span class="tag">Coming soon</span></h3><div class="big">$8<small>/month</small></div><p class="muted">Per person, or $80 a year. We run it for you with off-site backups, AI included, and you can still download your Markdown folder any time.</p><a class="btn" href="#waitlist" style="width:100%">Join the waitlist</a></div>
+    <div class="card"><h3>Hosted <span class="tag">Coming soon</span></h3><div class="big">$8<small>/month</small></div><p class="muted">Per person, or $80 a year. We run it for you with off-site backups, AI included, and you can still download your Markdown folder any time.</p><a class="btn" href="#waitlist" style="width:100%">Join the waitlist</a><p class="small" style="margin-top:12px;flex:none">Launch week: <a href="#lifetime">$99 once, for life</a></p></div>
     <div class="card"><h3>Commercial license</h3><div class="big">Ask</div><p class="muted">For companies that want to change the code and run or sell it without sharing their changes under the AGPL.</p><a class="btn" href="https://macklevine.co" style="width:100%">Get in touch</a></div>
   </div>
+</div></section>
+
+<section id="lifetime"><div class="wrap intro center-box">
+  <h2>Launch week: hosted for life, $99 once</h2>
+  <p class="muted">For the first 100 people who claim a spot during launch week. Pay once instead of $8 a month: hosted Own Your Notes with off-site backups, for as long as we run it. AI isn't included. Add your own Claude key and pay Anthropic directly, with no markup. Includes 10 GB of uploaded files. If hosted ever closes, you keep your notes as Markdown files plus a database you can run yourself.</p>
+  <form class="wl" action="/api/waitlist" method="post" data-waitlist data-done="Your spot is saved. We'll email you when hosted opens.">
+    <input type="hidden" name="source" value="lifetime">
+    <div class="hp" aria-hidden="true"><label>Company <input name="company" tabindex="-1" autocomplete="off"></label></div>
+    <label class="vh" for="lt-email">Email</label>
+    <input id="lt-email" type="email" name="email" required autocomplete="email" placeholder="you@example.com" maxlength="254">
+    <button class="btn main" type="submit">Claim a lifetime spot</button>
+  </form>
+  <p class="wl-msg" role="status" aria-live="polite"></p>
+  <p class="small muted">No payment today. When hosted opens, spots go in the order they were claimed, and each gets a $99 payment link by email.</p>
 </div></section>
 
 <section id="waitlist"><div class="wrap intro center-box">
@@ -54,6 +68,8 @@
     <tbody>
       <tr><td data-l="Plan">Free</td><td data-l="Notion">Free plan, 7 days of page history <a href="https://www.notion.com/pricing">source</a></td><td data-l="Own Your Notes">Self-host: every feature, every version kept</td></tr>
       <tr><td data-l="Plan">Paid</td><td data-l="Notion">Plus $10, Business $20 per seat per month <a href="https://www.notion.com/pricing">source</a></td><td data-l="Own Your Notes">Hosted: $8 per person per month, AI included (coming soon)</td></tr>
+      <tr><td data-l="Plan">Limits</td><td data-l="Notion">New one-person free workspaces stop at 5,000 blocks <a href="https://www.notion.com/help/understanding-block-usage">source</a></td><td data-l="Own Your Notes">No block limits</td></tr>
+      <tr><td data-l="Plan">AI</td><td data-l="Notion">Credits. Plus gets a trial, Business gets a monthly amount per seat <a href="https://www.notion.com/pricing/ai">source</a></td><td data-l="Own Your Notes">Hosted (coming soon): included with a monthly allowance. Self-host: your own Claude key, no markup</td></tr>
       <tr><td data-l="Plan">Run it yourself</td><td data-l="Notion">Not possible</td><td data-l="Own Your Notes">Free</td></tr>
     </tbody>
   </table></div>
@@ -82,7 +98,7 @@ document.querySelectorAll('form[data-waitlist]').forEach((f) => f.addEventListen
   try {
     const r = await fetch(f.action, { method: 'POST', body: new FormData(f) });
     const j = await r.json().catch(() => ({}));
-    if (r.ok && j.ok) { msg.textContent = "You're on the list. Thanks!"; msg.classList.add('ok'); f.reset(); }
+    if (r.ok && j.ok) { msg.textContent = f.dataset.done || "You're on the list. Thanks!"; msg.classList.add('ok'); f.reset(); }
     else { msg.textContent = j.error || 'That didn\'t go through. Try again in a minute.'; msg.classList.add('bad'); }
   } catch { msg.textContent = 'That didn\'t go through. Check your connection and try again.'; msg.classList.add('bad'); }
   btn.disabled = false;
