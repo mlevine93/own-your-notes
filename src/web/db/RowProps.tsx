@@ -6,8 +6,10 @@ import { Computer, type Column, type DbInfo } from '../../shared/dbcore';
 import { Cell } from './cells';
 import type { Row } from './shared';
 
-export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange, threads, onComment, onOpenThread }: {
+export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange, threads, onComment, onOpenThread, isTemplate }: {
   rowId: string;
+  /** The page is one of the database's templates (not a row): its values are what new rows start with. */
+  isTemplate?: boolean;
   dbId: string;
   /** The row page's comment threads: ones on a property show next to it. */
   threads?: Thread[];
@@ -29,7 +31,7 @@ export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange, threads, o
 
   const load = () =>
     api
-      .database(dbId)
+      .database(dbId, isTemplate ? rowId : undefined)
       .then((d) => {
         setSchema(d.page.schema ?? []);
         setRows(d.rows);

@@ -6,6 +6,7 @@
 // downloaded as they are seen), then write it all in one go with ids decided up front, so links
 // between pages, mentions and database relations all point at the right new pages.
 // Rule, as with the zip import: anything that can't be converted is kept as text, never dropped.
+import { embedTarget, siteOf } from '../../shared/embed.js';
 import { Client, isFullBlock, isFullPage, isFullDataSource, APIResponseError } from '@notionhq/client';
 import type { Store, Column, PropValue, View } from '../store.js';
 import { Files } from '../files.js';
@@ -761,7 +762,7 @@ export class NotionApiImporter {
       case 'heading_2':
       case 'heading_3':
       case 'heading_4':
-        return text('heading', { level: Math.min(3, Number(b.type.slice(-1))), ...(d.is_toggleable ? { isToggleable: true } : {}) })();
+        return text('heading', { level: Number(b.type.slice(-1)), ...(d.is_toggleable ? { isToggleable: true } : {}) })();
       case 'bulleted_list_item':
         return text('bulletListItem')();
       case 'numbered_list_item':
@@ -786,16 +787,21 @@ export class NotionApiImporter {
       case 'image':
         return media('image');
       case 'video':
+        // A YouTube or Vimeo link plays as an embed; an uploaded video stays a video.
+        if (d.type === 'external' && d.external?.url && embedTarget(d.external.url)?.ratio) return [{ type: 'embed', props: { url: d.external.url, caption: plain(d.caption), height: 0 }, children: [] } as Block];
         return media('video');
       case 'audio':
         return media('audio');
       case 'pdf':
       case 'file':
         return media('file');
+      // Notion's API gives a bookmark's address only: the card shows it until someone presses Refresh
+      // (the import doesn't visit every linked site).
       case 'bookmark':
-      case 'embed':
       case 'link_preview':
-        return linkLine(d.url, plain(d.caption));
+        return d.url ? [{ type: 'bookmark', props: { url: d.url, title: plain(d.caption), description: '', image: '', site: siteOf(d.url) }, children: [] } as Block] : [];
+      case 'embed':
+        return d.url && embedTarget(d.url) ? [{ type: 'embed', props: { url: d.url, caption: plain(d.caption), height: 0 }, children: [] } as Block] : linkLine(d.url, plain(d.caption));
       case 'child_page':
         await this.readPage(b.id, page.id);
         return mentionLine(b.id, d.title ?? '');
@@ -884,6 +890,15 @@ export class NotionApiImporter {
         const id = t.mention.page?.id ?? t.mention.database?.id;
         out.push({ type: 'mention', props: { pageId: this.idFor(id), title: t.plain_text ?? '' } });
         continue;
+      }
+      // A date ("@December 24, 2026 3:30 PM") stays a date chip, at the day and time as written.
+      // The API doesn't say whether it was a reminder, so it comes in as a plain date.
+      if (t.type === 'mention' && t.mention?.type === 'date' && typeof t.mention.date?.start === 'string') {
+        const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}))?/.exec(t.mention.date.start);
+        if (m) {
+          out.push({ type: 'datemention', props: { date: m[1], time: m[2] ?? '', remind: false, at: 0, by: '', rid: '' } });
+          continue;
+        }
       }
       if (t.type === 'equation') {
         out.push({ type: 'math', props: { latex: t.equation?.expression ?? t.plain_text ?? '' } });

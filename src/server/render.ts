@@ -46,7 +46,8 @@ export function layout(store: Store): Map<string, string> {
   const byParent = new Map<string | null, PageRow[]>();
   for (const r of rows) {
     const special = !r.parent_id && (r.template ? 'template' : r.kind === 'synced' ? 'synced' : null);
-    const k = special ? `@${special}` : r.parent_id ?? null;
+    // A database's templates go in a _templates folder inside the database's folder, apart from its rows.
+    const k = special ? `@${special}` : r.template && r.parent_id ? `@tpl:${r.parent_id}` : r.parent_id ?? null;
     if (!byParent.has(k)) byParent.set(k, []);
     byParent.get(k)!.push(r);
   }
@@ -61,6 +62,7 @@ export function layout(store: Store): Map<string, string> {
       const p = prefix ? `${prefix}/${name}` : name;
       out.set(r.id, p);
       walk(r.id, p);
+      if (byParent.has(`@tpl:${r.id}`)) walk(`@tpl:${r.id}`, `${p}/_templates`);
     }
   };
   walk(null, '');

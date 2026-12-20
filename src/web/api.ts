@@ -53,7 +53,11 @@ export const currentWs = {
   get: () => localStorage.getItem('oyn:ws'),
   set: (id: string | null) => (id ? localStorage.setItem('oyn:ws', id) : localStorage.removeItem('oyn:ws')),
 };
-import type { Column, View, DbInfo } from '../shared/dbcore';
+import type { Column, View, DbInfo, PageStyle } from '../shared/dbcore';
+import type { Repeat } from '../shared/repeat';
+export type { Repeat };
+/** A database template (a page inside the database that new rows can start from). */
+export type RowTemplate = { id: string; title: string; icon: string | null; isDefault: boolean; repeat: Repeat | null; nextAt: number | null };
 export type { Column, View, DbInfo };
 export type DbRowFull = { id: string; title: string; icon?: string | null; cover?: string | null; props: Record<string, any>; head_rev: number; position: number; created_at: number; updated_at: number; created_by?: string | null; edited_by?: string | null };
 export type Page = {
@@ -69,6 +73,10 @@ export type Page = {
   schema: Column[] | null;
   views?: View[] | null;
   template?: number;
+  /** 1: Lock page is on: shown read-only until someone who can edit unlocks it */
+  locked?: number;
+  /** font, small text, full width (null: defaults) */
+  style?: PageStyle | null;
   deleted_at?: number | null;
   created_by?: string | null;
   edited_by?: string | null;
@@ -98,7 +106,7 @@ export type Thread = {
 export type ThreadList = { threads: Thread[]; people: Record<string, PersonInfo>; me: string; role: 'view' | 'comment' | 'edit' | 'full' };
 export type InboxItem = {
   id: string;
-  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted' | 'assigned' | 'button' | 'edit';
+  kind: 'mention' | 'comment_mention' | 'reply' | 'access_request' | 'access_granted' | 'assigned' | 'button' | 'edit' | 'reminder' | 'automation';
   pageId: string;
   pageTitle: string;
   pageIcon: string | null;
@@ -169,6 +177,13 @@ export type Session = {
   map?: { tiles: string | null; attribution: string };
 };
 
+export type Automation = AutomationInput & { id: string; dbId: string; createdBy: string; nextAt: number | null; runs: { at: number; ok: boolean; pageId: string | null; detail: string }[] };
+export type { AutomationInput, AutoAction, AutoTrigger } from '../shared/automation';
+import type { AutomationInput } from '../shared/automation';
+import type { FormInput } from '../shared/form';
+export type { FormInput, FormQuestion } from '../shared/form';
+export type DbForm = FormInput & { id: string; dbId: string; token: string; responses: number };
+
 export const api = {
   session: () => req<Session>('GET', '/api/session'),
   buttonNotify: (rowId: string, button: string, action: number) => req<{ told: number }>('POST', `/api/pages/${rowId}/notify`, { button, action }),
@@ -215,7 +230,7 @@ export const api = {
   pageFresh: (id: string) => req<Page>('GET', `/api/pages/${id}?fresh=1`),
   pageCopy: (id: string) => req<Page>('GET', `/api/pages/${id}?copy=1`),
   backlinks: (id: string) => req<{ id: string; title: string; kind: string }[]>('GET', `/api/pages/${id}/backlinks`),
-  create: (b: { id?: string; section?: 'workspace' | 'private' | `team:${string}`; parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean; starter?: boolean }) => req<Page>('POST', '/api/pages', b),
+  create: (b: { id?: string; section?: 'workspace' | 'private' | `team:${string}`; parentId?: string | null; title?: string; kind?: 'page' | 'database' | 'synced'; props?: any; template?: boolean; starter?: boolean; templateId?: string; blank?: boolean }) => req<Page>('POST', '/api/pages', b),
   save: (id: string, b: { baseRev: number; title?: string; content?: any[]; props?: any; clientId: string }, keepalive = false) =>
     req<{ ok: true; rev: number }>('PUT', `/api/pages/${id}`, b, { keepalive }),
   patch: (id: string, b: { title?: string; props?: any; icon?: string | null; cover?: string | null }, keepalive = false) =>
@@ -224,6 +239,7 @@ export const api = {
   /** Put a page under parentId, just above `before` (null = at the end). */
   place: (id: string, parentId: string | null, before: string | null) => req('POST', `/api/pages/${id}/move`, { parentId, before }),
   duplicate: (id: string, opts: { asTemplate?: boolean; parentId?: string | null } = {}) => req<Page>('POST', `/api/pages/${id}/duplicate`, opts),
+  linkPreview: (url: string) => req<{ url: string; title: string; description: string; image: string; site: string }>('POST', '/api/link-preview', { url }),
   synced: () => req<{ id: string; preview: string; updated_at: number; usedIn: { id: string; title: string }[] }[]>('GET', '/api/synced'),
   templates: () => req<{ id: string; title: string; icon: string | null; updated_at: number }[]>('GET', '/api/templates'),
   applyTemplate: (id: string, templateId: string) => req('POST', `/api/pages/${id}/apply-template`, { templateId }),
@@ -234,6 +250,8 @@ export const api = {
   checkDomain: (id: string) => req<PublishStatus>('POST', `/api/pages/${id}/publish/domain/check`),
   removeDomain: (id: string) => req<PublishStatus>('DELETE', `/api/pages/${id}/publish/domain`),
   favorite: (id: string, on: boolean) => req('POST', `/api/pages/${id}/favorite`, { on }),
+  setStyle: (id: string, style: PageStyle | null) => req<{ style: PageStyle | null }>('PUT', `/api/pages/${id}/style`, { style }),
+  lock: (id: string, locked: boolean) => req<{ locked: boolean }>('PUT', `/api/pages/${id}/lock`, { locked }),
   trash: (id: string) => req('DELETE', `/api/pages/${id}`),
   restore: (id: string) => req('POST', `/api/pages/${id}/restore`),
   history: (id: string) => req<any[]>('GET', `/api/pages/${id}/history`),
@@ -243,7 +261,22 @@ export const api = {
   trashList: () => req<any[]>('GET', '/api/trash'),
   emptyTrash: (ids?: string[]) => req<{ deleted: number }>('POST', '/api/trash/empty', { confirm: 'DELETE', ids }),
   search: (q: string) => req<{ id: string; title: string; kind: string; snippet: string }[]>('GET', `/api/search?q=${encodeURIComponent(q)}`),
-  database: (id: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[]; comments?: CellComments }>('GET', `/api/databases/${id}`),
+  dbStamp: (id: string) => req<{ stamp: string }>('GET', `/api/databases/${id}/stamp`),
+  database: (id: string, template?: string) => req<{ page: Page; rows: DbRowFull[]; related: DbInfo[]; comments?: CellComments }>('GET', `/api/databases/${id}${template ? `?template=${encodeURIComponent(template)}` : ''}`),
+  forms: (dbId: string) => req<DbForm[]>('GET', `/api/databases/${dbId}/forms`),
+  addForm: (dbId: string, f: FormInput) => req<DbForm>('POST', `/api/databases/${dbId}/forms`, f),
+  saveForm: (dbId: string, id: string, f: FormInput) => req<DbForm>('PUT', `/api/databases/${dbId}/forms/${id}`, f),
+  newFormLink: (dbId: string, id: string) => req<DbForm>('POST', `/api/databases/${dbId}/forms/${id}/new-link`),
+  deleteForm: (dbId: string, id: string) => req('DELETE', `/api/databases/${dbId}/forms/${id}`),
+  automations: (dbId: string) => req<Automation[]>('GET', `/api/databases/${dbId}/automations`),
+  addAutomation: (dbId: string, a: AutomationInput) => req<Automation>('POST', `/api/databases/${dbId}/automations`, a),
+  saveAutomation: (dbId: string, id: string, a: AutomationInput) => req<Automation>('PUT', `/api/databases/${dbId}/automations/${id}`, a),
+  deleteAutomation: (dbId: string, id: string) => req('DELETE', `/api/databases/${dbId}/automations/${id}`),
+  runAutomation: (dbId: string, id: string, rowId?: string) => req<Automation>('POST', `/api/databases/${dbId}/automations/${id}/run`, { rowId }),
+  rowTemplates: (dbId: string) => req<RowTemplate[]>('GET', `/api/databases/${dbId}/templates`),
+  addRowTemplate: (dbId: string, title = '') => req<Page>('POST', `/api/databases/${dbId}/templates`, { title }),
+  setDefaultTemplate: (dbId: string, templateId: string | null) => req<RowTemplate[]>('PUT', `/api/databases/${dbId}/templates/default`, { templateId }),
+  setTemplateRepeat: (dbId: string, templateId: string, repeat: Repeat | null) => req<RowTemplate[]>('PUT', `/api/databases/${dbId}/templates/${templateId}/repeat`, { repeat }),
   setSchema: (id: string, schema: Column[]) => req('PUT', `/api/databases/${id}/schema`, { schema }),
   setViews: (id: string, views: View[], keepalive = false) => req('PUT', `/api/databases/${id}/views`, { views }, { keepalive }),
   status: () => req<any>('GET', '/api/status'),

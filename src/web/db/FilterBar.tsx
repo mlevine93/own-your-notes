@@ -90,7 +90,7 @@ export function calcText(fn: RollupFn, v: unknown, col: Column): string {
 
 /* ---------- builder ---------- */
 
-type Ctx = { schema: Column[]; kindOfCol: (c: Column) => Kind };
+export type Ctx = { schema: Column[]; kindOfCol: (c: Column) => Kind };
 
 export function FilterBar({ schema, kindOfCol, where, onChange, onClose }: Ctx & {
   where: FilterGroup | null | undefined;
@@ -149,7 +149,7 @@ function GroupEditor({ group, depth, onChange, onRemove, ctx }: {
   );
 }
 
-function RuleEditor({ rule, ctx, onChange, onRemove }: { rule: FilterRule; ctx: Ctx; onChange: (r: FilterRule, wait?: number) => void; onRemove: () => void }) {
+export function RuleEditor({ rule, ctx, onChange, onRemove }: { rule: FilterRule; ctx: Ctx; onChange: (r: FilterRule, wait?: number) => void; onRemove: () => void }) {
   const col = ctx.schema.find((c) => c.id === rule.col);
   const kind = col ? ctx.kindOfCol(col) : 'text';
   const ops = col ? opsFor(col, kind) : [];

@@ -20,8 +20,11 @@ import { FilterBar, FilterChips, countRules } from './FilterBar';
 import { SortMenu } from './SortMenu';
 import { uuid } from '../uuid';
 import { PropertiesMenu, GroupControl } from './PropertiesMenu';
-import { kindOf } from '../../shared/dbcore';
+import { TemplatesMenu } from './TemplatesMenu';
+import { AutomationsMenu } from './AutomationsMenu';
+import { FormsMenu } from './FormsMenu';
 import { DEMO } from '../demo';
+import { kindOf, subItemsCol } from '../../shared/dbcore';
 import { keepDatabase, keptDatabase, unreachable, type DbCopy } from '../offline';
 import { queueRowEdit, sendRowEdit, waitingRows, dropRowEdit, queueRowAdd, waitingAdds } from './rowqueue';
 
@@ -52,8 +55,8 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
   const [fillCol, setFillCol] = useState<Column | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   /** the toolbar panel that is open: filters, sorts or properties */
-  const [panel, setPanel] = useState<'filter' | 'sort' | 'props' | null>(null);
-  const togglePanel = (p: 'filter' | 'sort' | 'props') => setPanel((cur) => (cur === p ? null : p));
+  const [panel, setPanel] = useState<'filter' | 'sort' | 'props' | 'templates' | 'automations' | 'forms' | null>(null);
+  const togglePanel = (p: 'filter' | 'sort' | 'props' | 'templates' | 'automations' | 'forms') => setPanel((cur) => (cur === p ? null : p));
 
   const fail = (e: unknown) =>
     setErr(unreachable(e) ? 'Can’t reach the server, so that change wasn’t saved. With no connection you can change values in rows; new rows, properties and views need the connection.' : (e as Error).message);
@@ -199,6 +202,46 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [offline, id]);
 
+  // Rows added or changed elsewhere (another person, a form answer, an automation, the API) show up
+  // without reopening: ask the server for a small fingerprint every 10 s while the tab is visible,
+  // and reload only when it moved and nothing is being typed or waiting to be sent here.
+  const loadRef = useRef(load);
+  loadRef.current = load;
+  useEffect(() => {
+    if (DEMO || offline) return;
+    let last: string | null = null;
+    let busy = false;
+    const typing = () => {
+      const a = document.activeElement as HTMLElement | null;
+      return !!a && !!a.closest('.db') && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+    };
+    const check = async () => {
+      if (busy || document.visibilityState !== 'visible') return;
+      busy = true;
+      try {
+        const { stamp } = await api.dbStamp(id);
+        if (last !== null && stamp !== last && !typing() && !waitingRows(id).size && !waitingAdds(id).length) {
+          await loadRef.current();
+          last = stamp;
+        } else if (last === null) last = stamp;
+      } catch {
+        // No connection: the next try, or the offline copy, takes over.
+      } finally {
+        busy = false;
+      }
+    };
+    void check();
+    const t = window.setInterval(() => void check(), 10_000);
+    const onShow = () => void check();
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('focus', onShow);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', onShow);
+      window.removeEventListener('focus', onShow);
+    };
+  }, [id, offline]);
+
   const fresh = useRef(new Set<string>());
   const addRow: AddRow = async (props = {}) => {
     // With no connection the row is made here first and sent when the connection is back.
@@ -219,7 +262,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
     try {
       const p = await api.create({ parentId: id, title: '', props });
       fresh.current.add(p.id);
-      setRows((rs) => [...rs, { id: p.id, title: '', props: p.props ?? props, head_rev: p.head_rev, position: 0, created_at: p.created_at, updated_at: p.updated_at, created_by: p.created_by, edited_by: p.edited_by }]);
+      setRows((rs) => [...rs, { id: p.id, title: p.title ?? '', props: p.props ?? props, head_rev: p.head_rev, position: 0, created_at: p.created_at, updated_at: p.updated_at, created_by: p.created_by, edited_by: p.edited_by }]);
       // Two-way relations may have changed rows in other databases.
       if (Object.keys(props).length) void load();
       onTreeChange();
@@ -318,6 +361,21 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
             </button>
           </>
         )}
+        {!offline && (
+          <button className={panel === 'templates' ? 'btn-quiet tb-btn on' : 'btn-quiet tb-btn'} aria-expanded={panel === 'templates'} onClick={() => togglePanel('templates')}>
+            Templates
+          </button>
+        )}
+        {!offline && !DEMO && (
+          <button className={panel === 'automations' ? 'btn-quiet tb-btn on' : 'btn-quiet tb-btn'} aria-expanded={panel === 'automations'} onClick={() => togglePanel('automations')}>
+            ⚡ Automations
+          </button>
+        )}
+        {!offline && !DEMO && (
+          <button className={panel === 'forms' ? 'btn-quiet tb-btn on' : 'btn-quiet tb-btn'} aria-expanded={panel === 'forms'} onClick={() => togglePanel('forms')}>
+            Forms
+          </button>
+        )}
         <button className="btn-secondary" onClick={() => setEditCol({ id: newId('c'), name: '', type: 'text' })}>Add column</button>
         {view && <button className="btn-quiet" onClick={() => setEditView(view)}>View settings</button>}
         {view && panel !== 'filter' && (
@@ -329,8 +387,25 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
         {view && panel === 'sort' && (
           <SortMenu schema={schema} sorts={view.sorts?.length ? view.sorts : view.sort ? [view.sort] : []} onChange={(s) => patchView({ sorts: s, sort: null })} onClose={() => setPanel(null)} />
         )}
+        {panel === 'forms' && <FormsMenu dbId={id} dbTitle={title} schema={schema} onClose={() => setPanel(null)} />}
+        {panel === 'automations' && <AutomationsMenu dbId={id} schema={schema} tree={tree} onClose={() => setPanel(null)} onRan={() => { void load(); onTreeChange(); }} />}
+        {panel === 'templates' && <TemplatesMenu dbId={id} schema={schema} onClose={() => setPanel(null)} onMade={() => { void load(); onTreeChange(); }} />}
         {view && panel === 'props' && (
-          <PropertiesMenu schema={schema} hidden={view.hidden ?? []} onChange={(h) => patchView({ hidden: h })} onClose={() => setPanel(null)} />
+          <PropertiesMenu
+            schema={schema}
+            hidden={view.hidden ?? []}
+            onChange={(h) => patchView({ hidden: h })}
+            onClose={() => setPanel(null)}
+            subItems={!!subItemsCol(schema, id)}
+            onSubItems={offline ? undefined : (on) => {
+              if (!on) return void saveSchema(schema.map(({ subItems: _s, ...c }) => c));
+              // Turned on before: the same pair of properties comes back, with its values.
+              const again = schema.find((c) => c.type === 'relation' && c.relation === id && c.backCol && c.name === 'Parent item');
+              void saveSchema(again
+                ? schema.map((c) => (c.id === again.id ? { ...c, subItems: true } : c))
+                : [...schema, { id: newId('c'), name: 'Parent item', type: 'relation', relation: id, twoWay: true, backName: 'Sub-items', subItems: true }]);
+            }}
+          />
         )}
       </div>
       {offline && <div className="notice db-offline" role="status">{offline}</div>}
@@ -373,6 +448,14 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
           onClose={() => setEditView(null)}
           onSave={(v) => {
             saveViews(views.map((x) => (x.id === v.id ? v : x)));
+            setEditView(null);
+          }}
+          onDuplicate={(v) => {
+            // A copy with every setting (filters, sorts, grouping, hidden columns), placed right after it.
+            const copy: View = { ...structuredClone(v), id: newId('v'), name: `${v.name} (copy)` };
+            const i = views.findIndex((x) => x.id === v.id);
+            saveViews([...views.slice(0, i + 1), copy, ...views.slice(i + 1)]);
+            setViewId(copy.id);
             setEditView(null);
           }}
           onRemove={(v) => {

@@ -496,7 +496,23 @@ export class Comments {
     return told;
   }
 
-  /** This person's inbox, newest first: only pages they can still open. */
+  /**
+   * Send every reminder that is due to the inbox of each person it is for who can still open the page.
+   * Each reminder is claimed first, so two runs never send it twice. Returns how many notices went out.
+   */
+  sendReminders(now = this.now()) {
+    let n = 0;
+    for (const r of this.store.dueReminders(now)) {
+      if (!this.store.claimReminder(r.id)) continue;
+      for (const uid of JSON.parse(r.users) as string[]) {
+        if (!this.canSee(uid, r.page_id)) continue;
+        this.add(uid, { kind: 'reminder', pageId: r.page_id, actorId: null, snippet: r.label });
+        n++;
+      }
+    }
+    return n;
+  }
+
   /** Words for one kind of notice, as in "Ana mentioned you in Plan". */
   static what(kind: string): string {
     return (
@@ -508,6 +524,8 @@ export class Comments {
         access_granted: 'gave you access to',
         assigned: 'added you to',
         button: 'sent you a note about',
+        reminder: 'reminded you about',
+        automation: 'automation on',
         edit: 'edited',
       } as Record<string, string>
     )[kind] ?? 'updated';

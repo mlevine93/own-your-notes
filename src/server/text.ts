@@ -18,6 +18,10 @@ export function blocksToText(blocks: Block[]): string {
     if (typeof o.text === 'string') return o.text;
     if (o.type === 'mention') return String((o.props as Record<string, unknown> | undefined)?.title ?? '');
     if (o.type === 'person') return `@${String((o.props as Record<string, unknown> | undefined)?.name ?? '')}`;
+    if (o.type === 'datemention') {
+      const p = (o.props ?? {}) as Record<string, unknown>;
+      return `${p.remind ? '⏰ ' : ''}${String(p.date ?? '')}${p.time ? ` ${String(p.time)}` : ''}`;
+    }
     if (o.content) return inline(o.content);
     if (o.type === 'tableContent' && Array.isArray(o.rows)) {
       return (o.rows as { cells: unknown[] }[])
@@ -31,6 +35,11 @@ export function blocksToText(blocks: Block[]): string {
       const t = inline(b.content);
       if (t) out.push(t);
       if (b.props && typeof b.props.caption === 'string' && b.props.caption) out.push(b.props.caption);
+      // Bookmarks and embeds: their title, description and address are searchable.
+      if ((b.type === 'bookmark' || b.type === 'embed') && b.props) {
+        const line = [b.props.title, b.props.description, b.props.url].filter((x) => typeof x === 'string' && x).join(' ');
+        if (line) out.push(line);
+      }
       if (b.children?.length) walk(b.children);
     }
   };

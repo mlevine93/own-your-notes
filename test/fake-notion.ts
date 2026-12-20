@@ -102,6 +102,8 @@ export function makeWorkspace(fileBase: string) {
   blk(ID.wiki, { type: 'child_page', child_page: { title: 'Onboarding' } }, undefined, ID.onboarding);
   blk(ID.wiki, { type: 'child_database', child_database: { title: 'Projects' } }, undefined, ID.projectsDb);
   blk(ID.wiki, { type: 'bookmark', bookmark: { url: 'https://notion.com/help', caption: [] } });
+  blk(ID.wiki, { type: 'video', video: { type: 'external', external: { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }, caption: [] } } as never);
+  blk(ID.wiki, { type: 'embed', embed: { url: 'https://www.figma.com/design/AbC123/Floor-plans', caption: [rt('Floor plans')] } } as never);
   blk(ID.wiki, { type: 'unsupported', unsupported: { block_type: 'form' } } as never);
   // A synced block: the original lives here, a duplicate on Onboarding points at it.
   const syncedOriginal = blk(ID.wiki, { type: 'synced_block', synced_block: { synced_from: null } }, [para(rt('Rent is due on the 1st'))]);
@@ -116,12 +118,20 @@ export function makeWorkspace(fileBase: string) {
     annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' },
     plain_text: '\\frac{NOI}{Price}',
     href: null,
-  }));
+  }, {
+    type: 'mention',
+    mention: { type: 'date', date: { start: '2026-12-24T15:30:00.000-05:00', end: null, time_zone: null } },
+    annotations: { bold: false, italic: false, strikethrough: false, underline: false, code: false, color: 'default' },
+    plain_text: 'December 24, 2026 3:30 PM',
+    href: null,
+  } as never));
   blk(ID.onboarding, { type: 'table_of_contents', table_of_contents: { color: 'default' } });
   // Notion returns the original's content as a duplicate's children.
   blk(ID.onboarding, { type: 'synced_block', synced_block: { synced_from: { type: 'block_id', block_id: syncedOriginal.id } } }, [para(rt('Rent is due on the 1st'))]);
   // A duplicate whose original this connection can't see: no children come back.
   blk(ID.onboarding, { type: 'synced_block', synced_block: { synced_from: { type: 'block_id', block_id: dash('dddddddddddddddddddddddddddddddd') } } });
+  // Notion's newer heading level (3.4).
+  blk(ID.onboarding, { type: 'heading_4', heading_4: { rich_text: [rt('Fine print')], color: 'default', is_toggleable: false } });
 
   // ---- row bodies ----
   blk(ID.launch, para(rt('Ship by Friday.')));

@@ -268,6 +268,9 @@ export function publicBlocks(blocks: Block[], links: PublicLinks): Block[] {
         out.push(href ? { type: 'link', href, content: [text(title || 'Untitled')] } : text(title || 'Untitled'));
       } else if (o.type === 'person') {
         out.push(text(`@${String(o.props?.name ?? '') || 'someone'}`));
+      } else if (o.type === 'datemention') {
+        // A published page shows the date; who set a reminder stays private.
+        out.push(text(`${String(o.props?.date ?? '')}${o.props?.time ? ` ${String(o.props.time)}` : ''}`));
       } else if (o.type === 'link') {
         const href = typeof o.href === 'string' ? mapHref(o.href) : undefined;
         const kids = inline(o.content ?? []) as unknown[];

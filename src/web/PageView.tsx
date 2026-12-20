@@ -3,6 +3,7 @@ import { useNotionKeys, plusShouldOpen } from './shortcuts';
 import { notionKeys, titleDown } from './notionKeys';
 import { useCreateBlockNote, SuggestionMenuController, getDefaultReactSlashMenuItems, FormattingToolbarController, FormattingToolbar, getFormattingToolbarItems, useComponentsContext } from '@blocknote/react';
 import { BlockNoteView } from '@blocknote/mantine';
+import { usePasteLink } from './pastelink';
 import { filterSuggestionItems, insertOrUpdateBlockForSlashMenu } from '@blocknote/core';
 import { CollaborationExtension } from '@blocknote/core/yjs';
 import * as Y from 'yjs';
@@ -21,10 +22,13 @@ import { setTitles, loadPeople, getPeople } from './mention';
 import { schema, setDbBlockTree, databasesIn } from './dbblock';
 import { CommentsPanel, PageDiscussion, selectionAnchor, takeThreadAsk, useCommentHighlights, useThreads, type Anchor } from './Comments';
 import type { Thread } from './api';
+import type { PageStyle } from '../shared/dbcore';
 import { EmojiGrid } from './EmojiGrid';
 import { useTheme } from './theme';
 import { keepPage, keptPage, unreachable } from './offline';
 import { currentPresenceUser, getSessionMe, type PresenceUser } from './presence';
+import { parseWhen, whenText, ymdOf, type When } from '../shared/when';
+import { dateProps } from './datemention';
 import { WhosHere } from './WhosHere';
 import { ROLE_TEXT, ShareButton } from './Team';
 import { LiveContext } from './follow';
@@ -155,6 +159,22 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
       alive = false;
     };
   }, [id, reloadKey]);
+  const setStyle = async (style: PageStyle) => {
+    try {
+      const r = await api.setStyle(id, style);
+      setPage((p) => (p && p.id === id ? { ...p, style: r.style } : p));
+    } catch (e) {
+      setNotice((e as Error).message);
+    }
+  };
+  const setLock = async (on: boolean) => {
+    try {
+      await api.lock(id, on);
+      setPage((p) => (p && p.id === id ? { ...p, locked: on ? 1 : 0 } : p));
+    } catch (e) {
+      setNotice((e as Error).message);
+    }
+  };
 
   if (ask) return <RequestAccess id={id} pending={ask.pending} onGranted={() => { setReloadKey((k) => k + 1); onTreeChange(); }} />;
   if (error) return <div className="empty"><h2>Can’t open this page</h2><p>{error}</p></div>;
@@ -169,7 +189,13 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
     <div className={`page-wrap${showComments ? ' with-comments' : ''}`} onInput={(e) => !typed && (e.target as HTMLElement).closest?.('.bn-editor') && setTyped(true)}>
       <div className="page-bar">
         <nav className="crumbs" aria-label="Breadcrumb">
-          {!!page.template && <a href="/templates" onClick={(e) => { e.preventDefault(); navigate('/templates'); }}>Templates</a>}
+          {!!page.template && !page.parent_id && <a href="/templates" onClick={(e) => { e.preventDefault(); navigate('/templates'); }}>Templates</a>}
+          {!!page.template && page.parent_id && (
+            <span>
+              <a href={`/p/${page.parent_id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${page.parent_id}`); }}>{tree.find((t) => t.id === page.parent_id)?.title || 'Untitled'}</a>
+              <span className="sep">/</span>Templates
+            </span>
+          )}
           {!page.template && crumbs.map((c, i) => (
             <span key={c.id}>
               {i > 0 && <span className="sep">/</span>}
@@ -187,9 +213,15 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
             Comments{openCount > 0 && <span className="c-count" aria-label={`${openCount} open`}>{openCount}</span>}
           </button>
           <button className="btn-quiet bar-wide" onClick={() => setShowHistory((v) => !v)}>History</button>
-          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} onComments={toggleComments} commentCount={openCount} onHistory={() => setShowHistory((v) => !v)} />
+          <PageMenu page={page} tree={tree} onTreeChange={onTreeChange} onComments={toggleComments} commentCount={openCount} onHistory={() => setShowHistory((v) => !v)} onLock={setLock} onStyle={setStyle} />
         </div>
       </div>
+      {!!page.locked && page.kind === 'page' && (
+        <div className="notice lock-note" role="status">
+          🔒 This page is locked, so it can’t be changed by accident.{' '}
+          {mayEdit(page) && <button className="link" onClick={() => void setLock(false)}>Unlock</button>}
+        </div>
+      )}
       {notice && <div className="notice" role="status">{notice} <button className="link" onClick={() => setNotice(null)}>Dismiss</button></div>}
       {trashed && (
         <div className="notice" role="status">
@@ -207,7 +239,24 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
           </button>
         </div>
       )}
-      {!!page.template && (
+      {!!page.template && page.parent_id && (
+        <div className="notice tpl-note" role="note">
+          This is a template for the {tree.find((t) => t.id === page.parent_id)?.title || 'Untitled'} database. New rows made from it start with these values and words.{' '}
+          <button
+            className="link"
+            onClick={async () => {
+              await flushMeta();
+              await api.pageFresh(page.id);
+              const p = await api.create({ parentId: page.parent_id, title: '', templateId: page.id });
+              onTreeChange();
+              navigate(`/p/${p.id}`);
+            }}
+          >
+            Make a row from it
+          </button>
+        </div>
+      )}
+      {!!page.template && !page.parent_id && (
         <div className="notice tpl-note" role="note">
           This is a template. New pages made from it start as a copy of what you write here.{' '}
           <button
@@ -532,7 +581,7 @@ function DomainSection({ st, busy, run }: { st: Extract<PublishStatus, { publish
   );
 }
 
-function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistory }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onComments: () => void; commentCount: number; onHistory: () => void }) {
+function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistory, onLock, onStyle }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onComments: () => void; commentCount: number; onHistory: () => void; onLock: (on: boolean) => Promise<void>; onStyle: (s: PageStyle) => Promise<void> }) {
   const [open, setOpen] = useState(false);
   // Following: edits by others reach your inbox. Only with accounts (one person has no one to hear from).
   const accounts = !DEMO && !!getSessionMe();
@@ -589,6 +638,45 @@ function PageMenu({ page, tree, onTreeChange, onComments, commentCount, onHistor
               }}
             >
               {following ? '✓ Following' : 'Follow'}
+            </button>
+          )}
+          {page.kind === 'page' && mayEdit(page) && (
+            <div className="menu-style" role="group" aria-label="Style">
+              <span className="menu-label">Style</span>
+              <div className="menu-fonts">
+                {([['', 'Default', 'Aa'], ['serif', 'Serif', 'Aa'], ['mono', 'Mono', 'Aa']] as const).map(([f, name, sample]) => (
+                  <button
+                    key={name}
+                    role="menuitemradio"
+                    aria-checked={(page.style?.font ?? '') === f}
+                    aria-label={`${name} font`}
+                    className={`menu-font font-${f || 'default'}`}
+                    onClick={() => void onStyle({ ...page.style, font: f || undefined })}
+                  >
+                    <span aria-hidden="true">{sample}</span>
+                    <small aria-hidden="true">{name}</small>
+                  </button>
+                ))}
+              </div>
+              <button role="menuitemcheckbox" aria-checked={!!page.style?.small} onClick={() => void onStyle({ ...page.style, small: page.style?.small ? undefined : true })}>
+                {page.style?.small ? '✓ Small text' : 'Small text'}
+              </button>
+              <button role="menuitemcheckbox" aria-checked={!!page.style?.wide} onClick={() => void onStyle({ ...page.style, wide: page.style?.wide ? undefined : true })}>
+                {page.style?.wide ? '✓ Full width' : 'Full width'}
+              </button>
+            </div>
+          )}
+          {page.kind === 'page' && !page.template && mayEdit(page) && (
+            <button
+              role="menuitemcheckbox"
+              aria-checked={!!page.locked}
+              title="Stops accidental edits; anyone who can edit can turn it off"
+              onClick={() => {
+                setOpen(false);
+                void onLock(!page.locked);
+              }}
+            >
+              {page.locked ? '✓ Lock page' : 'Lock page'}
             </button>
           )}
           {!DEMO && <a role="menuitem" href={`/api/pages/${page.id}/markdown`} download={`${page.title || 'Untitled'}.md`}>Download as Markdown</a>}
@@ -832,7 +920,12 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment, rowC
 
   return (
     <div
-      className={page.kind === 'database' ? 'doc wide' : 'doc'}
+      className={[
+        'doc',
+        page.kind === 'database' || page.style?.wide ? 'wide' : '',
+        page.style?.small ? 'small-text' : '',
+        page.style?.font ? `font-${page.style.font}` : '',
+      ].filter(Boolean).join(' ')}
       onClick={(e) => {
         const a = (e.target as HTMLElement).closest('a');
         const href = a?.getAttribute('href');
@@ -925,6 +1018,7 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment, rowC
           key={page.id}
           rowId={page.id}
           dbId={page.parent_id}
+          isTemplate={!!page.template}
           tree={tree}
           onTreeChange={onTreeChange}
           threads={rowComments?.threads}
@@ -1023,8 +1117,10 @@ function CoverPicker({ pageId, onPick, onClose }: { pageId: string; onPick: (c: 
 
 function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page; tree: TreeItem[]; live: Live; onTreeChange: () => void; onComment: () => void }) {
   const theme = useTheme();
+  const paste = usePasteLink();
   const editor = useCreateBlockNote({
     schema,
+    pasteHandler: paste.pasteHandler as never,
     uploadFile: async (file: File) => (await api.upload(file, page.id)).url,
     extensions: [
       CollaborationExtension({
@@ -1050,6 +1146,7 @@ function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page;
         <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
       </BlockNoteView>
       {ai.dialog}
+      {paste.menu}
     </>
   );
 }
@@ -1065,6 +1162,22 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         group: 'Basic blocks',
         icon: <span aria-hidden="true">💡</span>,
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never),
+      },
+      {
+        title: 'Embed',
+        subtext: 'YouTube, Figma, Loom, Google Docs, Miro, any page',
+        aliases: ['embed', 'iframe', 'youtube', 'video', 'vimeo', 'loom', 'figma', 'google drive', 'google docs', 'sheets', 'slides', 'maps', 'google maps', 'miro', 'typeform', 'spotify', 'codepen', 'airtable'],
+        group: 'Embeds',
+        icon: <span aria-hidden="true">▣</span>,
+        onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'embed' } as never),
+      },
+      {
+        title: 'Web bookmark',
+        subtext: 'A card with a link’s title and picture',
+        aliases: ['bookmark', 'link preview', 'card', 'web', 'url'],
+        group: 'Embeds',
+        icon: <span aria-hidden="true">🔖</span>,
+        onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'bookmark' } as never),
       },
       ...[2, 3, 4].map((n) => ({
         title: `${n} columns`,
@@ -1190,6 +1303,11 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
     const defaults: any[] = [...getDefaultReactSlashMenuItems(editor)];
     const at = defaults.map((d) => d.group).lastIndexOf('Basic blocks') + 1;
     defaults.splice(at || defaults.length, 0, custom.shift());
+    // Embed and Web bookmark lead the Media group, so "/embed" picks Embed before File (whose aliases include "embed").
+    const embeds = custom.filter((c) => c.group === 'Embeds').map((c) => ({ ...c, group: 'Media' }));
+    for (const e of embeds) custom.splice(custom.findIndex((c) => c.title === e.title), 1);
+    const media = defaults.findIndex((d) => d.group === 'Media');
+    defaults.splice(media < 0 ? defaults.length : media, 0, ...embeds);
     if (aiItem) defaults.unshift(aiItem);
     return [...filterSuggestionItems(defaults, query), ...custom.filter((c) => c.group === 'Link to page' || (c as { synced?: boolean }).synced || filterSuggestionItems([c as never], query).length)];
   };
@@ -1227,8 +1345,35 @@ function mentionItems(editor: any, page: Page, tree: TreeItem[]) {
         group: 'Link to page',
         onItemClick: () => insertMention(editor, t),
       }));
-    return [...people, ...pages];
+    // Dates come after people and pages, so "@Ana" + Enter still picks Ana.
+    return [...people, ...pages, ...dateItems(editor, query)];
   };
+}
+
+/** "@today", "@next fri 3pm" offer a date; "@remind tomorrow 9am" (or "@remind") offers a reminder. */
+const DATE_WORDS = ['today', 'tomorrow', 'yesterday', 'next week', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+function dateItems(editor: any, query: string) {
+  const q = query.trim().toLowerCase().replace(/\s+/g, ' ');
+  const insert = (w: When, remind: boolean) => editor.insertInlineContent([{ type: 'datemention', props: dateProps(w, remind) }, ' ']);
+  const remindItem = (w: When) => ({ title: `Remind me ${whenText(w)}${w.time ? '' : ' at 9:00 AM'}`, subtext: 'Reminder', group: 'Date', onItemClick: () => insert(w, true) });
+  const dateItem = (w: When) => ({ title: whenText(w), subtext: 'Date', group: 'Date', onItemClick: () => insert(w, false) });
+  const tomorrow = { date: ymdOf(new Date(Date.now() + 86400_000)) };
+  // "@remind", "@remind me fri 3pm"
+  const r = /^remind(?: (?:me ?)?(.*))?$/.exec(q);
+  if (r) {
+    const rest = r[1]?.trim();
+    const w = rest ? parseWhen(rest) : tomorrow;
+    if (w) return [remindItem(w)];
+    // Still typing the day: offer the days it could be.
+    const words = rest ? DATE_WORDS.filter((d) => d.startsWith(rest)).map((d) => parseWhen(d)).filter((x): x is When => !!x) : [];
+    return words.slice(0, 3).map(remindItem);
+  }
+  if (!q) return [dateItem({ date: ymdOf(new Date()) }), remindItem(tomorrow)];
+  if ('remind'.startsWith(q)) return [remindItem(tomorrow)];
+  const w = parseWhen(q);
+  if (w) return [dateItem(w), remindItem(w)];
+  // Part of a word, e.g. "tom" or "next fr": the days it could be.
+  return DATE_WORDS.filter((d) => d.startsWith(q)).map((d) => parseWhen(d)).filter((x): x is When => !!x).slice(0, 3).map(dateItem);
 }
 
 /** Preview only: a plain editor that saves each change as a version through the same API. */
@@ -1329,8 +1474,10 @@ function ReadOnlyEditor({ page }: { page: Page }) {
 
 function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { page: Page; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void; onComment: () => void }) {
   const theme = useTheme();
+  const paste = usePasteLink();
   const editor = useCreateBlockNote({
     schema,
+    pasteHandler: paste.pasteHandler as never,
     initialContent: page.content.length ? (page.content as never) : undefined,
     uploadFile: (file: File) =>
       new Promise<string>((ok, bad) => {
@@ -1386,6 +1533,7 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
       <Toolbar page={page} onComment={onComment} onAskAi={ai.askSelection} />
     </BlockNoteView>
     {ai.dialog}
+    {paste.menu}
     </>
   );
 }
@@ -1413,7 +1561,10 @@ function toBody(title: HTMLTextAreaElement, text = '') {
   move();
 }
 
-const canEdit = (page: Page) => !page.role || RANK[page.role] >= RANK.edit;
+/** Your access lets you change the page (whether or not Lock page is on). */
+const mayEdit = (page: Page) => !page.role || RANK[page.role] >= RANK.edit;
+/** The page can be typed in now: you may edit it and it isn't locked. */
+const canEdit = (page: Page) => mayEdit(page) && !page.locked;
 const canComment = (page: Page) => !page.role || RANK[page.role] >= RANK.comment;
 
 /** BlockNote's formatting toolbar, plus Comment on the selected text (also for people who can only comment). */

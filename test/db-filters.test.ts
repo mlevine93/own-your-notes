@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { Computer, applyView, kindOf, aggregate, type Column, type DbInfo, type FilterGroup } from '../src/shared/dbcore';
+import { Computer, applyView, kindOf, aggregate, rowTint, type Column, type DbInfo, type FilterGroup } from '../src/shared/dbcore';
 import { ruleLabel, itemLabel, countRules, defaultRule, withOp, opsFor, calcFns, calcText, keyLabel } from '../src/web/db/FilterBar';
 
 const schema: Column[] = [
@@ -96,5 +96,23 @@ describe('footer calculations', () => {
     expect(calcText('earliest', '2026-01-05', schema[5])).toBe('2026-01-05');
     expect(calcText('date_range', 3, schema[5])).toBe('3 days');
     expect(calcText('date_range', 1, schema[5])).toBe('1 day');
+  });
+});
+
+describe('conditional row color', () => {
+  it('first matching rule wins; rules on removed properties or unknown colors are skipped', () => {
+    const colors = [
+      { rule: { col: 'gone', op: 'is_empty' as const }, color: 'red' as const },
+      { rule: { col: 'pg', op: 'gt' as const, value: 1000 }, color: 'nope' as never },
+      { rule: { col: 'st', op: 'is' as const, value: 'Done' }, color: 'green' as const },
+      { rule: { col: 'fin', op: 'is' as const, value: 'false' }, color: 'yellow' as const },
+      { rule: { col: 'tags', op: 'contains' as const, value: 'Fiction' }, color: 'blue' as const },
+    ];
+    const tint = (id: string) => rowTint(db, comp, colors as never, db.rows.find((r) => r.id === id)!);
+    expect(tint('a')).toBe('green'); // Done, also Fiction: the first rule wins
+    expect(tint('b')).toBe('yellow');
+    expect(tint('d')).toBe('yellow');
+    expect(rowTint(db, comp, undefined, db.rows[0])).toBeNull();
+    expect(rowTint(db, comp, [{ rule: { col: 'pg', op: 'gt', value: 5000 }, color: 'red' }], db.rows[0])).toBeNull();
   });
 });

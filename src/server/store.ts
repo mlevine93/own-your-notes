@@ -2,8 +2,10 @@
 import { EventEmitter } from 'node:events';
 import type { DB } from './db.js';
 import { blocksToText, type Block } from './text.js';
+import { nextRun, dayIn, zonedTime, type Repeat } from '../shared/repeat.js';
+import { eachInline } from '../shared/mention.js';
 
-import { isUserRef, USER_PREFIX, validateColumn, validateView, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
+import { isUserRef, USER_PREFIX, validateColumn, validateView, cleanStyle, type PageStyle, type Column, type ColumnType, type PropValue, type View, type FilterGroup, type DbInfo, type DbRow } from '../shared/dbcore.js';
 export type { Column, ColumnType, PropValue, View, DbInfo, DbRow };
 const DEFAULT_VIEWS: View[] = [{ id: 'table', name: 'Table', type: 'table' }];
 
@@ -21,6 +23,10 @@ export type PageRow = {
   /** who saved it last (user id), when known */
   edited_by: string | null;
   restricted: number;
+  /** 1: Lock page is on (the app shows it read-only until someone unlocks it) */
+  locked: number;
+  /** JSON PageStyle, null for the defaults */
+  style: string | null;
   position: number;
   head_rev: number;
   props: string | null;
@@ -32,7 +38,8 @@ export type PageRow = {
   deleted_at: number | null;
 };
 
-export type Page = Omit<PageRow, 'props' | 'schema' | 'views'> & {
+export type Page = Omit<PageRow, 'props' | 'schema' | 'views' | 'style'> & {
+  style: PageStyle | null;
   content: Block[];
   props: Record<string, PropValue> | null;
   schema: Column[] | null;
@@ -88,6 +95,7 @@ export class Store extends EventEmitter {
       ...r,
       content: rev ? JSON.parse(rev.content) : [],
       props: r.props ? JSON.parse(r.props) : null,
+      style: r.style ? JSON.parse(r.style) : null,
       schema: r.schema ? JSON.parse(r.schema) : null,
       views: r.kind === 'database' ? (r.views ? JSON.parse(r.views) : DEFAULT_VIEWS) : null,
     };
@@ -110,7 +118,7 @@ export class Store extends EventEmitter {
   children(parentId: string | null): PageRow[] {
     return this.db
       .prepare(
-        `SELECT * FROM pages WHERE ${parentId ? 'parent_id = ?' : 'parent_id IS NULL'} AND deleted_at IS NULL ORDER BY position, created_at`,
+        `SELECT * FROM pages WHERE ${parentId ? 'parent_id = ?' : 'parent_id IS NULL'} AND deleted_at IS NULL AND template = 0 ORDER BY position, created_at`,
       )
       .all(...(parentId ? [parentId] : [])) as PageRow[];
   }
@@ -150,11 +158,30 @@ export class Store extends EventEmitter {
     return [...out.values()];
   }
 
-  database(id: string) {
+  /** A database with its rows. `withTemplate` adds one of its templates as a row (to edit its values). */
+  /** A short fingerprint of a database and its rows: it changes whenever a row is added, edited,
+   *  moved, deleted or restored, or the database's own properties or views change. Open tables ask for
+   *  it now and then and reload only when it moved. */
+  dbStamp(id: string): string {
+    const r = this.db
+      .prepare(
+        `SELECT (SELECT updated_at FROM pages WHERE id = ?) AS self,
+                COUNT(*) FILTER (WHERE deleted_at IS NULL) AS n,
+                MAX(updated_at) AS up, MAX(deleted_at) AS del, SUM(head_rev) AS revs
+           FROM pages WHERE parent_id = ?`,
+      )
+      .get(id, id) as { self: number | null; n: number; up: number | null; del: number | null; revs: number | null };
+    if (r.self == null) throw new NotFound('Page not found');
+    return [r.self, r.n, r.up ?? 0, r.del ?? 0, r.revs ?? 0].join('.');
+  }
+
+  database(id: string, withTemplate?: string) {
     const page = this.get(id);
     if (page.kind !== 'database') throw new BadRequest('Not a database');
     const dbs = this.dbBundle(id);
-    const rows = this.children(id).map((r) => ({
+    const tpl = withTemplate ? this.row(withTemplate) : undefined;
+    const extra = tpl && tpl.template && tpl.parent_id === id && !tpl.deleted_at ? [tpl] : [];
+    const rows = [...this.children(id), ...extra].map((r) => ({
       id: r.id,
       title: r.title,
       icon: r.icon,
@@ -220,7 +247,7 @@ export class Store extends EventEmitter {
       // A row of a database with Unique ID columns gets the next number of each.
       const parentSchema: Column[] = parentId ? JSON.parse(this.row(parentId)?.schema ?? '[]') : [];
       for (const c of parentSchema) {
-        if (c.type !== 'unique_id') continue;
+        if (c.type !== 'unique_id' || input.template) continue;
         if (input.keepIds && typeof input.props?.[c.id] === 'number') continue;
         input.props = { ...(input.props ?? {}), [c.id]: this.nextId(parentId!, c.id) };
       }
@@ -249,13 +276,14 @@ export class Store extends EventEmitter {
         );
       this.insertRevision(id, 1, title, content, input.props ?? null, input.source ?? 'create', null);
       this.index(id, title, content);
-      if (input.props) {
+      // A database template isn't a row: its values link nothing and notify nobody.
+      if (input.props && !input.template) {
         this.afterPropsChange(id, parentId, null, input.props);
         // Imports don't notify anyone: nobody just assigned them.
-        if (input.source !== 'import') this.emit('props', { id, parentId, before: null, after: input.props, userId: input.createdBy ?? null });
+        if (input.source !== 'import') this.emit('props', { id, parentId, before: null, after: input.props, userId: input.createdBy ?? null, created: true });
       }
     })();
-    this.emit('created', id, parentId);
+    this.emit('created', id, parentId, { source: input.source ?? 'create', userId: input.createdBy ?? null, template: !!input.template });
     this.changed();
     return this.get(id);
   }
@@ -289,6 +317,86 @@ export class Store extends EventEmitter {
   private index(pageId: string, title: string, content: Block[]) {
     this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
     this.db.prepare('INSERT INTO pages_fts (page_id, title, body) VALUES (?, ?, ?)').run(pageId, title, blocksToText(content));
+    this.syncReminders(pageId, content);
+  }
+
+  // ---------- reminders ----------
+
+  /**
+   * Keep a page's reminders in step with it: "@remind" chips in its text (pass `content`) and its
+   * database's date columns that have reminders on. Without `content` only the column ones are redone.
+   * A reminder whose time changes goes off again at the new time; one set in the past never goes off.
+   */
+  syncReminders(pageId: string, content?: Block[]) {
+    const r = this.row(pageId);
+    if (!r) return;
+    const want = new Map<string, { col: string | null; users: string[]; at: number; label: string }>();
+    // A template isn't a real page yet: rows made from it get their own reminders.
+    if (!r.template) {
+      if (content) {
+        eachInline(content, (o, block) => {
+          const p = o.props as Record<string, unknown> | undefined;
+          if (o.type !== 'datemention' || !p?.remind || typeof p.rid !== 'string' || !p.rid || typeof p.at !== 'number' || !(p.at > 0)) return;
+          const by = typeof p.by === 'string' && p.by ? p.by : r.created_by || 'owner';
+          const label = blocksToText([block as Block]).replace(/\s+/g, ' ').trim().slice(0, 160);
+          want.set(`${pageId}:${p.rid}`, { col: null, users: [by], at: p.at, label });
+        });
+      }
+      const parent = r.parent_id ? this.row(r.parent_id) : undefined;
+      if (parent?.kind === 'database' && parent.schema) {
+        const cols = JSON.parse(parent.schema) as Column[];
+        const props = (r.props ? JSON.parse(r.props) : {}) as Record<string, PropValue>;
+        const people = [...new Set(cols.filter((c) => c.type === 'person').flatMap((c) => (Array.isArray(props[c.id]) ? (props[c.id] as string[]) : [])).filter(isUserRef).map((x) => x.slice(USER_PREFIX.length)))];
+        for (const c of cols) {
+          if (c.type !== 'date' || !c.remind) continue;
+          const at = remindAt(props[c.id], c.remind);
+          if (at === null) continue;
+          want.set(`${pageId}:prop:${c.id}`, { col: c.id, users: people.length ? people : [r.created_by || 'owner'], at, label: `${c.name}: ${String(props[c.id]).split('/')[0].replace('T', ' ')}` });
+        }
+      }
+    }
+    const now = this.now();
+    const have = this.db.prepare('SELECT * FROM reminders WHERE page_id = ?').all(pageId) as { id: string; col_id: string | null; users: string; at: number; label: string; sent_at: number | null }[];
+    for (const h of have) {
+      if (want.has(h.id) || (!content && h.col_id === null)) continue;
+      this.db.prepare('DELETE FROM reminders WHERE id = ?').run(h.id);
+    }
+    // A minute's grace: "@remind 9am" typed at 9:00:30 still goes off.
+    const past = (at: number) => (at < now - 60_000 ? now : null);
+    for (const [id, w] of want) {
+      const h = have.find((x) => x.id === id);
+      const users = JSON.stringify(w.users);
+      if (!h) {
+        this.db.prepare('INSERT INTO reminders (id, page_id, col_id, users, at, label, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, pageId, w.col, users, w.at, w.label, past(w.at));
+      } else if (h.at !== w.at) {
+        this.db.prepare('UPDATE reminders SET users = ?, at = ?, label = ?, sent_at = ? WHERE id = ?').run(users, w.at, w.label, past(w.at), id);
+      } else if (h.users !== users || h.label !== w.label) {
+        this.db.prepare('UPDATE reminders SET users = ?, label = ? WHERE id = ?').run(users, w.label, id);
+      }
+    }
+  }
+
+  /** Reminders a page has that haven't gone off yet, soonest first. */
+  reminders(pageId: string) {
+    return (this.db.prepare('SELECT id, col_id, users, at, label FROM reminders WHERE page_id = ? AND sent_at IS NULL ORDER BY at').all(pageId) as any[]).map((x) => ({
+      id: x.id as string,
+      colId: x.col_id as string | null,
+      users: JSON.parse(x.users) as string[],
+      at: x.at as number,
+      label: x.label as string,
+    }));
+  }
+
+  /** Reminders due now on pages that aren't in the trash. */
+  dueReminders(now = this.now()) {
+    return this.db
+      .prepare('SELECT r.id, r.page_id, r.users, r.label FROM reminders r JOIN pages p ON p.id = r.page_id WHERE r.sent_at IS NULL AND r.at <= ? AND p.deleted_at IS NULL ORDER BY r.at')
+      .all(now) as { id: string; page_id: string; users: string; label: string }[];
+  }
+
+  /** Mark a reminder sent. False if another run already did (so it's sent once). */
+  claimReminder(id: string) {
+    return this.db.prepare('UPDATE reminders SET sent_at = ? WHERE id = ? AND sent_at IS NULL').run(this.now(), id).changes === 1;
   }
 
   /**
@@ -361,7 +469,7 @@ export class Store extends EventEmitter {
         .prepare('UPDATE pages SET title = ?, props = ?, icon = ?, cover = ?, head_rev = ?, updated_at = ?, edited_by = COALESCE(?, edited_by) WHERE id = ?')
         .run(title, props ? JSON.stringify(props) : null, input.icon !== undefined ? input.icon : r.icon, input.cover !== undefined ? input.cover : r.cover, rev, t, input.userId ?? null, id);
       this.index(id, title, content);
-      if (sync && input.props !== undefined) {
+      if (sync && input.props !== undefined && !r.template) {
         const before = r.props ? JSON.parse(r.props) : null;
         this.afterPropsChange(id, r.parent_id, before, props);
         // Listeners (e.g. the inbox) see who changed which values.
@@ -398,6 +506,8 @@ export class Store extends EventEmitter {
       for (const c of schema) {
         if (c.type !== 'relation') {
           delete c.twoWay;
+          delete c.backName;
+          delete c.subItems;
           // A two-way relation turned into another type: the other side becomes one-way.
           const was = old.find((o) => o.id === c.id);
           if (was?.type === 'relation' && was.backCol) {
@@ -418,7 +528,7 @@ export class Store extends EventEmitter {
           const target = this.row(c.relation);
           if (!target || target.kind !== 'database') throw new BadRequest('The linked database is gone');
           const backId = 'r' + crypto.randomUUID().slice(0, 8);
-          const back: Column = { id: backId, name: `Related to ${r.title || 'Untitled'}`, type: 'relation', relation: id, backCol: c.id };
+          const back: Column = { id: backId, name: (typeof c.backName === 'string' && c.backName.trim()) || `Related to ${r.title || 'Untitled'}`, type: 'relation', relation: id, backCol: c.id };
           this.editSchema(c.relation, id, schema, (cols) => {
             let name = back.name, n = 2;
             while (cols.some((o) => o.name === name)) name = `${back.name} (${n++})`;
@@ -428,6 +538,8 @@ export class Store extends EventEmitter {
           backfill.push(c);
         }
         delete c.twoWay;
+        delete c.backName;
+        if (c.subItems && c.relation !== id) delete c.subItems;
       }
       // Removing a column never deletes row values; they stay in props and come back if re-added.
       this.db.prepare('UPDATE pages SET schema = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(schema), this.now(), id);
@@ -473,6 +585,9 @@ export class Store extends EventEmitter {
           this.saveInner(row.id, { baseRev: row.head_rev, props: { ...props, [c.id]: this.nextId(id, c.id) }, clientId: 'unique-id', setsIds: true }, false);
         }
       }
+      // Reminders on date columns: redo every row's when a column's reminder or type changed.
+      const rkey = (cols: Column[]) => JSON.stringify(cols.filter((c) => c.remind || c.type === 'person').map((c) => [c.id, c.type, c.remind ?? null]));
+      if (rkey(schema) !== rkey(old)) for (const row of this.children(id)) this.syncReminders(row.id);
       // A new two-way relation shows the links that already exist on the other side.
       for (const c of backfill) for (const row of this.children(id)) {
         const props = row.props ? JSON.parse(row.props) : {};
@@ -530,6 +645,24 @@ export class Store extends EventEmitter {
       const a = Array.isArray(after?.[c.id]) ? (after![c.id] as string[]) : [];
       this.syncBack(rowId, c, b, a);
     }
+  }
+
+  /** Font, small text, full width. Like Lock page, not a version. */
+  setStyle(id: string, style: unknown): PageStyle | null {
+    const r = this.row(id);
+    if (!r || r.deleted_at) throw new NotFound('Page not found');
+    const clean = cleanStyle(style);
+    this.db.prepare('UPDATE pages SET style = ? WHERE id = ?').run(clean ? JSON.stringify(clean) : null, id);
+    this.changed();
+    return clean;
+  }
+
+  /** Lock page on or off. Not a version: it changes how the page opens, not what it says. */
+  setLocked(id: string, on: boolean) {
+    const r = this.row(id);
+    if (!r || r.deleted_at) throw new NotFound('Page not found');
+    this.db.prepare('UPDATE pages SET locked = ? WHERE id = ?').run(on ? 1 : 0, id);
+    this.changed();
   }
 
   setViews(id: string, views: View[]) {
@@ -625,6 +758,12 @@ export class Store extends EventEmitter {
           const row = this.get(r.id);
           this.create({ parentId: copy.id, title: row.title, content: row.content, props: row.props, icon: row.icon, cover: row.cover, source: 'duplicate' });
         }
+        // Its templates come along (a repeating one stays off in the copy, so rows aren't made twice).
+        for (const t of this.rowTemplates(src.id)) {
+          const tp = this.get(t.id);
+          const made = this.create({ parentId: copy.id, template: true, title: tp.title, content: tp.content, props: tp.props, icon: tp.icon, cover: tp.cover, source: 'duplicate' });
+          this.db.prepare('INSERT INTO row_templates (template_id, db_id, is_default) VALUES (?, ?, ?)').run(made.id, copy.id, t.isDefault ? 1 : 0);
+        }
       }
       // A plain duplicate sits right below the original.
       if (!opts.asTemplate && !fromTemplate && opts.parentId === undefined) {
@@ -663,9 +802,123 @@ export class Store extends EventEmitter {
       .all(id, `"sourceId":"${id}"`) as { id: string; title: string }[];
   }
 
+  // ---------- database templates ----------
+
+  /** A database's templates, oldest first, with which one is the default and how each repeats. */
+  rowTemplates(dbId: string): { id: string; title: string; icon: string | null; isDefault: boolean; repeat: Repeat | null; nextAt: number | null }[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT p.id, p.title, p.icon, t.is_default, t.repeat, t.next_at FROM pages p LEFT JOIN row_templates t ON t.template_id = p.id
+           WHERE p.parent_id = ? AND p.template = 1 AND p.deleted_at IS NULL ORDER BY p.position, p.created_at`,
+        )
+        .all(dbId) as { id: string; title: string; icon: string | null; is_default: number | null; repeat: string | null; next_at: number | null }[]
+    ).map((r) => ({ id: r.id, title: r.title, icon: r.icon, isDefault: !!r.is_default, repeat: r.repeat ? JSON.parse(r.repeat) : null, nextAt: r.next_at }));
+  }
+
+  /** A new, empty template in a database. */
+  addRowTemplate(dbId: string, input: { title?: string; createdBy?: string | null } = {}): Page {
+    const db = this.row(dbId);
+    if (!db || db.kind !== 'database' || db.deleted_at) throw new BadRequest('Not a database');
+    let page!: Page;
+    this.db.transaction(() => {
+      page = this.create({ parentId: dbId, template: true, title: input.title ?? '', createdBy: input.createdBy ?? null, source: 'template' });
+      this.db.prepare('INSERT INTO row_templates (template_id, db_id) VALUES (?, ?)').run(page.id, dbId);
+    })();
+    return page;
+  }
+
+  private dbTemplate(templateId: string): PageRow {
+    const t = this.row(templateId);
+    if (!t || !t.template || !t.parent_id || t.deleted_at || this.row(t.parent_id)?.kind !== 'database') throw new NotFound('That template is gone');
+    return t;
+  }
+
+  /** The template every new row starts from (null = start blank). */
+  setDefaultTemplate(dbId: string, templateId: string | null) {
+    if (templateId && this.dbTemplate(templateId).parent_id !== dbId) throw new BadRequest('That template belongs to another database');
+    this.db.transaction(() => {
+      this.db.prepare('UPDATE row_templates SET is_default = 0 WHERE db_id = ?').run(dbId);
+      if (templateId) {
+        this.db.prepare('INSERT INTO row_templates (template_id, db_id, is_default) VALUES (?, ?, 1) ON CONFLICT(template_id) DO UPDATE SET is_default = 1').run(templateId, dbId);
+      }
+    })();
+    this.changed();
+  }
+
+  defaultTemplate(dbId: string): string | null {
+    const r = this.db
+      .prepare(`SELECT t.template_id id FROM row_templates t JOIN pages p ON p.id = t.template_id WHERE t.db_id = ? AND t.is_default = 1 AND p.deleted_at IS NULL AND p.parent_id = t.db_id LIMIT 1`)
+      .get(dbId) as { id: string } | undefined;
+    return r?.id ?? null;
+  }
+
+  /** Make (or stop) a template repeat. The first row is made at the next matching time. */
+  setRepeat(templateId: string, repeat: Repeat | null) {
+    const t = this.dbTemplate(templateId);
+    const next = repeat ? nextRun(repeat, this.now()) : null;
+    this.db
+      .prepare('INSERT INTO row_templates (template_id, db_id, repeat, next_at) VALUES (?, ?, ?, ?) ON CONFLICT(template_id) DO UPDATE SET repeat = excluded.repeat, next_at = excluded.next_at')
+      .run(templateId, t.parent_id, repeat ? JSON.stringify(repeat) : null, next);
+    this.changed();
+    return next;
+  }
+
+  /**
+   * A new row made from a template. Values given here win over the template's (a board column's
+   * status, a calendar day); a title given here wins too. The words come from the template.
+   */
+  rowFromTemplate(templateId: string, input: { props?: Record<string, PropValue> | null; title?: string; id?: string; createdBy?: string | null; source?: string; dateCol?: string | null; day?: string } = {}): Page {
+    const t = this.dbTemplate(templateId);
+    const tpl = this.get(templateId);
+    const props: Record<string, PropValue> = { ...(tpl.props ?? {}), ...(input.props ?? {}) };
+    if (input.dateCol && input.day) props[input.dateCol] = input.day;
+    return this.create({
+      id: input.id,
+      parentId: t.parent_id,
+      title: input.title || tpl.title,
+      content: tpl.content,
+      props: Object.keys(props).length ? props : null,
+      icon: tpl.icon,
+      cover: tpl.cover,
+      createdBy: input.createdBy ?? null,
+      source: input.source ?? 'from-template',
+    });
+  }
+
+  /** Repeating templates whose next row is due. */
+  dueRepeats(now = this.now()): string[] {
+    return (
+      this.db
+        .prepare(
+          `SELECT t.template_id id FROM row_templates t JOIN pages p ON p.id = t.template_id
+           WHERE t.next_at IS NOT NULL AND t.next_at <= ? AND p.deleted_at IS NULL AND p.template = 1`,
+        )
+        .all(now) as { id: string }[]
+    ).map((r) => r.id);
+  }
+
+  /** Make a repeating template's due row and move it to the next time. A server that was off for a
+   *  while makes one row, not one per missed time. Returns the new row's id. */
+  runRepeat(templateId: string): string | null {
+    const meta = this.db.prepare('SELECT repeat, next_at FROM row_templates WHERE template_id = ?').get(templateId) as { repeat: string | null; next_at: number | null } | undefined;
+    const now = this.now();
+    if (!meta?.repeat || meta.next_at === null || meta.next_at > now) return null;
+    const repeat = JSON.parse(meta.repeat) as Repeat;
+    let made: string | null = null;
+    this.db.transaction(() => {
+      // Claim this run first, so two calls can't both make a row for it.
+      const claimed = this.db.prepare('UPDATE row_templates SET next_at = ?, last_at = ? WHERE template_id = ? AND next_at = ?').run(nextRun(repeat, now), now, templateId, meta.next_at);
+      if (!claimed.changes) return;
+      const by = this.row(templateId)?.created_by ?? null;
+      made = this.rowFromTemplate(templateId, { createdBy: by, source: 'repeat', dateCol: repeat.dateCol, day: dayIn(meta.next_at!, repeat.tz) }).id;
+    })();
+    return made;
+  }
+
   templates() {
     return this.db
-      .prepare('SELECT id, title, icon, updated_at FROM pages WHERE template = 1 AND deleted_at IS NULL ORDER BY title COLLATE NOCASE')
+      .prepare('SELECT id, title, icon, updated_at FROM pages WHERE template = 1 AND parent_id IS NULL AND deleted_at IS NULL ORDER BY title COLLATE NOCASE')
       .all() as { id: string; title: string; icon: string | null; updated_at: number }[];
   }
 
@@ -834,7 +1087,7 @@ export class Store extends EventEmitter {
         .prepare('UPDATE pages SET title = ?, props = ?, head_rev = ?, updated_at = ? WHERE id = ?')
         .run(rev.title, rev.props ? JSON.stringify(rev.props) : null, next, t, id);
       this.index(id, rev.title, rev.content);
-      this.afterPropsChange(id, r.parent_id, r.props ? JSON.parse(r.props) : null, rev.props);
+      if (!r.template) this.afterPropsChange(id, r.parent_id, r.props ? JSON.parse(r.props) : null, rev.props);
     })();
     this.changed();
     return { ok: true, rev: next };
@@ -904,5 +1157,17 @@ export class Store extends EventEmitter {
       revisions: one('SELECT COUNT(*) n FROM revisions'),
       files: one('SELECT COUNT(*) n FROM files'),
     };
+  }
+}
+
+/** When a date column's reminder goes off for this value, or null (no date). A day with no time counts as 9:00. */
+export function remindAt(v: PropValue | undefined, rule: { before: number; tz: string }): number | null {
+  if (typeof v !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(v);
+  if (!m) return null;
+  try {
+    return zonedTime(+m[1], +m[2], +m[3], m[4] ? +m[4] : 9, m[5] ? +m[5] : 0, rule.tz) - rule.before * 60_000;
+  } catch {
+    return null;
   }
 }

@@ -363,6 +363,83 @@ export const MIGRATIONS: string[] = [
   ALTER TABLE published ADD COLUMN domain_verified_at INTEGER;
   CREATE UNIQUE INDEX published_domain ON published(domain) WHERE domain IS NOT NULL;
   `,
+  `
+  -- Database templates: template pages (pages.template = 1) whose parent is a database. New rows can
+  -- start from one; the default one is used for every new row; a repeating one makes a row on a schedule.
+  CREATE TABLE row_templates (
+    template_id TEXT PRIMARY KEY,
+    db_id       TEXT NOT NULL,
+    is_default  INTEGER NOT NULL DEFAULT 0,
+    repeat      TEXT,                                -- JSON (src/shared/repeat.ts), NULL = doesn't repeat
+    next_at     INTEGER,                             -- when the next row is due (ms)
+    last_at     INTEGER                              -- when it last made a row (ms)
+  );
+  CREATE INDEX row_templates_db ON row_templates(db_id);
+  CREATE INDEX row_templates_due ON row_templates(next_at) WHERE next_at IS NOT NULL;
+  `,
+  `
+  -- Reminders: "@remind" chips in a page's text and reminders on a database's date columns. Kept in
+  -- step with the page on every save (Store.syncReminders); the scheduler sends due ones to the inbox.
+  CREATE TABLE reminders (
+    id       TEXT PRIMARY KEY,                       -- "<page>:<rid>" for a chip, "<page>:prop:<col>" for a column
+    page_id  TEXT NOT NULL,
+    col_id   TEXT,                                   -- NULL for a chip in the text
+    users    TEXT NOT NULL,                          -- JSON list of user ids to remind
+    at       INTEGER NOT NULL,                       -- when it goes off (ms)
+    label    TEXT NOT NULL DEFAULT '',
+    sent_at  INTEGER
+  );
+  CREATE INDEX reminders_page ON reminders(page_id);
+  CREATE INDEX reminders_due ON reminders(at) WHERE sent_at IS NULL;
+  `,
+  `
+  -- Database automations: when a row is added, a property is edited, or on a schedule, do actions
+  -- (src/shared/automation.ts). They run with the rights of the person who made them.
+  CREATE TABLE automations (
+    id          TEXT PRIMARY KEY,
+    db_id       TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    enabled     INTEGER NOT NULL DEFAULT 1,
+    trigger     TEXT NOT NULL,                       -- JSON AutoTrigger
+    actions     TEXT NOT NULL,                       -- JSON AutoAction[]
+    created_by  TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    next_at     INTEGER                              -- schedule: when it runs next (ms)
+  );
+  CREATE INDEX automations_db ON automations(db_id);
+  CREATE INDEX automations_due ON automations(next_at) WHERE next_at IS NOT NULL;
+  -- The last runs of each automation, for its "Last runs" list (kept to 20 each).
+  CREATE TABLE automation_runs (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    automation_id TEXT NOT NULL,
+    page_id       TEXT,
+    at            INTEGER NOT NULL,
+    ok            INTEGER NOT NULL,
+    detail        TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX automation_runs_auto ON automation_runs(automation_id, id);
+  `,
+  `
+  -- Forms: a public page (/f/<token>) whose answers become new rows of a database (src/server/forms.ts).
+  CREATE TABLE forms (
+    id          TEXT PRIMARY KEY,
+    db_id       TEXT NOT NULL,
+    token       TEXT NOT NULL UNIQUE,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    questions   TEXT NOT NULL,                       -- JSON FormQuestion[]
+    signed_in   INTEGER NOT NULL DEFAULT 0,          -- 1: only people signed in to this server can answer
+    open        INTEGER NOT NULL DEFAULT 1,
+    responses   INTEGER NOT NULL DEFAULT 0,
+    created_by  TEXT NOT NULL,
+    created_at  INTEGER NOT NULL
+  );
+  CREATE INDEX forms_db ON forms(db_id);
+  `,
+  // Lock page: a guard against accidental edits (Notion's Lock page). Anyone who can edit can unlock.
+  `ALTER TABLE pages ADD COLUMN locked INTEGER NOT NULL DEFAULT 0;`,
+  // Page style (Notion's font, small text, full width): JSON PageStyle, or null for the defaults.
+  `ALTER TABLE pages ADD COLUMN style TEXT;`,
 ];
 
 export function migrate(db: Migratable) {

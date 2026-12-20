@@ -49,6 +49,11 @@ export type Column = {
   backCol?: string;
   /** relation: ask the server to create the paired column (set by the column editor) */
   twoWay?: boolean;
+  /** relation: the name for the paired column the server creates (only sent with twoWay; never stored) */
+  backName?: string;
+  /** relation to this same database: the "Parent item" of Notion-style sub-items. Tables nest each
+   *  row under its parent; the paired column lists a row's sub-items. */
+  subItems?: boolean;
   /** formula: Notion-style expression, e.g. prop("Price") * prop("Qty") */
   formula?: string;
   /** rollup: relation column in this database, column in the linked database, and what to compute */
@@ -59,6 +64,9 @@ export type Column = {
   prefix?: string;
   /** button: what a click does; confirm: a question asked first */
   button?: { label: string; actions: ButtonAction[]; confirm?: string };
+  /** date: remind people `before` minutes ahead of each row's date. A day with no time counts as 9:00
+   *  in `tz` (the time zone of whoever turned it on). Who: the row's Person values, else its creator. */
+  remind?: { before: number; tz: string };
 };
 
 export type FileRef = { name: string; url: string };
@@ -130,7 +138,14 @@ export type View = {
   scale?: 'day' | 'week' | 'month';
   /** map: the Place column whose points it shows */
   placeCol?: string;
+  /** table: the first column stays in place when scrolling sideways */
+  freeze?: boolean;
+  /** table: conditional colors, first matching rule wins (Notion's "Conditional color") */
+  colors?: ColorRule[];
 };
+export const TINTS = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'] as const;
+export type Tint = (typeof TINTS)[number];
+export type ColorRule = { rule: FilterRule; color: Tint };
 
 export type DbRow = {
   id: string;
@@ -178,7 +193,7 @@ export function statusGroup(col: Column, v: unknown): StatusGroup | null {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 export const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const ymdhm = (d: Date) => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const ymdhm = (d: Date) => `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 /** Parse one stored date ("2026-01-05", "2026-01-05T09:30") as local time. */
 export function parseDay(s: string): Date | null {
@@ -767,6 +782,31 @@ function matchRule(rule: FilterRule, col: Column, v: unknown, kind: Kind, now: D
 const isGroup = (x: FilterRule | FilterGroup): x is FilterGroup => 'rules' in x;
 
 /** Rows that pass a view's quick search and property filters, sorted by its sorts. */
+/** Whether a row passes a filter group (as a view's filter would show it). */
+export function rowMatches(db: DbInfo, comp: Computer, g: FilterGroup, r: DbRow, now = new Date(), kinds?: Map<string, Kind>): boolean {
+  const results = g.rules.map((x) => {
+    if (isGroup(x)) return x.rules.length ? rowMatches(db, comp, x, r, now, kinds) : true;
+    const col = db.schema.find((c) => c.id === x.col);
+    if (!col) return true;
+    if (isPersonCol(col) && x.value === ME && (x.op === 'contains' || x.op === 'not_contains')) {
+      // "Me" means whoever is looking, so one saved view shows each person their own rows.
+      const has = !!comp.me && asList(comp.value(r.id, col)).includes(USER_PREFIX + comp.me);
+      return x.op === 'contains' ? has : !has;
+    }
+    return matchRule(x, col, comp.display(col, comp.value(r.id, col)), kinds?.get(col.id) ?? kindOf(col, comp, db), now);
+  });
+  return g.mode === 'or' ? results.some(Boolean) : results.every(Boolean);
+}
+
+/** A table row's color: the first conditional color rule it matches (a rule on a removed property never matches). */
+export function rowTint(db: DbInfo, comp: Computer, colors: ColorRule[] | undefined, r: DbRow, now = new Date()): Tint | null {
+  for (const c of colors ?? []) {
+    if (!TINTS.includes(c.color) || !db.schema.some((col) => col.id === c.rule.col)) continue;
+    if (rowMatches(db, comp, { mode: 'and', rules: [c.rule] }, r, now)) return c.color;
+  }
+  return null;
+}
+
 export function applyView(db: DbInfo, comp: Computer, view: Partial<View>, now = new Date()): DbRow[] {
   const kinds = new Map(db.schema.map((c) => [c.id, kindOf(c, comp, db)]));
   let rows = db.rows;
@@ -775,23 +815,7 @@ export function applyView(db: DbInfo, comp: Computer, view: Partial<View>, now =
     rows = rows.filter((r) => r.title.toLowerCase().includes(q) || db.schema.some((c) => c.type !== 'title' && cellText(c, comp.display(c, comp.value(r.id, c))).toLowerCase().includes(q)));
   }
   const where = view.where;
-  if (where && where.rules.length) {
-    const test = (g: FilterGroup, r: DbRow): boolean => {
-      const results = g.rules.map((x) => {
-        if (isGroup(x)) return x.rules.length ? test(x, r) : true;
-        const col = db.schema.find((c) => c.id === x.col);
-        if (!col) return true;
-        if (isPersonCol(col) && x.value === ME && (x.op === 'contains' || x.op === 'not_contains')) {
-          // "Me" means whoever is looking, so one saved view shows each person their own rows.
-          const has = !!comp.me && asList(comp.value(r.id, col)).includes(USER_PREFIX + comp.me);
-          return x.op === 'contains' ? has : !has;
-        }
-        return matchRule(x, col, comp.display(col, comp.value(r.id, col)), kinds.get(col.id)!, now);
-      });
-      return g.mode === 'or' ? results.some(Boolean) : results.every(Boolean);
-    };
-    rows = rows.filter((r) => test(where, r));
-  }
+  if (where && where.rules.length) rows = rows.filter((r) => rowMatches(db, comp, where, r, now, kinds));
   const sorts = view.sorts?.length ? view.sorts : view.sort ? [view.sort] : [];
   if (sorts.length) {
     const cols = sorts.map((s) => ({ s, col: db.schema.find((c) => c.id === s.col) })).filter((x) => x.col);
@@ -927,6 +951,15 @@ export function validateColumn(c: Column): string | null {
       return `Formula for "${c.name}": ${(e as Error).message}`;
     }
   }
+  if (c.remind !== undefined && (c.type !== 'date' || !c.remind || typeof c.remind.before !== 'number' || !Number.isInteger(c.remind.before) || c.remind.before < 0 || c.remind.before > 60 * 24 * 28 || typeof c.remind.tz !== 'string' || !c.remind.tz))
+    return `Reminder for "${c.name}" needs a date column, minutes before (up to 4 weeks) and a time zone`;
+  if (c.remind) {
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: c.remind.tz });
+    } catch {
+      return `Reminder for "${c.name}": unknown time zone ${c.remind.tz}`;
+    }
+  }
   if (c.type === 'rollup' && (!c.rollup || !c.rollup.rel || !c.rollup.target || !ROLLUP_FNS.some((f) => f.v === c.rollup!.fn))) return `Rollup "${c.name}" needs a relation, a property and a function`;
   return null;
 }
@@ -987,4 +1020,56 @@ export function optionRenames(before: string[], after: string[]): Record<string,
     if (a && b !== a && !after.includes(b) && !before.includes(a)) out[b] = a;
   });
   return out;
+}
+
+/** The "Parent item" column when sub-items are on. */
+export const subItemsCol = (schema: Column[], dbId: string) => schema.find((c) => c.type === 'relation' && c.subItems && c.relation === dbId);
+
+/**
+ * Rows nested under their parents, in the order given. A row whose parent isn't in `rows` (filtered
+ * out, or none) is at the top, and so is every row caught in a loop (A under B under A).
+ */
+export function nestRows<R extends { id: string; props: Record<string, any> }>(rows: R[], colId: string): { top: R[]; kids: Map<string, R[]> } {
+  const here = new Set(rows.map((r) => r.id));
+  const parentOf = (r: R): string | null => {
+    const v = r.props[colId];
+    const p = Array.isArray(v) ? v.find((x) => typeof x === 'string' && x !== r.id) : null;
+    return p && here.has(p) ? p : null;
+  };
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  // A row is in a loop if walking up its parents comes back to it.
+  const looped = (r: R) => {
+    const seen = new Set<string>([r.id]);
+    for (let p = parentOf(r); p; p = parentOf(byId.get(p)!)) {
+      if (seen.has(p)) return true;
+      seen.add(p);
+    }
+    return false;
+  };
+  const top: R[] = [];
+  const kids = new Map<string, R[]>();
+  const placed = new Set<string>();
+  for (const r of rows) {
+    const p = parentOf(r);
+    if (!p || looped(r)) continue;
+    placed.add(r.id);
+    if (!kids.has(p)) kids.set(p, []);
+    kids.get(p)!.push(r);
+  }
+  // Rows caught in a loop all go on top, so none disappears.
+  for (const r of rows) if (!placed.has(r.id)) top.push(r);
+  return { top, kids };
+}
+
+/** How a page is shown: Notion's font choice, small text and full width. Missing means the default. */
+export type PageStyle = { font?: 'serif' | 'mono'; small?: true; wide?: true };
+/** A clean style from anything a client sent, or null when it's all defaults. */
+export function cleanStyle(v: unknown): PageStyle | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const out: PageStyle = {};
+  if (o.font === 'serif' || o.font === 'mono') out.font = o.font;
+  if (o.small === true) out.small = true;
+  if (o.wide === true) out.wide = true;
+  return Object.keys(out).length ? out : null;
 }

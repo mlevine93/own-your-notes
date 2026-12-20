@@ -2,11 +2,14 @@
 import { groupable, type Column } from '../../shared/dbcore';
 import './toolbar.css';
 
-export function PropertiesMenu({ schema, hidden, onChange, onClose }: {
+export function PropertiesMenu({ schema, hidden, onChange, onClose, subItems, onSubItems }: {
   schema: Column[];
   hidden: string[];
   onChange: (hidden: string[]) => void;
   onClose: () => void;
+  /** whether sub-items are on, and how to turn them on or off (left out where it can't be changed) */
+  subItems?: boolean;
+  onSubItems?: (on: boolean) => void;
 }) {
   const off = new Set(hidden);
   const others = schema.filter((c) => c.type !== 'title');
@@ -36,6 +39,19 @@ export function PropertiesMenu({ schema, hidden, onChange, onClose }: {
         <div className="fb-add">
           <button className="btn-quiet" onClick={() => onChange([])}>Show all</button>
           <button className="btn-quiet" onClick={() => onChange(others.map((c) => c.id))}>Hide all</button>
+        </div>
+      )}
+      {onSubItems && (
+        <div className="pm-sub">
+          <label className="pm-item">
+            <input type="checkbox" checked={!!subItems} onChange={(e) => onSubItems(e.target.checked)} />
+            <span>Nest rows as sub-items</span>
+          </label>
+          <p className="muted small">
+            {subItems
+              ? 'Rows nest under their Parent item in tables. Turning this off keeps the Parent item and Sub-items properties and their values.'
+              : 'Adds Parent item and Sub-items properties, and nests rows under their parent in tables.'}
+          </p>
         </div>
       )}
     </div>

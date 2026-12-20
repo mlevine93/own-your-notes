@@ -825,6 +825,7 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
   }));
   const [formula, setFormula] = useState(col.formula ?? '');
   const [prefix, setPrefix] = useState(col.prefix ?? '');
+  const [remind, setRemind] = useState(col.remind ? String(col.remind.before) : '');
   const [btnLabel, setBtnLabel] = useState(col.button?.label ?? '');
   const targets = schema.filter((c) => c.id !== col.id && BUTTON_TARGETS.includes(c.type));
   const personCols = schema.filter((c) => c.type === 'person');
@@ -946,6 +947,8 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
             if (prefix.trim()) c.prefix = prefix.trim();
             else delete c.prefix;
           }
+          if (type === 'date' && remind !== '') c.remind = { before: Number(remind), tz: col.remind && String(col.remind.before) === remind ? col.remind.tz : Intl.DateTimeFormat().resolvedOptions().timeZone };
+          else delete c.remind;
           if (type === 'button') c.button = { label: btnLabel.trim() || name.trim(), actions: goodActions, ...(askFirst ? { confirm: confirmQ.trim() || 'Are you sure?' } : {}) };
           onSave(c);
         }}
@@ -1056,6 +1059,16 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
             </details>
           </div>
         )}
+        {type === 'date' && (
+          <>
+            <label className="lbl">Remind
+              <select className="field" aria-label="Remind" value={remind} onChange={(e) => setRemind(e.target.value)}>
+                {REMIND_CHOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </label>
+            {remind !== '' && <p className="muted small">Each row’s date sends a reminder to the inbox of the people in its Person columns (or whoever made the row). A date with no time counts as 9:00 AM.</p>}
+          </>
+        )}
         {type === 'unique_id' && (
           <>
             <label className="lbl">Prefix (optional)
@@ -1135,3 +1148,14 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
     </div>
   );
 }
+
+/** Choices for a date column's reminder: minutes before the date ('' = off). */
+const REMIND_CHOICES: [string, string][] = [
+  ['', 'No reminder'],
+  ['0', 'At the time'],
+  ['15', '15 minutes before'],
+  ['60', '1 hour before'],
+  ['1440', '1 day before'],
+  ['2880', '2 days before'],
+  ['10080', '1 week before'],
+];

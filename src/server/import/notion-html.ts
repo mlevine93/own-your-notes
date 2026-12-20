@@ -6,8 +6,13 @@
 // (inside a line of text) becomes inline math or plain text: nothing is dropped.
 import { htmlToBlocks, type Block } from '../convert.js';
 import { CALLOUT_COLORS } from '../../shared/callout.js';
+import { embedTarget } from '../../shared/embed.js';
 
-const SPECIAL = 'figure.callout, figure.equation, nav.table_of_contents, div.column-list, .notion-text-equation-token';
+const SPECIAL = 'figure.callout, figure.equation, nav.table_of_contents, div.column-list, .notion-text-equation-token, figure > a.bookmark.source, figure > div.source';
+// Web bookmarks (<figure><a class="bookmark source">…title, description, picture…</a></figure>) and embeds
+// (<figure><div class="source"><a href="https://…">) — only outside links; a file in the export stays a file.
+const isWebSource = (s: Element) =>
+  !s.matches('figure > div.source') || /^https?:\/\//i.test(s.querySelector('a')?.getAttribute('href') ?? '');
 const MARK = /⟦oyn:(\d+)⟧/;
 const MARKS = /(⟦oyn:\d+⟧)/;
 
@@ -31,6 +36,7 @@ const plainText = (blocks: Block[]): string =>
 export async function notionHtmlToBlocks(el: Element): Promise<Block[]> {
   // Only the outermost special elements here; the ones inside them are handled when they convert.
   const found = [...el.querySelectorAll(SPECIAL)].filter((s) => {
+    if (!isWebSource(s)) return false;
     const up = s.parentElement?.closest(SPECIAL);
     return !up || !el.contains(up);
   });
@@ -43,7 +49,8 @@ export async function notionHtmlToBlocks(el: Element): Promise<Block[]> {
     else {
       const p = doc.createElement('p');
       p.textContent = `⟦oyn:${n}⟧`;
-      s.replaceWith(p);
+      // A bookmark or embed takes its whole figure (caption included) with it.
+      (s.matches('figure > a.bookmark.source, figure > div.source') ? s.parentElement! : s).replaceWith(p);
     }
   }
   const blocks = await htmlToBlocks(el.innerHTML);
@@ -58,6 +65,28 @@ async function build(s: Element): Promise<Special> {
   if (s.matches('figure.equation')) {
     const latex = latexOf(s);
     return { blocks: [{ type: 'equation', props: { latex }, children: [] } as Block], inline: [{ type: 'math', props: { latex } }] };
+  }
+  if (s.matches('figure > a.bookmark.source')) {
+    const url = s.getAttribute('href') ?? '';
+    const txt = (sel: string) => s.querySelector(sel)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    const image = s.querySelector('img.bookmark-image')?.getAttribute('src') ?? '';
+    const site = (() => {
+      try {
+        return new URL(url).hostname.replace(/^www\./, '');
+      } catch {
+        return '';
+      }
+    })();
+    const props = { url, title: txt('.bookmark-title'), description: txt('.bookmark-description'), image: /^https?:\/\//i.test(image) ? image : '', site };
+    return { blocks: [{ type: 'bookmark', props, children: [] } as Block], inline: [{ type: 'link', href: url, content: [{ type: 'text', text: props.title || url, styles: {} }] }] };
+  }
+  if (s.matches('figure > div.source')) {
+    const url = s.querySelector('a')?.getAttribute('href') ?? '';
+    const caption = s.parentElement?.querySelector('figcaption')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    const link = { type: 'link', href: url, content: [{ type: 'text', text: caption || url, styles: {} }] };
+    return embedTarget(url)
+      ? { blocks: [{ type: 'embed', props: { url, caption, height: 0 }, children: [] } as Block], inline: [link] }
+      : { blocks: [{ type: 'paragraph', content: [link], children: [] } as Block], inline: [link] };
   }
   if (s.matches('nav.table_of_contents')) return { blocks: [{ type: 'toc', props: {}, children: [] } as Block], inline: [] };
   if (s.matches('div.column-list')) {
