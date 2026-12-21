@@ -3,4 +3,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://own-your-notes.vercel.app/sitemap.xml
+Sitemap: https://ownyournotes.io/sitemap.xml

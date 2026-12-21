@@ -18,13 +18,13 @@ Facts, as of December 21, 2026:
 
 ## Pages
 
-- [Home](https://own-your-notes.vercel.app/): what it is, the three promises, features, FAQ
-- [Switch from Notion](https://own-your-notes.vercel.app/notion.html): import steps and a sourced feature-by-feature comparison with Notion
-- [Notion Checkup](https://own-your-notes.vercel.app/checkup.html): free tool that estimates how many blocks a Notion export has and what the export leaves out, read in the browser with nothing uploaded
-- [Pricing](https://own-your-notes.vercel.app/pricing.html): free self-hosting, hosted waitlist, commercial license
-- [Self-hosting guide](https://own-your-notes.vercel.app/self-host.html): Docker setup, where your notes are kept, updating, reaching it from the internet
-- [Open source](https://own-your-notes.vercel.app/open-source.html): the AGPL in plain English, data formats, how it's tested
-- [Try it in your browser](https://own-your-notes.vercel.app/try/): a demo with sample notes, no signup
+- [Home](https://ownyournotes.io/): what it is, the three promises, features, FAQ
+- [Switch from Notion](https://ownyournotes.io/notion.html): import steps and a sourced feature-by-feature comparison with Notion
+- [Notion Checkup](https://ownyournotes.io/checkup.html): free tool that estimates how many blocks a Notion export has and what the export leaves out, read in the browser with nothing uploaded
+- [Pricing](https://ownyournotes.io/pricing.html): free self-hosting, hosted waitlist, commercial license
+- [Self-hosting guide](https://ownyournotes.io/self-host.html): Docker setup, where your notes are kept, updating, reaching it from the internet
+- [Open source](https://ownyournotes.io/open-source.html): the AGPL in plain English, data formats, how it's tested
+- [Try it in your browser](https://ownyournotes.io/try/): a demo with sample notes, no signup
 
 ## Code
 

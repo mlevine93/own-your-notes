@@ -63,7 +63,7 @@ for (const f of pages) {
 }
 
 // Discovery: robots.txt, sitemap.xml, canonical links, structured data and llms.txt must agree with the pages.
-const SITE = 'https://own-your-notes.vercel.app/';
+const SITE = 'https://ownyournotes.io/';
 const urlFor = (f) => (f === 'index.html' ? SITE : SITE + f);
 const indexable = pages.filter((f) => f !== '404.html');
 const robots = fs.existsSync(path.join(root, 'robots.txt')) ? fs.readFileSync(path.join(root, 'robots.txt'), 'utf8') : '';
@@ -102,7 +102,7 @@ for (const f of pages) {
 const llms = fs.existsSync(path.join(root, 'llms.txt')) ? fs.readFileSync(path.join(root, 'llms.txt'), 'utf8') : '';
 if (!llms.startsWith('# Own Your Notes')) fail('llms.txt missing');
 slop('llms.txt', llms);
-for (const [, u] of llms.matchAll(/\]\((https:\/\/own-your-notes\.vercel\.app\/[^)]*)\)/g)) if (!locs.includes(u)) fail(`llms.txt links ${u}, which is not in sitemap.xml`);
+for (const [, u] of llms.matchAll(/\]\((https:\/\/ownyournotes\.io\/[^)]*)\)/g)) if (!locs.includes(u)) fail(`llms.txt links ${u}, which is not in sitemap.xml`);
 
 const b = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome' });
 for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }]]) {

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://own-your-notes.vercel.app/</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://own-your-notes.vercel.app/notion.html</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://own-your-notes.vercel.app/checkup.html</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://own-your-notes.vercel.app/pricing.html</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://own-your-notes.vercel.app/self-host.html</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://own-your-notes.vercel.app/open-source.html</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://own-your-notes.vercel.app/try/</loc><lastmod>2026-12-20</lastmod></url>
+  <url><loc>https://ownyournotes.io/</loc><lastmod>2026-12-21</lastmod></url>
+  <url><loc>https://ownyournotes.io/notion.html</loc><lastmod>2026-12-21</lastmod></url>
+  <url><loc>https://ownyournotes.io/checkup.html</loc><lastmod>2026-12-21</lastmod></url>
+  <url><loc>https://ownyournotes.io/pricing.html</loc><lastmod>2026-12-21</lastmod></url>
+  <url><loc>https://ownyournotes.io/self-host.html</loc><lastmod>2026-12-21</lastmod></url>
+  <url><loc>https://ownyournotes.io/open-source.html</loc><lastmod>2026-12-21</lastmod></url>
+  <url><loc>https://ownyournotes.io/try/</loc><lastmod>2026-12-20</lastmod></url>
 </urlset>
