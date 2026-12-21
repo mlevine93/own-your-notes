@@ -75,7 +75,7 @@ unless it says otherwise.
 - REST API and a Claude/ChatGPT connector (MCP) with OAuth sign-in. Each token acts as its person and sees only their pages.
   Not yet tried inside claude.ai or chatgpt.com, which need a public server.
 - Installable phone app (web app) with offline reading and Share to Notes on Android.
-- Desktop app (Tauri) for Linux, Windows and Mac, built by GitHub Actions. Linux tested by hand; installers aren't signed.
+- Desktop app (Tauri) for Linux, Windows and Mac, built by GitHub Actions. Linux tested by hand. Installers aren't signed and aren't attached to this release; build from source.
 - Quick note on the desktop: Ctrl+Alt+N (Cmd+Option+N on a Mac) or the tray icon opens a small window that saves
   to Inbox. Also in a browser at `/quick`.
 
