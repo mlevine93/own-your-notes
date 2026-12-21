@@ -11,7 +11,7 @@ import { handleWaitlist } from '../api/_waitlist.js';
 const root = path.resolve('site');
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (shots) fs.mkdirSync(shots, { recursive: true });
-const types = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain', '.mp4': 'video/mp4' };
+const types = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain', '.xml': 'application/xml', '.mp4': 'video/mp4' };
 // The real waitlist rules run here against an in-memory stand-in for Vercel Blob.
 const kv = new Map();
 const store = { has: async (k) => kv.has(k), add: async (k, v) => { kv.set(k, JSON.stringify(v)); } };
@@ -60,6 +60,48 @@ for (const f of pages) {
   const text = src.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, '\n') + '\n' + attrs.join('\n');
   for (const line of text.split('\n')) for (const re of BANNED) { const m = line.match(re); if (m) fail(`${f}: slop "${m[0]}" in: ${line.trim().slice(0, 100)}`); }
 }
+
+// Discovery: robots.txt, sitemap.xml, canonical links, structured data and llms.txt must agree with the pages.
+const SITE = 'https://own-your-notes.vercel.app/';
+const urlFor = (f) => (f === 'index.html' ? SITE : SITE + f);
+const indexable = pages.filter((f) => f !== '404.html');
+const robots = fs.existsSync(path.join(root, 'robots.txt')) ? fs.readFileSync(path.join(root, 'robots.txt'), 'utf8') : '';
+if (!robots.includes(`Sitemap: ${SITE}sitemap.xml`)) fail('robots.txt missing or has no Sitemap line');
+if (/^Disallow:\s*\/\s*$/m.test(robots)) fail('robots.txt blocks the whole site');
+const sitemap = fs.existsSync(path.join(root, 'sitemap.xml')) ? fs.readFileSync(path.join(root, 'sitemap.xml'), 'utf8') : '';
+const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+for (const f of indexable) if (!locs.includes(urlFor(f))) fail(`sitemap.xml is missing ${urlFor(f)}`);
+for (const u of locs) {
+  const rel = u.slice(SITE.length);
+  const ok = u.startsWith(SITE) && (rel === '' || indexable.includes(rel) || (rel === 'try/' && fs.existsSync(path.join(demo, 'index.html'))));
+  if (!ok) fail(`sitemap.xml lists ${u}, which is not a page`);
+}
+const strip = (t) => t.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
+const slop = (where, text) => { for (const line of text.split('\n')) for (const re of BANNED) { const m = line.match(re); if (m) fail(`${where}: slop "${m[0]}" in: ${line.trim().slice(0, 100)}`); } };
+for (const f of pages) {
+  const src = fs.readFileSync(path.join(root, f), 'utf8');
+  const canon = [...src.matchAll(/<link rel="canonical" href="([^"]+)">/g)].map((m) => m[1]);
+  const noindex = /<meta name="robots" content="[^"]*noindex/.test(src);
+  if (f === '404.html') { if (!noindex) fail('404.html should be noindex'); if (canon.length) fail('404.html should have no canonical'); continue; }
+  if (noindex) fail(`${f} is noindex`);
+  if (canon.length !== 1 || canon[0] !== urlFor(f)) fail(`${f}: canonical should be ${urlFor(f)}, found ${canon.join(', ') || 'none'}`);
+  const og = src.match(/<meta property="og:url" content="([^"]+)">/);
+  if (og && og[1] !== urlFor(f)) fail(`${f}: og:url ${og[1]} differs from canonical`);
+  const visible = [...src.matchAll(/<details><summary>([\s\S]*?)<\/summary><p>([\s\S]*?)<\/p><\/details>/g)].map((m) => [strip(m[1]), strip(m[2])]);
+  for (const [, json] of src.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
+    let data; try { data = JSON.parse(json); } catch (e) { fail(`${f}: structured data is not valid JSON (${e.message})`); continue; }
+    slop(`${f} structured data`, JSON.stringify(data, null, 1));
+    for (const node of data['@graph'] || [data]) {
+      if (node['@type'] !== 'FAQPage') continue;
+      const qa = node.mainEntity.map((q) => [q.name, q.acceptedAnswer.text]);
+      if (JSON.stringify(qa) !== JSON.stringify(visible)) fail(`${f}: FAQ structured data doesn't match the questions on the page`);
+    }
+  }
+}
+const llms = fs.existsSync(path.join(root, 'llms.txt')) ? fs.readFileSync(path.join(root, 'llms.txt'), 'utf8') : '';
+if (!llms.startsWith('# Own Your Notes')) fail('llms.txt missing');
+slop('llms.txt', llms);
+for (const [, u] of llms.matchAll(/\]\((https:\/\/own-your-notes\.vercel\.app\/[^)]*)\)/g)) if (!locs.includes(u)) fail(`llms.txt links ${u}, which is not in sitemap.xml`);
 
 const b = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome' });
 for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 } }], ['phone', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }]]) {

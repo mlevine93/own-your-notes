@@ -9,15 +9,15 @@ after you type. Your Notion workspace, databases included, moved over in one upl
 
 ## Why this exists
 
-Notion is good until the day you need something back. Page history stops at 7, 30 or 90 days depending on your
-plan, and a full export can take up to 30 hours ([Notion pricing](https://www.notion.com/pricing),
+Notion is good until the day you need something back. Page history stops at 7, 30 or 90 days on the Free, Plus
+and Business plans, and a full export can take up to 30 hours ([Notion pricing](https://www.notion.com/pricing),
 [Notion export help](https://www.notion.com/help/export-your-content)).
 
 Own Your Notes is built the other way around. Keeping your notes safe is the first feature, not a setting:
 
 | | Notion | Own Your Notes |
 |---|---|---|
-| Page history | 7 / 30 / 90 days by plan | Every version, forever, with one-click restore |
+| Page history | 7 / 30 / 90 days on Free / Plus / Business | Every version, forever, with one-click restore |
 | A copy you can read without the app | Manual export | Live `.md` and `.csv` files in a folder you own |
 | Backups | Export by hand | Daily full backup in your folder (14 days kept), plus one-click export |
 | Deleted a page | Trash keeps it 30 days by default ([help](https://notion.com/help/duplicate-delete-and-restore-content)) | Trash keeps it until you type DELETE, and takes a backup first |
