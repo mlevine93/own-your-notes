@@ -5,7 +5,7 @@ Before 1.0, a minor version (0.2, 0.3...) can include changes that need a step w
 
 ## 0.1.0 (first public release)
 
-The first release. Everything below is covered by automated tests (426 unit tests, 133 browser tests in Chrome)
+The first release. Everything below is covered by automated tests (473 unit tests, 147 browser tests in Chrome)
 unless it says otherwise.
 
 ### Never lose a note
@@ -21,6 +21,8 @@ unless it says otherwise.
 - Import Notion's Markdown & CSV or HTML export: pages, sub-pages, databases with typed columns, row pages, images,
   files, links between pages, callouts, equations, columns, table of contents, icons and covers. Tested on three real exports,
   including a full personal workspace (254 pages, 16 databases, 190 rows): every page, row and attached file came in.
+  Notion's export files leave out formulas, rollups and relations, so those arrive as plain values; only emoji page
+  icons come over, not Notion's picture icons. Bookmarks, embeds and Heading 4 are kept.
 - Import straight from a Notion account through Notion's API, including every database property type and synced blocks.
   Saved views (filters, sorts, grouping, hidden columns) and linked views on dashboard pages come over too.
   Tested against a stand-in built from Notion's official SDK types, not yet against a real workspace.
@@ -33,6 +35,11 @@ unless it says otherwise.
 - Notion's keyboard shortcuts: Cmd+Option or Ctrl+Shift + 0 to 8 for block types, Cmd/Ctrl+D duplicate,
   Cmd/Ctrl+Enter check a to-do, Cmd/Ctrl+K link, Cmd/Ctrl+Shift+M comment, `[[` page link, `> ` toggle, ``` code.
 - Search across everything (Cmd/Ctrl+K or Cmd/Ctrl+P).
+- Embeds (`/embed`: YouTube, Figma, Loom, Google Docs and Drive, Miro, any page) and web bookmark cards (`/bookmark`).
+  Pasting a link asks whether to keep it as a link, a bookmark or an embed.
+- Reminders: type `@tomorrow 3pm` for a date or `@remind fri 9am` for a reminder; due reminders go to the inbox
+  (and by email when email is set up).
+- Lock a page so it stays read-only until someone who can edit unlocks it. Page style: serif or mono font, small text, full width.
 - A welcome on the home screen that says what the app is, with three first steps. Letters typed right after New page are kept.
 
 ### Databases
@@ -41,6 +48,14 @@ unless it says otherwise.
 - Formulas (Notion formulas 2.0 subset), rollups, two-way relations, status, people linked to accounts, files, URL, email, phone, dates with times and ranges.
 - ID (TASK-12), Created by, Last edited by, Verification and Place properties. Number columns show commas.
 - Buttons in rows: set values, add a row, notify people, open a link, with an optional ask-first step.
+- Templates for new rows: one can be the default, and a template can repeat (daily, chosen weekdays or a day of the month).
+- Sub-items: nest rows under a parent item. Color rows that match a rule.
+- Tables: select rows to set a property or delete them together, duplicate a view, keep the first column in place.
+- Automations: when a row is added, a property changes or on a schedule, set a property, add a row, notify people,
+  or send a webhook or Slack message. They run on the server, so they fire for the API, phones and imports too.
+  Webhooks and Slack tested against a local stand-in.
+- Forms: a public link with questions from the database's properties; each answer becomes a row. Works without an account.
+- Open databases show rows added or changed elsewhere (forms, automations, other people) within 10 seconds.
 - Databases inside pages; databases readable and editable offline, including new rows.
 
 ### Teams

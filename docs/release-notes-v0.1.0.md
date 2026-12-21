@@ -21,7 +21,7 @@ Then open http://localhost:3000 and choose Import from Notion. The full guide is
 
 - Unlimited version history, a live Markdown copy, daily backups, and a trash that never empties itself
 - Notion import from an export file or straight from your Notion account. A real 254-page workspace with 16 databases came over with every page and row
-- Notion-style editor and keyboard shortcuts, databases with seven views, formulas, rollups and relations
+- Notion-style editor and keyboard shortcuts, databases with eight views, formulas, rollups, relations, row templates, automations and forms
 - Teams: workspaces, teamspaces, page access, guests, comments, mentions, an inbox, live cursors
 - AI with your own Claude key, a REST API, and a connector for Claude and ChatGPT
 - Installable phone app, desktop app with a Quick note window, one-container Docker setup
@@ -31,6 +31,7 @@ Everything is listed in [CHANGELOG.md](https://github.com/mlevine93/own-your-not
 ## Honest limits
 
 - Early software. Keep your Notion account until you're sure.
+- Notion's export files don't include formulas, rollups or relations, so an export import brings those in as plain values. Notion's picture icons don't come over (emoji icons do).
 - Tested only against local stand-ins, not the real services: Notion API import, Google sign-in, AI with a real Claude key, and the connector inside claude.ai and chatgpt.com.
 - Desktop installers for Mac and Windows are built but not signed, so your computer will warn you before opening them. No native phone apps.
 - No SAML or SCIM.
