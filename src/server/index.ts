@@ -46,7 +46,14 @@ if (cmd === 'import') {
   if (!arg) throw new Error('Usage: import <notion-export.zip or folder>');
   const src = path.resolve(arg);
   let dir = src;
+  if (!fs.existsSync(src)) {
+    console.error(`No file at ${src}. Usage: import <notion-export.zip or folder>`);
+    await close();
+    process.exit(1);
+  }
   if (fs.statSync(src).isFile()) {
+    // Kept like an upload is, so the export can always be read again.
+    fs.copyFileSync(src, path.join(dataDir, 'imports', `notion-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.zip`));
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-import-'));
     await extractNotionExport(src, dir);
   }

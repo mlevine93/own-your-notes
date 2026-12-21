@@ -6,7 +6,8 @@ import { navigate } from '../router';
 
 export type Row = { id: string; title: string; icon?: string | null; cover?: string | null; props: Record<string, any>; head_rev: number; position: number; created_at: number; updated_at: number; created_by?: string | null; edited_by?: string | null };
 export type SaveRow = (rowId: string, patch: { title?: string; props?: Record<string, any> }) => void;
-export type AddRow = (props?: Record<string, any>) => Promise<void>;
+/** Adds a row and gives back its id (undefined if it couldn't be added). */
+export type AddRow = (props?: Record<string, any>) => Promise<string | undefined>;
 
 /** What every view gets. rows are already filtered and sorted by the view's settings. */
 export type ViewProps = {

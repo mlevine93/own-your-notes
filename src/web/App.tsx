@@ -854,12 +854,19 @@ function Import({ onDone }: { onDone: () => void }) {
 }
 
 function ImportReportCard({ report, title }: { report: any; title: string }) {
+  // The report shows up under the steps, often below the edge of the screen.
+  const card = useRef<HTMLDivElement>(null);
+  const finished = report.phase === 'done';
+  useEffect(() => {
+    if (finished) card.current?.scrollIntoView({ block: 'nearest' });
+  }, [finished]);
+  const openId = report.openId ?? report.rootId;
   return (
-    <div className="card report">
+    <div className="card report" ref={card}>
       <h3>{title}</h3>
       <ul>
-        <li>{report.pages} pages</li>
-        <li>{report.databases} databases with {report.rows} rows</li>
+        <li>{report.pages === 1 ? '1 page' : `${report.pages} pages`}</li>
+        <li>{report.databases === 1 ? '1 database' : `${report.databases} databases`} with {report.rows === 1 ? '1 row' : `${report.rows} rows`}</li>
         {report.inlineDatabases > 0 && <li>{report.inlineDatabases} shown inside their page, as in Notion</li>}
         <li>{report.attachments} images and files</li>
         {report.comments > 0 && <li>{report.comments === 1 ? '1 comment' : `${report.comments} comments`}, under each page's Discussion</li>}
@@ -870,7 +877,7 @@ function ImportReportCard({ report, title }: { report: any; title: string }) {
           <ul className="small">{report.warnings.slice(0, 200).map((w: string, k: number) => <li key={k}>{w}</li>)}</ul>
         </details>
       )}
-      {report.phase === 'done' && report.rootId && <button className="btn-secondary" onClick={() => navigate(`/p/${report.rootId}`)}>Open imported pages</button>}
+      {finished && openId && <button className="btn-primary" onClick={() => navigate(`/p/${openId}`)}>Open imported pages</button>}
     </div>
   );
 }

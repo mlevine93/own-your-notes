@@ -163,7 +163,7 @@ test('import a real Notion export and edit its database', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles(path.resolve('test/fixtures/notion-markdown-export.zip'));
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await expect(page.locator('.report')).toContainText('8 pages', { timeout: 30_000 });
-  await expect(page.locator('.report')).toContainText('1 databases with 270 rows');
+  await expect(page.locator('.report')).toContainText('1 database with 270 rows');
   await shot(page, '06-import-done.png');
   await page.getByRole('button', { name: 'Open imported pages' }).click();
   await page.locator('.inside a', { hasText: 'Habit Tracker' }).click();

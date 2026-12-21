@@ -97,6 +97,42 @@ export async function keptDatabase(id: string): Promise<(Kept<DbCopy> & { sig?: 
 /** True when the request never reached the server (as opposed to the server saying no). */
 export const unreachable = (e: unknown) => e instanceof TypeError || (e as { status?: number })?.status === 502 || (e as { status?: number })?.status === 503 || (e as { status?: number })?.status === 504;
 
+/**
+ * Pictures and files on the copied pages: fetching them lets the service worker keep them. It isn't in
+ * charge yet on someone's first visit, when most pages are copied, so what is done is remembered apart
+ * from the pages and the rest is fetched on a later visit.
+ */
+async function keepPictures(tree: TreeItem[]) {
+  if (!navigator.serviceWorker?.controller) return;
+  try {
+    const done: Record<string, number> = (await tx(META, 'readonly', (s) => s.get('pictures'))) ?? {};
+    const next: Record<string, number> = {};
+    let changed = false;
+    let online = true;
+    for (const t of tree) {
+      if (done[t.id] === t.updated_at || !online) {
+        if (done[t.id]) next[t.id] = done[t.id];
+        continue;
+      }
+      const k = await keptPage(t.id);
+      if (!k || k.value.updated_at < t.updated_at) continue;
+      for (const u of fileUrls(k.value)) {
+        if (await caches.match(u)) continue;
+        const r = await fetch(u).catch(() => null);
+        await r?.blob();
+        // 503 is the service worker saying there is no connection. A file that is gone (404) isn't asked for again.
+        if (!r || r.status >= 500) online = false;
+      }
+      if (!online) continue;
+      next[t.id] = t.updated_at;
+      changed = true;
+    }
+    if (changed) await tx(META, 'readwrite', (s) => s.put(next, 'pictures'));
+  } catch {
+    /* no room or private mode: pictures just won't show offline */
+  }
+}
+
 let running = false;
 let again: TreeItem[] | null = null;
 /** Copy every page that changed since it was last copied. Safe to call often. */
@@ -120,14 +156,13 @@ export async function keepAll(tree: TreeItem[], onProgress?: (done: number, tota
         // Keep the name of this device's live copy if the page was opened here before.
         const p = await api.pageCopy(t.id);
         await keepPage(gen ? { ...p, gen } : p);
-        // Pictures and files on the page: fetching them lets the service worker (when there is one) keep them.
-        if (navigator.serviceWorker?.controller) for (const u of fileUrls(p)) await fetch(u).then((r) => r.blob()).catch(() => undefined);
       } catch (e) {
         if (unreachable(e)) break; // offline now: try again next time
       }
       onProgress?.(++done, stale.length);
       await new Promise((r) => setTimeout(r, 50)); // stay out of the way of the editor
     }
+    await keepPictures(tree);
     // Databases: their rows and values, copied again when any row changed or was added or removed.
     for (const t of tree) {
       if (t.kind !== 'database') continue;

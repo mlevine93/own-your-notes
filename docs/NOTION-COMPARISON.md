@@ -26,7 +26,7 @@ Own Your Notes has nothing for meetings today: no recording, no transcription, n
 
 | Feature | Notion | Own Your Notes | Status |
 |---|---|---|---|
-| Import Notion Markdown & CSV export | n/a | Page tree, databases with typed columns, row pages, links between pages | Have (tested on a real export: 8 pages, 1 database, 269 rows) |
+| Import Notion Markdown & CSV export | n/a | Page tree, databases with typed columns, row pages, links between pages | Have (tested on a real export: 8 pages, 1 database, 270 rows) |
 | Import Notion HTML export | n/a | Pages, to-dos, toggles, callouts (icon, color, nesting), block and inline equations, table of contents, columns, code, images and files | Have for pages (tested on a real export). HTML databases: Partial, code written, not yet tested on a real file |
 | Nested zip exports ("Part-1.zip") | n/a | Unpacked automatically | Have |
 | Keep sidebar order | n/a | Subpages go where their parent page shows them (Notion's own order). Top level follows index.html; split exports (several Part zips) read every part's index | Have (unit tests: real Markdown export, and a two-part export where the index and the page disagree). Not run on a large real workspace |

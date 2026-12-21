@@ -1,8 +1,10 @@
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api';
 import { ROLLUP_FNS, aggregate, groupRows, groupable, isComputed, kindOf, NO_VALUE, nestRows, subItemsCol, rowTint, type Column, type Kind, type RollupFn } from '../../../shared/dbcore';
 import { open, shownCols, type Row, type ViewProps } from '../shared';
-import { Cell, CellInput } from '../cells';
+import { useNaming } from '../naming';
+import { Cell } from '../cells';
+import { CellInput } from '../CellInput';
 import { calcFns, calcText } from '../FilterBar';
 import { useRowLimit, firstRows, MoreRows } from '../MoreRows';
 import '../toolbar.css';
@@ -13,6 +15,13 @@ import { useOthersCells } from '../../follow';
 
 export function TableView({ dbId, schema, rows, view, db, patchView, onEditCol, saveRow, addRow, tree, onAddOption, comp, fresh, reload, comments }: ViewProps) {
   const [limit, more] = useRowLimit(view.id);
+  const { naming, add, done } = useNaming(addRow);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!naming) return;
+    box.current?.querySelector<HTMLInputElement>(`[data-cell^="${naming}:"] .title-cell input.cell`)?.focus();
+    done();
+  }, [naming]);
   // Names already used in each person column, worked out once per change rather than once per
   // cell (per cell made a 10,000-row table take 40 seconds to show).
   const people = useMemo(() => {
@@ -95,7 +104,7 @@ export function TableView({ dbId, schema, rows, view, db, patchView, onEditCol, 
     out.push(
       <tr key={`${r.id}:new`} className="sub-new">
         <td colSpan={cols.length} style={{ paddingLeft: 28 + (depth + 1) * 20 }}>
-          <button className="btn-quiet btn-small" aria-label={`New sub-item in ${r.title || 'Untitled'}`} onClick={() => void addRow({ [parentCol!.id]: [r.id] })}>+ New sub-item</button>
+          <button className="btn-quiet btn-small" aria-label={`New sub-item in ${r.title || 'Untitled'}`} onClick={() => void add({ [parentCol!.id]: [r.id] })}>+ New sub-item</button>
         </td>
       </tr>,
     );
@@ -164,7 +173,7 @@ export function TableView({ dbId, schema, rows, view, db, patchView, onEditCol, 
           onClear={() => setPicked(new Set())}
         />
       )}
-      <div className="table-scroll">
+      <div className="table-scroll" ref={box}>
         <table className={['db-table', view.freeze ? 'freeze' : '', sel.length ? 'picking' : ''].filter(Boolean).join(' ')}>
           <thead>
             <tr>
@@ -223,7 +232,7 @@ export function TableView({ dbId, schema, rows, view, db, patchView, onEditCol, 
                         <button
                           className="btn-quiet"
                           aria-label={`New row in ${g.label || `No ${groupCol.name}`}`}
-                          onClick={() => void addRow(value === null || value === undefined ? {} : { [groupCol.id]: value })}
+                          onClick={() => void add(value === null || value === undefined ? {} : { [groupCol.id]: value })}
                         >
                           + New
                         </button>
@@ -264,7 +273,7 @@ export function TableView({ dbId, schema, rows, view, db, patchView, onEditCol, 
           </tfoot>
         </table>
       </div>
-      <button className="btn-secondary add-row" onClick={() => void addRow()}>New row</button>
+      <button className="btn-secondary add-row" onClick={() => void add()}>New row</button>
     </>
   );
 }

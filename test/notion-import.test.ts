@@ -64,6 +64,53 @@ describe('Notion Markdown & CSV export', () => {
     expect(json).toContain(`/p/${myTasks.id}`);
   });
 
+  it('fills "Linked from" on imported pages', async () => {
+    const { store } = await run(fx('notion-markdown-export.zip'));
+    const id = (t: string) => (store.tree() as any[]).find((p) => p.title === t).id;
+    const from = (t: string) => store.backlinks(id(t)).map((b) => b.title);
+    // Read off the export's own files: Home links to these two, Getting Started on Mobile to this one.
+    expect(from('My tasks')).toEqual(['Home']);
+    expect(from('Home views')).toEqual(['Home']);
+    expect(from('Example sub page')).toEqual(['Getting Started on Mobile']);
+    expect(from('Journal')).toEqual([]);
+  });
+
+  it('keeps the words of a link to a file Notion left out, and reports it', async () => {
+    const { store, report } = await run(fx('notion-markdown-export.zip'));
+    const home = (store.tree() as any[]).find((p) => p.title === 'Home');
+    const content = store.get(home.id).content;
+    // Two linked views named "Untitled" are linked from Home, but their .csv files are not in the zip.
+    expect(blocksToText(content).match(/Untitled/g)).toHaveLength(2);
+    expect(JSON.stringify(content)).not.toContain('.csv');
+    expect(report.warnings.filter((w) => w.startsWith('Link not found'))).toHaveLength(2);
+  });
+
+  it('keeps an address someone typed without https://', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-addr-'));
+    const src = path.join(dir, 'export');
+    fs.mkdirSync(src);
+    fs.writeFileSync(path.join(src, `Links ${'a'.repeat(32)}.md`), '# Links\n\nSee [our site](example.com/about) and **[gone](Gone%20' + 'b'.repeat(32) + '.md)** today.\n');
+    const db = openDb(dir);
+    const store = new Store(db);
+    await importNotionFolder(store, new Files(db, dir), src);
+    const content = store.get((store.tree() as any[])[0].id).content;
+    expect(JSON.stringify(content)).toContain('example.com/about');
+    expect(JSON.stringify(content)).not.toContain('Gone%20');
+    expect(blocksToText(content)).toContain('See our site and gone today.');
+  });
+
+  it('names the page to open afterwards, in an empty workspace or not', async () => {
+    const { store, files, report } = await run(fx('notion-markdown-export.zip'));
+    expect(report.rootId).toBeNull();
+    const first = (store.tree() as any[]).find((p) => !p.parent_id);
+    expect(report.openId).toBe(first.id);
+    const src = await extractNotionExport(fx('notion-html-export.zip'), fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-again-')));
+    const again = await importNotionFolder(store, files, src);
+    expect(again.openId).toBe(again.rootId);
+    // The page that holds a second import is ours, so it isn't in the count.
+    expect(again.pages).toBe(4);
+  });
+
   it('puts databases that sit inside a page back inside it', async () => {
     // Laid out as Notion's Markdown export lays out a page with an inline database:
     // the page's .md holds a line with only a link to the database's CSV in the page's folder.
@@ -97,6 +144,15 @@ describe('Notion Markdown & CSV export', () => {
 });
 
 describe('Notion HTML export', () => {
+  it('fills "Linked from" on imported pages', async () => {
+    const { store } = await run(fx('notion-html-export.zip'));
+    const from = (t: string) => store.backlinks((store.tree() as any[]).find((p) => p.title === t).id).map((b) => b.title).sort();
+    expect(from('Block Reference')).toEqual(['Formatting Tests', 'Notion-Testspace']);
+    expect(from('Attachment Tests')).toEqual(['Notion-Testspace']);
+    // It links to itself too, which is not listed.
+    expect(from('Formatting Tests')).toEqual(['Notion-Testspace']);
+  });
+
   it('imports pages, attachments, to-dos, toggles and callouts', async () => {
     const { store, report, files } = await run(fx('notion-html-export.zip'));
     expect(report.format).toBe('html');
