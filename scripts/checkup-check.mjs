@@ -93,7 +93,7 @@ await Promise.all([
   if (shots) fs.copyFileSync(file, path.join(shots, `${label}-card.png`));
   await p.locator('#copy').click();
   const clip = await p.evaluate(() => navigator.clipboard.readText());
-  ok(T('Copy text and link'), clip === 'My Notion has about 338 blocks. New free one-person workspaces stop at 5,000. Check yours: https://own-your-notes.vercel.app/checkup.html', clip);
+  ok(T('Copy text and link'), clip === 'My Notion has about 338 blocks. New free one-person workspaces stop at 5,000. Check yours: https://ownyournotes.io/checkup.html', clip);
   ok(T('nothing was requested while checking'), sent.length === 0, sent.join());
   ok(T('no sideways scroll'), (await wide()) <= 0);
   await p.evaluate(() => scrollTo(0, 0));

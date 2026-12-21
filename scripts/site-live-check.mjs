@@ -1,8 +1,8 @@
-// Checks the live website. Usage: node scripts/site-live-check.mjs [https://own-your-notes.vercel.app] [test-email]
+// Checks the live website. Usage: node scripts/site-live-check.mjs [https://ownyournotes.io] [test-email]
 // Behind a proxy run with NODE_USE_ENV_PROXY=1 (Node's fetch ignores HTTPS_PROXY otherwise).
 // With a test email it also makes one real waitlist signup through the form (it stays in the waitlist store).
 import { chromium } from '@playwright/test';
-const U = (process.argv[2] || 'https://own-your-notes.vercel.app').replace(/\/$/, '');
+const U = (process.argv[2] || 'https://ownyournotes.io').replace(/\/$/, '');
 const testEmail = process.argv[3];
 const fails = []; const fail = (m) => { fails.push(m); console.log('FAIL', m); };
 for (const p of ['/', '/notion.html', '/self-host.html', '/pricing.html', '/open-source.html', '/style.css', '/img/board.jpg', '/favicon.svg', '/try/']) {

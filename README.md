@@ -5,6 +5,8 @@
 Every version of every page kept forever. A plain Markdown copy of everything on your own disk, updated seconds
 after you type. Your Notion workspace, databases included, moved over in one upload. Free to self-host.
 
+Website: [ownyournotes.io](https://ownyournotes.io). Try it in your browser, no signup: [ownyournotes.io/try](https://ownyournotes.io/try/).
+
 > Status: early, and moving fast. "What works today" lists only what automated tests cover.
 
 ## Why this exists
