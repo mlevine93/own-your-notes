@@ -1,0 +1,30 @@
+# Own Your Notes
+
+> Own Your Notes is a free, open-source (AGPL-3.0) notes and databases app, a Notion alternative you run on your own computer or server. It keeps every version of every page with no time limit, writes a plain Markdown copy of your notes to your own disk, and imports a Notion workspace from Notion's export file.
+
+Facts, as of December 21, 2026:
+
+- Self-hosting is free, with every feature. It runs as one Docker container (or Node.js) with one data folder.
+- Version history has no time limit. Edits from one device are grouped into one version every 10 minutes, and restoring a version adds a new version.
+- Every page is also a .md file and every database a .csv file in the data folder, updated seconds after a change. A full database backup is saved there every day, and the last 14 are kept.
+- Deleted pages stay in the trash until someone types DELETE, and a backup is taken first.
+- Notion import: upload Notion's Markdown & CSV or HTML export (.zip). Pages, sub-pages, databases as tables with typed columns, images, files and links come across. Anything that can't be converted is kept as text and listed.
+- Databases have table, board, calendar, timeline, gallery, list, chart and map views, with formulas, rollups and two-way relations.
+- Teams: accounts, live editing, comments, @mentions and page permissions.
+- AI uses your own Claude key, or connect Claude or ChatGPT to your notes.
+- No block, page or row limits are added.
+- Not built yet: meeting notes, native phone apps, SAML SSO.
+- Hosted version: not open yet. Planned at $8 a month per person or $80 a year, AI included with a monthly allowance. Waitlist on the pricing page.
+
+## Pages
+
+- [Home](https://own-your-notes.vercel.app/): what it is, the three promises, features, FAQ
+- [Switch from Notion](https://own-your-notes.vercel.app/notion.html): import steps and a sourced feature-by-feature comparison with Notion
+- [Pricing](https://own-your-notes.vercel.app/pricing.html): free self-hosting, hosted waitlist, commercial license
+- [Self-hosting guide](https://own-your-notes.vercel.app/self-host.html): Docker setup, where your notes are kept, updating, reaching it from the internet
+- [Open source](https://own-your-notes.vercel.app/open-source.html): the AGPL in plain English, data formats, how it's tested
+- [Try it in your browser](https://own-your-notes.vercel.app/try/): a demo with sample notes, no signup
+
+## Code
+
+- [GitHub repository](https://github.com/mlevine93/own-your-notes)

@@ -1,0 +1,6 @@
+# Every page here is public, and search and AI crawlers are welcome.
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://own-your-notes.vercel.app/sitemap.xml

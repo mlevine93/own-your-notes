@@ -20,8 +20,103 @@
 <meta name="twitter:image" content="https://own-your-notes.vercel.app/img/og.png">
 <meta name="twitter:image:alt" content="Own Your Notes: the notes app that can&#x27;t lose your notes. Open-source Notion alternative.">
 <meta name="theme-color" content="#f7f5ef">
+<link rel="canonical" href="https://own-your-notes.vercel.app/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "WebSite",
+   "@id": "https://own-your-notes.vercel.app/#site",
+   "name": "Own Your Notes",
+   "url": "https://own-your-notes.vercel.app/"
+  },
+  {
+   "@type": "SoftwareApplication",
+   "@id": "https://own-your-notes.vercel.app/#app",
+   "name": "Own Your Notes",
+   "url": "https://own-your-notes.vercel.app/",
+   "description": "Open-source Notion alternative. Every version kept forever, a plain Markdown copy on your own disk, and free Notion import. Free to self-host.",
+   "applicationCategory": "BusinessApplication",
+   "operatingSystem": "Any: runs in a web browser, with the server on Docker or Node.js",
+   "isAccessibleForFree": true,
+   "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+   "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD",
+    "description": "Free to self-host, every feature"
+   },
+   "author": {
+    "@type": "Person",
+    "name": "Mack Levine",
+    "url": "https://macklevine.co"
+   },
+   "image": "https://own-your-notes.vercel.app/img/og.png",
+   "screenshot": "https://own-your-notes.vercel.app/img/history.jpg",
+   "sameAs": [
+    "https://github.com/mlevine93/own-your-notes"
+   ]
+  },
+  {
+   "@type": "FAQPage",
+   "@id": "https://own-your-notes.vercel.app/#faq",
+   "mainEntity": [
+    {
+     "@type": "Question",
+     "name": "What is Own Your Notes?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Own Your Notes is a free, open-source notes and databases app, a Notion alternative you run on your own computer or server. It keeps every version of every page with no time limit, writes a plain Markdown copy of your notes to your own disk, and imports your Notion workspace from Notion's export file."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Is there a block or page limit?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "No. Own Your Notes adds no block, page or row limits. When you run it yourself, it holds as much as your disk does."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Is it really free?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. The code is AGPL-3.0. Self-hosting costs nothing but your own computer or server."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "What happens to my notes if you stop working on this?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "You keep the Markdown folder and the database file. Both open without this app."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Does it import my Notion databases?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes, as tables with typed columns and your views. Notion's export has no formulas, so from a .zip they arrive as values. Importing straight from your Notion account keeps formulas and rollups as live columns."
+     }
+    },
+    {
+     "@type": "Question",
+     "name": "Can my team use it?",
+     "acceptedAnswer": {
+      "@type": "Answer",
+      "text": "Yes. Turn on accounts in People, invite your team, and share pages as full, edit, comment or view. Comments, @mentions and live editing work for everyone."
+     }
+    }
+   ]
+  }
+ ]
+}
+</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -46,7 +141,7 @@
     <div class="side bad">
       <h3>Notion</h3>
       <ul>
-        <li>Page history stops at 7, 30 or 90 days, depending on your plan</li>
+        <li>Page history stops at 7, 30 or 90 days on the Free, Plus and Business plans</li>
         <li>Getting everything out is a manual export that can take up to 30 hours</li>
         <li>Deleted pages leave the trash for good after 30 days by default</li>
         <li>Runs only on Notion's servers</li>
@@ -77,7 +172,7 @@
 <section id="promises"><div class="wrap">
   <h2 class="center">Three promises</h2>
   <div class="grid3">
-    <div class="card"><div class="num">1</div><h3>Nothing is ever lost</h3><p>Every save is a version you can restore, with no time limit. Two devices editing one page merge instead of overwriting. Offline edits are kept in your browser and sync later. The trash only empties when you type DELETE, after a backup.</p></div>
+    <div class="card"><div class="num">1</div><h3>Nothing is ever lost</h3><p>Your edits become versions you can restore, with no time limit. Edits from one device are grouped into one version every 10 minutes. Two devices editing one page merge instead of overwriting. Offline edits are kept in your browser and sync later. The trash only empties when you type DELETE, after a backup.</p></div>
     <div class="card"><div class="num">2</div><h3>Your notes are files you can read without us</h3><p>Every page is also a .md file and every database a .csv, in a folder you own, updated seconds after you type. If this app disappeared tomorrow, you'd still have everything.</p></div>
     <div class="card"><div class="num">3</div><h3>Switching takes one upload</h3><p>Export from Notion, upload the .zip. Pages, sub-pages, databases as real tables, images, files and links come across. Anything that can't be converted is kept as text and listed, never dropped.</p></div>
   </div>
@@ -193,6 +288,8 @@ docker compose up -d --build
 
 <section id="faq"><div class="wrap intro">
   <h2 class="center">Questions</h2>
+  <details><summary>What is Own Your Notes?</summary><p>Own Your Notes is a free, open-source notes and databases app, a Notion alternative you run on your own computer or server. It keeps every version of every page with no time limit, writes a plain Markdown copy of your notes to your own disk, and imports your Notion workspace from Notion's export file.</p></details>
+  <details><summary>Is there a block or page limit?</summary><p>No. Own Your Notes adds no block, page or row limits. When you run it yourself, it holds as much as your disk does.</p></details>
   <details><summary>Is it really free?</summary><p>Yes. The code is AGPL-3.0. Self-hosting costs nothing but your own computer or server.</p></details>
   <details><summary>What happens to my notes if you stop working on this?</summary><p>You keep the Markdown folder and the database file. Both open without this app.</p></details>
   <details><summary>Does it import my Notion databases?</summary><p>Yes, as tables with typed columns and your views. Notion's export has no formulas, so from a .zip they arrive as values. Importing straight from your Notion account keeps formulas and rollups as live columns.</p></details>
