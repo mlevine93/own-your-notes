@@ -297,6 +297,8 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
       <main className={floatBar ? 'main main-float' : 'main'}>
         {/* On a wide screen the home's top bar would be an empty strip; phones keep it for the Pages button.
             On a page it floats: the save badge sits in the corner instead of taking a whole row above the writing. */}
+        {/* Above the top bar: on a page the save badge floats in the bar's corner and would cover the demo links. */}
+        {DEMO && <DemoBar />}
         <header className={`topbar${path === '/' && save.s === 'saved' && offline === null ? ' topbar-bare' : ''}${floatBar ? ' topbar-float' : ''}`}>
           {!DEMO && <StandaloneBack />}
           <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages"><span className="logo" aria-hidden="true"><i /><i /><i /></span> Pages</button>
@@ -304,7 +306,6 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
           {/* Off a page, "Saved" says nothing; anything still saving or not saved still shows. */}
           {(path.startsWith('/p/') || save.s !== 'saved') && <SaveBadge s={save.s} info={save.info} />}
         </header>
-        {DEMO && <DemoBar />}
         {!DEMO && <UpdateBanner />}
         {main}
       </main>
@@ -679,7 +680,9 @@ function highlight(s: string) {
 }
 
 const WELCOME_KEY = 'oyn-welcome-hidden';
-const APP_URL = 'https://github.com/mlevine93/own-your-notes';
+/** Where the demo sends people to get the app: the site's pricing page (free, hosted and the launch deal).
+    Relative under the site's /try/, so it stays on whichever address the visitor used; absolute elsewhere (the claude.ai preview). */
+const GET_URL = `${location.pathname.startsWith('/try/') ? '/' : 'https://own-your-notes.vercel.app/'}pricing.html`;
 
 /** "Just now", "12 min ago", "Today, 4:10 PM", "Yesterday, 9:02 AM", then a date. */
 export function ago(ms: number, now = Date.now()) {
@@ -745,8 +748,8 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
             {DEMO && (
               <li className="card">
                 <div className="start-head"><span className="step" aria-hidden="true">3</span><h3>Keep it for real</h3></div>
-                <p className="muted">The free app adds backups, plain Markdown copies and syncing between your devices.</p>
-                <a className="btn-secondary" href={APP_URL} target="_blank" rel="noopener">Get the free app</a>
+                <p className="muted">Run it free on your own computer, or join the waitlist for hosted. Both add backups, plain Markdown copies and syncing between your devices.</p>
+                <a className="btn-secondary" href={GET_URL} target="_blank" rel="noopener">Get Own Your Notes</a>
               </li>
             )}
           </ol>
@@ -1031,7 +1034,7 @@ function DemoBar() {
         ) : (
           <button className="link" onClick={() => setSure(true)}>Start over</button>
         )}
-        <a href={APP_URL} target="_blank" rel="noopener">Get the free app</a>
+        <a href={GET_URL} target="_blank" rel="noopener">Get Own Your Notes</a>
       </div>
     </div>
   );
