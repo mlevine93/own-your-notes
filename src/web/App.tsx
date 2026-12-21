@@ -709,7 +709,9 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
         <section className="welcome" aria-labelledby="welcome-h">
           <h1 id="welcome-h">Your notes, <span className="hl">yours</span>.</h1>
           <p className="lede">
-            {DEMO
+            {DEMO && (window as any).__oynDemo?.imported
+              ? 'These are your Notion notes, open in a working copy of Own Your Notes. They are kept only in this browser.'
+              : DEMO
               ? 'Own Your Notes is a free, open-source Notion alternative. This is a working copy with a few sample pages, so click anything.'
               : 'Pages and databases like Notion, kept on your own computer or server. Every page is also saved as a plain Markdown file you can open without this app.'}
           </p>
@@ -743,7 +745,7 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
             {DEMO && (
               <li className="card">
                 <div className="start-head"><span className="step" aria-hidden="true">3</span><h3>Keep it for real</h3></div>
-                <p className="muted">The free app adds Notion import, backups and syncing between your devices.</p>
+                <p className="muted">The free app adds backups, plain Markdown copies and syncing between your devices.</p>
                 <a className="btn-secondary" href={APP_URL} target="_blank" rel="noopener">Get the free app</a>
               </li>
             )}

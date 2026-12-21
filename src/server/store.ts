@@ -275,7 +275,7 @@ export class Store extends EventEmitter {
           input.editedBy !== undefined ? input.editedBy : input.createdBy ?? null,
         );
       this.insertRevision(id, 1, title, content, input.props ?? null, input.source ?? 'create', null);
-      this.index(id, title, content);
+      this.index(id, title, content, true);
       // A database template isn't a row: its values link nothing and notify nobody.
       if (input.props && !input.template) {
         this.afterPropsChange(id, parentId, null, input.props);
@@ -314,8 +314,9 @@ export class Store extends EventEmitter {
       .run(pageId, revNo, title, JSON.stringify(content), props ? JSON.stringify(props) : null, source, clientId, t, t);
   }
 
-  private index(pageId: string, title: string, content: Block[]) {
-    this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
+  private index(pageId: string, title: string, content: Block[], isNew = false) {
+    // Finding a page's old search entry reads the whole search table, so big imports skip it: a new page has none.
+    if (!isNew) this.db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
     this.db.prepare('INSERT INTO pages_fts (page_id, title, body) VALUES (?, ?, ?)').run(pageId, title, blocksToText(content));
     this.syncReminders(pageId, content);
   }
