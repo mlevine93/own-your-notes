@@ -3,15 +3,9 @@
 All notable changes to Own Your Notes. Versions follow [Semantic Versioning](https://semver.org/).
 Before 1.0, a minor version (0.2, 0.3...) can include changes that need a step when you update; the release notes say so.
 
-## Unreleased
-
-- Desktop app: Quick note widget. Ctrl+Alt+N (Cmd+Option+N on a Mac) or the tray icon opens a small always-on-top window: type, Ctrl+Enter, and it's a new page in Inbox. Favorites and recent pages open in one click. Unsaved text is kept on the computer until it's saved. Also works in a browser at `/quick`.
-- Published pages on your own domain: type `notes.example.com` in the Publish panel and that domain shows the page and the pages inside it, and nothing else. Self-hosted: the server admin connects it; Caddy can get HTTPS for it on demand (`/api/domains/allowed`). Hosted: the customer proves the domain with a DNS TXT record first; one customer per domain.
-- Email that actually sends: Resend (`OYN_RESEND_API_KEY`) or any SMTP server (`OYN_SMTP_URL`). Password resets, notices, and now invites that name an email address. Every email ends with a footer (who sent it, why, optional postal address via `OYN_MAIL_ADDRESS`); notices have a one-click unsubscribe link and `List-Unsubscribe` headers. Tested against local stand-ins for Resend, SMTP and DNS, never against the real services.
-
 ## 0.1.0 (first public release)
 
-The first release. Everything below is covered by automated tests (353 unit tests, 106 browser tests in Chrome)
+The first release. Everything below is covered by automated tests (473 unit tests, 147 browser tests in Chrome)
 unless it says otherwise.
 
 ### Never lose a note
@@ -25,8 +19,12 @@ unless it says otherwise.
 
 ### Switch from Notion
 - Import Notion's Markdown & CSV or HTML export: pages, sub-pages, databases with typed columns, row pages, images,
-  files, links between pages, callouts, equations, columns, table of contents, icons and covers. Tested on two real exports.
+  files, links between pages, callouts, equations, columns, table of contents, icons and covers. Tested on three real exports,
+  including a full personal workspace (254 pages, 16 databases, 190 rows): every page, row and attached file came in.
+  Notion's export files leave out formulas, rollups and relations, so those arrive as plain values; only emoji page
+  icons come over, not Notion's picture icons. Bookmarks, embeds and Heading 4 are kept.
 - Import straight from a Notion account through Notion's API, including every database property type and synced blocks.
+  Saved views (filters, sorts, grouping, hidden columns) and linked views on dashboard pages come over too.
   Tested against a stand-in built from Notion's official SDK types, not yet against a real workspace.
 - The original .zip is kept, and anything that can't be converted is kept as text and listed, never dropped.
 
@@ -37,28 +35,49 @@ unless it says otherwise.
 - Notion's keyboard shortcuts: Cmd+Option or Ctrl+Shift + 0 to 8 for block types, Cmd/Ctrl+D duplicate,
   Cmd/Ctrl+Enter check a to-do, Cmd/Ctrl+K link, Cmd/Ctrl+Shift+M comment, `[[` page link, `> ` toggle, ``` code.
 - Search across everything (Cmd/Ctrl+K or Cmd/Ctrl+P).
+- Embeds (`/embed`: YouTube, Figma, Loom, Google Docs and Drive, Miro, any page) and web bookmark cards (`/bookmark`).
+  Pasting a link asks whether to keep it as a link, a bookmark or an embed.
+- Reminders: type `@tomorrow 3pm` for a date or `@remind fri 9am` for a reminder; due reminders go to the inbox
+  (and by email when email is set up).
+- Lock a page so it stays read-only until someone who can edit unlocks it. Page style: serif or mono font, small text, full width.
+- A welcome on the home screen that says what the app is, with three first steps. Letters typed right after New page are kept.
 
 ### Databases
-- Table, board, calendar, timeline, gallery, list and chart views.
+- Table, board, calendar, timeline, gallery, list, chart and map views. New databases start with Status and Date columns.
 - Filters with and/or groups, multi-level sorts, groups and column totals, saved per view; a "Me" filter.
 - Formulas (Notion formulas 2.0 subset), rollups, two-way relations, status, people linked to accounts, files, URL, email, phone, dates with times and ranges.
-- Databases inside pages; databases readable and editable offline.
+- ID (TASK-12), Created by, Last edited by, Verification and Place properties. Number columns show commas.
+- Buttons in rows: set values, add a row, notify people, open a link, with an optional ask-first step.
+- Templates for new rows: one can be the default, and a template can repeat (daily, chosen weekdays or a day of the month).
+- Sub-items: nest rows under a parent item. Color rows that match a rule.
+- Tables: select rows to set a property or delete them together, duplicate a view, keep the first column in place.
+- Automations: when a row is added, a property changes or on a schedule, set a property, add a row, notify people,
+  or send a webhook or Slack message. They run on the server, so they fire for the API, phones and imports too.
+  Webhooks and Slack tested against a local stand-in.
+- Forms: a public link with questions from the database's properties; each answer becomes a row. Works without an account.
+- Open databases show rows added or changed elsewhere (forms, automations, other people) within 10 seconds.
+- Databases inside pages; databases readable and editable offline, including new rows.
 
 ### Teams
 - Accounts (off until the owner turns them on), workspaces, teamspaces, page access (full, edit, comment, view),
   guests and invite links, link sharing, request access.
-- Comments on text and on pages, @-mentions, an inbox, live presence and cursors.
-- Publish a page to the web as a read-only link on your own server.
+- Comments on text, pages and database properties, emoji reactions, @-mentions, an inbox, follow a page,
+  live presence and cursors (in tables too). Being added to a Person property puts a notice in your inbox.
+- Publish a page to the web as a read-only link on your own server, or on your own domain (notes.example.com).
+- Email that sends through Resend or any SMTP server: password resets, invites and notices, with a footer and one-click
+  unsubscribe. Tested against local stand-ins for Resend, SMTP and DNS, never against the real services.
 - Sign in with Google or any OpenID Connect provider (tested against a local stand-in, not Google itself).
-- Password reset by a link from the server admin, or by email if you set an SMTP server. Repeated wrong passwords are slowed down.
+- Password reset by a link from the server admin, or by email if email is set up. Repeated wrong passwords are slowed down.
 
 ### AI, API and apps
 - AI with your own Claude key: ask your notes with sources, rewrite and summarize in the editor, fill a database column.
-  Each person can add their own key; the admin can set a monthly cap. Tested against a stand-in for Claude, not a real key.
+  Each person can add their own key, right where they ask; the admin can set a monthly cap. Tested against a stand-in for Claude, not a real key.
 - REST API and a Claude/ChatGPT connector (MCP) with OAuth sign-in. Each token acts as its person and sees only their pages.
   Not yet tried inside claude.ai or chatgpt.com, which need a public server.
 - Installable phone app (web app) with offline reading and Share to Notes on Android.
-- Desktop app (Tauri). Linux built and tested; Mac and Windows not built yet, and installers aren't signed.
+- Desktop app (Tauri) for Linux, Windows and Mac, built by GitHub Actions. Linux tested by hand. Installers aren't signed and aren't attached to this release; build from source.
+- Quick note on the desktop: Ctrl+Alt+N (Cmd+Option+N on a Mac) or the tray icon opens a small window that saves
+  to Inbox. Also in a browser at `/quick`.
 
 ### Self-hosting
 - One Docker container and one data folder. With no password set, the server only listens on this computer.
