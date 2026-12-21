@@ -1,6 +1,7 @@
 import type { Column, View } from '../../../shared/dbcore';
 import { useRowLimit, firstRows, MoreRows } from '../MoreRows';
 import { open, type Row, type ViewProps } from '../shared';
+import { NameInput, useNaming } from '../naming';
 import { CardProps, cardCols } from '../CardProps';
 import './views.css';
 
@@ -38,8 +39,9 @@ export function cardImage(row: Pick<Row, 'cover' | 'props'>, preview: string | u
 /** Whether a gallery shows a picture area at all. */
 export const showsImage = (view: View) => (view.preview ?? 'cover') !== 'none';
 
-export function GalleryView({ view, schema, rows, addRow, comp, fresh }: ViewProps) {
+export function GalleryView({ view, schema, rows, saveRow, addRow, comp, fresh }: ViewProps) {
   const [limit, more] = useRowLimit(view.id);
+  const { naming, add, done } = useNaming(addRow);
   const drawn = firstRows(rows, limit, fresh);
   const props = cardCols(schema, view, view.preview && view.preview !== 'cover' ? [view.preview] : [], 4);
   const pic = showsImage(view);
@@ -55,16 +57,20 @@ export function GalleryView({ view, schema, rows, addRow, comp, fresh }: ViewPro
               <div className="gal-img" data-testid="card-cover" style={img && 'color' in img ? { background: img.color } : undefined} />
             ))}
             <div className="gal-body">
-              <a className="gal-title" href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>
-                {r.icon && <span aria-hidden="true">{r.icon} </span>}
-                {r.title || 'Untitled'}
-              </a>
+              {naming === r.id ? (
+                <NameInput row={r} saveRow={saveRow} onDone={done} />
+              ) : (
+                <a className="gal-title" href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>
+                  {r.icon && <span aria-hidden="true">{r.icon} </span>}
+                  {r.title || 'Untitled'}
+                </a>
+              )}
               <CardProps row={r} cols={props} comp={comp} />
             </div>
           </article>
         );
       })}
-      <button className="gal-new" onClick={() => void addRow({})}>+ New</button>
+      <button className="gal-new" onClick={() => void add({})}>+ New</button>
       <MoreRows shown={drawn.length} total={rows.length} onMore={more} />
     </div>
   );

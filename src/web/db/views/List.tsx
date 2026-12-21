@@ -1,6 +1,7 @@
 import { groupRows, groupable, isComputed, NO_VALUE, type Column, type Group, type PropValue } from '../../../shared/dbcore';
 import { useRowLimit, firstRows, MoreRows } from '../MoreRows';
 import { open, type Row, type ViewProps } from '../shared';
+import { NameInput, useNaming } from '../naming';
 import { CardProps, cardCols } from '../CardProps';
 import './views.css';
 
@@ -15,16 +16,21 @@ export function groupValue(col: Column, g: Group<any>): PropValue | undefined {
   return g.value;
 }
 
-export function ListView({ view, schema, rows, addRow, comp, fresh }: ViewProps) {
+export function ListView({ view, schema, rows, saveRow, addRow, comp, fresh }: ViewProps) {
   const [limit, more] = useRowLimit(view.id);
+  const { naming, add, done } = useNaming(addRow);
   const col = schema.find((c) => c.id === view.groupBy && groupable(c, false));
   const props = cardCols(schema, view, col ? [col.id] : [], 5);
   const line = (r: Row) => (
     <li key={r.id} className="list-row" data-row={r.id}>
-      <a className="list-title" href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>
-        {r.icon && <span aria-hidden="true">{r.icon}</span>}
-        {r.title || 'Untitled'}
-      </a>
+      {naming === r.id ? (
+        <NameInput row={r} saveRow={saveRow} onDone={done} />
+      ) : (
+        <a className="list-title" href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>
+          {r.icon && <span aria-hidden="true">{r.icon}</span>}
+          {r.title || 'Untitled'}
+        </a>
+      )}
       <span className="list-props"><CardProps row={r} cols={props} comp={comp} inline /></span>
     </li>
   );
@@ -34,7 +40,7 @@ export function ListView({ view, schema, rows, addRow, comp, fresh }: ViewProps)
       <div className="list-view" aria-label="List">
         {rows.length ? <ul className="list-rows">{firstRows(rows, limit, fresh).map(line)}</ul> : <p className="muted list-empty">No rows yet.</p>}
         <MoreRows shown={firstRows(rows, limit, fresh).length} total={rows.length} onMore={more} />
-        <button className="list-add" onClick={() => void addRow({})}>+ New</button>
+        <button className="list-add" onClick={() => void add({})}>+ New</button>
       </div>
     );
   }
@@ -53,12 +59,12 @@ export function ListView({ view, schema, rows, addRow, comp, fresh }: ViewProps)
             {g.rows.length > 0 && <ul className="list-rows">{firstRows(g.rows, limit, fresh).map(line)}</ul>}
             <MoreRows shown={firstRows(g.rows, limit, fresh).length} total={g.rows.length} onMore={more} label={g.label} />
             {v !== undefined && (
-              <button className="list-add" aria-label={`New row in ${g.label}`} onClick={() => void addRow({ [col.id]: v })}>+ New</button>
+              <button className="list-add" aria-label={`New row in ${g.label}`} onClick={() => void add({ [col.id]: v })}>+ New</button>
             )}
           </section>
         );
       })}
-      <button className="list-add" onClick={() => void addRow({})}>+ New</button>
+      <button className="list-add" onClick={() => void add({})}>+ New</button>
     </div>
   );
 }

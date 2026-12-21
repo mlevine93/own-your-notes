@@ -33,6 +33,8 @@ export type ApiImportProgress = {
   linkedViews?: number;
   warnings: string[];
   rootId: string | null;
+  /** The page to open when the import is done: the page holding it all, or the first one brought in. */
+  openId?: string | null;
   /** Per database: what each Notion property became here. */
   columns: DatabaseColumnsReport[];
   error?: string;
@@ -1146,6 +1148,8 @@ export class NotionApiImporter {
       }
       this.writeComments();
     })();
+    const inTree = new Set((this.store.tree() as { id: string }[]).map((p) => p.id));
+    this.progress.openId = this.progress.rootId ?? this.nodes.find((n) => n.kind !== 'synced' && !(n.parentId && this.created.has(n.parentId)) && inTree.has(n.id))?.id ?? null;
   }
 
   /** Notion's discussions become threads on the page's Discussion, each comment with its author and time. */

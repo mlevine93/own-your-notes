@@ -151,7 +151,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
         if (!DEMO && e instanceof ApiError && e.status === 404) {
           const info = await api.accessInfo(id).catch(() => null);
           if (!alive) return;
-          if (info && !info.role) return setAsk({ pending: info.pending });
+          if (info?.workspaceId && !info.role) return setAsk({ pending: info.pending });
         }
         setError(unreachable(e) ? 'Can’t reach the server, and this page hasn’t been saved on this device yet.' : e.message);
       });

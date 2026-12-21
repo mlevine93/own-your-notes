@@ -46,6 +46,8 @@ type Node = {
 
 export type ImportReport = {
   rootId: string | null;
+  /** The page to open when the import is done: the page holding it all, or the first one brought in. */
+  openId: string | null;
   pages: number;
   databases: number;
   rows: number;
@@ -166,7 +168,7 @@ export class NotionImporter {
   private byPath = new Map<string, Node>(); // abs file path -> node
   private attached = new Map<string, string>(); // abs file path -> url
   private order = new Map<string, number>();
-  report: ImportReport = { rootId: null, pages: 0, databases: 0, rows: 0, inlineDatabases: 0, attachments: 0, warnings: [], format: 'empty', columns: [] };
+  report: ImportReport = { rootId: null, openId: null, pages: 0, databases: 0, rows: 0, inlineDatabases: 0, attachments: 0, warnings: [], format: 'empty', columns: [] };
   private sawMd = false;
   private sawHtml = false;
 
@@ -283,8 +285,11 @@ export class NotionImporter {
     }
   }
 
-  /** Map a link found in a page to an in-app link or an uploaded attachment. */
-  private resolveLink(href: string, baseDir: string, pageId: string): string | undefined {
+  /**
+   * Map a link found in a page to an in-app link or an uploaded attachment. undefined leaves the link
+   * as it is; null means it points at an export file that Notion left out, so there is nothing to open.
+   */
+  private resolveLink(href: string, baseDir: string, pageId: string): string | null | undefined {
     const notion = href.match(/^https?:\/\/(?:www\.)?notion\.so\/.*?([0-9a-f]{32})(?:[?#].*)?$/i);
     if (notion) {
       const n = this.nodes.get(notion[1].toLowerCase());
@@ -312,7 +317,8 @@ export class NotionImporter {
       if (n2) return `/p/${n2.newId}`;
     }
     this.report.warnings.push(`Link not found: "${clean}" in ${path.relative(this.root, baseDir) || 'top level'}`);
-    return undefined;
+    // Only paths written by Notion's export: anything else (say "example.com") may be an address someone typed.
+    return idm && /\.(md|csv|html)$/i.test(clean) ? null : undefined;
   }
 
   private async pageContent(n: Node, columns: Column[] | null): Promise<{ blocks: Block[]; propLines: Record<string, string> }> {
@@ -710,6 +716,7 @@ export class NotionImporter {
       }
     };
     for (const n of kids.get(null) ?? []) await create(n, parentId, null);
+    this.report.openId = parentId ?? kids.get(null)?.find((n) => this.store.row(n.newId))?.newId ?? null;
     if (this.report.databases > 0)
       this.report.warnings.push(
         "Notion's export holds the values of database properties but not their types, so formulas and rollups came in as their values (text, numbers or dates; Notion's export doesn't include formulas), status as plain choices, and relations only where the export links to the related pages. Importing through Notion's API keeps formulas, rollups, status and relations working.",

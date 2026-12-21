@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { groupRows, groupable, NO_VALUE, asList, type Group } from '../../../shared/dbcore';
 import { useRowLimit, firstRows, MoreRows } from '../MoreRows';
 import { open, type ViewProps } from '../shared';
+import { NameInput, useNaming } from '../naming';
 import { CardProps, cardCols } from '../CardProps';
 
 /* ---------- board ---------- */
@@ -10,6 +11,7 @@ export function BoardView({ view, schema, rows, saveRow, addRow, onSettings, com
   const col = schema.find((c) => c.id === view.groupBy && groupable(c, true));
   const [over, setOver] = useState<string | null>(null);
   const [limit, more] = useRowLimit(view.id);
+  const { naming, add, done } = useNaming(addRow);
   if (!col) {
     return (
       <div className="empty-view">
@@ -61,7 +63,7 @@ export function BoardView({ view, schema, rows, saveRow, addRow, onSettings, com
                 draggable
                 onDragStart={(e) => { e.dataTransfer.setData('text/x-oyn-row', r.id); e.dataTransfer.setData('text/x-oyn-lane', l.key); e.dataTransfer.effectAllowed = 'move'; }}
               >
-                <a href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>{r.title || 'Untitled'}</a>
+                {naming === r.id ? <NameInput row={r} saveRow={saveRow} onDone={done} /> : <a href={`/p/${r.id}`} onClick={(e) => open(e, r.id)}>{r.title || 'Untitled'}</a>}
                 <CardProps row={r} cols={others} comp={comp} />
                 <label className="touch-move">
                   <span className="sr-only">Move to</span>
@@ -72,7 +74,7 @@ export function BoardView({ view, schema, rows, saveRow, addRow, onSettings, com
               </article>
             ))}
             <MoreRows shown={items.length} total={l.rows.length} onMore={more} label={l.label} />
-            <button className="add-card" onClick={() => void addRow(l.key === NO_VALUE ? {} : { [col.id]: l.value })}>+ New</button>
+            <button className="add-card" onClick={() => void add(l.key === NO_VALUE ? {} : { [col.id]: l.value })}>+ New</button>
           </section>
         );
       })}

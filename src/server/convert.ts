@@ -21,16 +21,22 @@ export async function blocksToMarkdown(blocks: Block[]): Promise<string> {
 }
 
 
-/** Visit every link href / media url in a block tree and allow rewriting it. */
-export function rewriteUrls(blocks: Block[], fn: (url: string) => string | undefined): void {
+/** Visit every link href / media url in a block tree and allow rewriting it. null turns a link into its plain words. */
+export function rewriteUrls(blocks: Block[], fn: (url: string) => string | null | undefined): void {
   const inline = (c: unknown) => {
     if (!c || typeof c !== 'object') return;
-    if (Array.isArray(c)) return c.forEach(inline);
-    const o = c as Record<string, unknown>;
-    if (o.type === 'link' && typeof o.href === 'string') {
-      const n = fn(o.href);
-      if (n !== undefined) o.href = n;
+    if (Array.isArray(c)) {
+      for (let i = c.length - 1; i >= 0; i--) { // backwards, so a splice doesn't shift what's left
+        const l = c[i] as Record<string, unknown> | null;
+        if (l?.type === 'link' && typeof l.href === 'string') {
+          const n = fn(l.href);
+          if (typeof n === 'string') l.href = n;
+          else if (n === null && Array.isArray(l.content)) c.splice(i, 1, ...l.content);
+        } else inline(l);
+      }
+      return;
     }
+    const o = c as Record<string, unknown>;
     if (o.content) inline(o.content);
     if (o.type === 'tableContent' && Array.isArray(o.rows)) {
       for (const r of o.rows as { cells: unknown[] }[]) for (const cell of r.cells) inline((cell as { content?: unknown }).content ?? cell);
@@ -40,7 +46,7 @@ export function rewriteUrls(blocks: Block[], fn: (url: string) => string | undef
     for (const b of bs) {
       if (b.props && typeof b.props.url === 'string') {
         const n = fn(b.props.url);
-        if (n !== undefined) b.props.url = n;
+        if (typeof n === 'string') b.props.url = n;
       }
       inline(b.content);
       if (b.children?.length) walk(b.children);

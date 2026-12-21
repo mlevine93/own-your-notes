@@ -251,12 +251,13 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
         queueRowAdd(id, rowId, props);
       } catch {
         setErr('Can’t reach the server, and this browser has no room to keep a new row.');
-        return;
+        return undefined;
       }
       fresh.current.add(rowId);
       const t = Date.now();
       setRows((rs) => [...rs, { id: rowId, title: '', props, head_rev: 0, position: 0, created_at: t, updated_at: t, created_by: me, edited_by: me }]);
       setOffline((o) => o ?? 'Can’t reach the server. Your changes are kept on this device and sent when the connection is back.');
+      return rowId;
     };
     if (offline && !DEMO) return offlineAdd();
     try {
@@ -266,9 +267,11 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
       // Two-way relations may have changed rows in other databases.
       if (Object.keys(props).length) void load();
       onTreeChange();
+      return p.id;
     } catch (e) {
-      if (!DEMO && unreachable(e)) offlineAdd();
-      else fail(e);
+      if (!DEMO && unreachable(e)) return offlineAdd();
+      fail(e);
+      return undefined;
     }
   };
 
