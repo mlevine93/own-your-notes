@@ -10,6 +10,7 @@ Not published anywhere yet. Publishing, a domain, and making the repo public all
 | `self-host.html` | The self-hosting guide (same content as docs/SELF-HOSTING.md) with Copy buttons |
 | `pricing.html` | Self-host free, hosted not built and price not set, commercial license |
 | `open-source.html` | AGPL in plain English, data formats, how it's tested, what it's built on |
+| `checkup.html` | Notion Checkup: counts the blocks in a Notion export in the browser, draws a share card, opens the notes in /try/. Its script is src/checkup/page.ts, built to checkup.js |
 | `404.html` | Not-found page |
 
 ## Rules for editing
@@ -19,7 +20,7 @@ Not published anywhere yet. Publishing, a domain, and making the repo public all
 - Own Your family look: style.css follows ownyouremail.io's landing.css (layout, type, spacing, components) with only the colors swapped (teal mark and step circles, coral accent). No shadows or gradients.
 - No slop: the check fails on banned words (seamless, leverage, unlock, solution and the rest of Mack's slop list) and on em dashes.
 - Tables with `class="stack"` need `data-l="<column name>"` on every `<td>` so they read on phones.
-- Header nav and footer are repeated in each page; change all six.
+- Header nav and footer are repeated in each page; change all seven.
 
 ## Check it
 ```bash
@@ -40,4 +41,4 @@ The hosted waitlist is `api/waitlist.js` (rules in `api/_waitlist.js`). Each sig
 `waitlist/<email>.json`, in the Vercel Blob store `own-your-notes-waitlist`. See signups in the Vercel dashboard under
 Storage > own-your-notes-waitlist. Blob is billed from the Pro plan's monthly credit (about $5 per million uploads).
 
-Check before pushing: `node scripts/build-site.mjs && node scripts/site-check.mjs`.
+Check before pushing: `node scripts/build-site.mjs && node scripts/site-check.mjs && node scripts/checkup-check.mjs`.

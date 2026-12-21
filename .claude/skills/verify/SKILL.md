@@ -13,4 +13,6 @@ description: Boot Own Your Notes and check it works. Run before every commit and
    write + reload, offline edit recovery, two-device conflict, history restore, Notion import + database edit,
    search, trash/restore, backups + full export, phone layout.
    Set `CHROME_PATH` if Chrome is not at /usr/bin/google-chrome. Set `SHOTS_DIR=/some/dir` to save screenshots.
-6. Never edit a test to make your own change pass. If a test is wrong, say why in the commit message.
+6. Website, Checkup or /try/ changes: `node scripts/build-site.mjs`, then `node scripts/site-check.mjs` and `node scripts/checkup-check.mjs`
+   (Notion Checkup: count, share card, import into /try/, on desktop and phone).
+7. Never edit a test to make your own change pass. If a test is wrong, say why in the commit message.

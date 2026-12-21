@@ -585,7 +585,7 @@ export class NotionImporter {
     });
   }
 
-  async run(opts: { parentId?: string | null } = {}): Promise<ImportReport> {
+  async run(opts: { parentId?: string | null; onPage?: (done: number, total: number) => unknown } = {}): Promise<ImportReport> {
     this.readOrder();
     this.scan();
     this.report.format = this.sawMd && this.sawHtml ? 'mixed' : this.sawMd ? 'markdown' : this.sawHtml ? 'html' : 'empty';
@@ -680,6 +680,8 @@ export class NotionImporter {
         else if (columns) this.report.rows++;
         else this.report.pages++;
 
+        await opts.onPage?.(this.report.pages + this.report.databases + this.report.rows, this.nodes.size);
+
         const children = kids.get(n.key) ?? [];
         if (n.kind === 'database' && schema) {
           // Match CSV rows to row pages by link (HTML) or by title (Markdown), in order.
@@ -725,7 +727,7 @@ export class NotionImporter {
   }
 }
 
-export async function importNotionFolder(store: Store, files: Files, dir: string, opts: { parentId?: string | null } = {}) {
+export async function importNotionFolder(store: Store, files: Files, dir: string, opts: { parentId?: string | null; onPage?: (done: number, total: number) => unknown } = {}) {
   return new NotionImporter(store, files, dir).run(opts);
 }
 
