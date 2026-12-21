@@ -44,7 +44,7 @@ export function seed(store: Store) {
       todo('Tap Search in the sidebar (or press Ctrl+K) and look for "habits"'),
       todo('Move a page to Trash, then bring it back'),
       head('Not in this preview'),
-      para(t('Notion import, the Markdown folder, backups and live editing between devices need the self-hosted app, because they run on your own computer or server.')),
+      para(t('The Markdown folder, backups and live editing between devices need the self-hosted app, because they run on your own computer or server.')),
     ],
   });
 

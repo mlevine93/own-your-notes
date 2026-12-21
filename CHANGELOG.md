@@ -3,6 +3,12 @@
 All notable changes to Own Your Notes. Versions follow [Semantic Versioning](https://semver.org/).
 Before 1.0, a minor version (0.2, 0.3...) can include changes that need a step when you update; the release notes say so.
 
+## Unreleased
+
+- Website: Notion Checkup, a free page that counts the blocks in a Notion export and shows what the export leaves out.
+  It runs in the browser and uploads nothing.
+- Browser demo: opens a Notion export from the Checkup (pages, databases, pictures and files), kept in that browser only.
+
 ## 0.1.1
 
 Fixes found by using the app as a first-time visitor. Nothing to do when you update. Covered by 480 unit tests and

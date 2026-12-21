@@ -30,6 +30,7 @@ const srv = http.createServer(async (req, res) => {
     if (!f.startsWith(demo) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'Content-Type': types2[path.extname(f)] || types[path.extname(f)] || 'application/octet-stream' }); res.end(fs.readFileSync(f)); return;
   }
+  if (url === '/checkup.js') { res.writeHead(200, { 'Content-Type': 'text/javascript' }); res.end(fs.readFileSync(path.resolve('dist/site/checkup.js'))); return; }
   let file = path.join(root, url === '/' ? 'index.html' : url);
   if (!file.startsWith(root) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404, { 'Content-Type': 'text/html' }); res.end(fs.readFileSync(path.join(root, '404.html'))); return; }
   res.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
@@ -140,7 +141,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
     }
     // Small text tap targets on phones: buttons must be at least 44px tall.
     if (label === 'phone') {
-      const small = await p.evaluate(() => [...document.querySelectorAll('.btn')].filter((e) => e.getBoundingClientRect().height < 44).length);
+      const small = await p.evaluate(() => [...document.querySelectorAll('.btn')].filter((e) => e.offsetParent && e.getBoundingClientRect().height < 44).length);
       if (small) fail(`${f}: ${small} buttons shorter than 44px on a phone`);
     }
     // Copy buttons copy their code block.
