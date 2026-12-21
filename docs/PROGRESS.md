@@ -3,7 +3,7 @@
 Read this first in every new session. Newest session on top.
 
 ## Where things are
-- Code: public GitHub repo https://github.com/mlevine93/own-your-notes (branch `main`), public since 2026-12-16 with Mack's approval. The v0.1.0 tag and release wait for his go.
+- Code: public GitHub repo https://github.com/mlevine93/own-your-notes (branch `main`), public since 2026-12-16 with Mack's approval. Released v0.1.0 and v0.1.1 on 2026-12-21 with his go (no desktop installers attached).
 - Copies of this file, the Notion comparison and strategy notes: /mnt/project-files/own-your-notes/
 - How to check everything works: `.claude/skills/verify/SKILL.md` in the repo.
 - Why things are built the way they are: `CLAUDE.md` in the repo.

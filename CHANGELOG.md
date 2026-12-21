@@ -3,6 +3,19 @@
 All notable changes to Own Your Notes. Versions follow [Semantic Versioning](https://semver.org/).
 Before 1.0, a minor version (0.2, 0.3...) can include changes that need a step when you update; the release notes say so.
 
+## 0.1.1
+
+Fixes found by using the app as a first-time visitor. Nothing to do when you update. Covered by 480 unit tests and
+150 browser tests in Chrome; not yet tried on real phones, Safari or Firefox.
+
+- A new database row now puts the cursor in its name, in table, board, list and gallery views. Before, typing right
+  after New row went nowhere and Enter made empty rows.
+- After a first Notion import, the result shows an "Open imported pages" button, and it's on screen.
+- Links in imported pages to files that Notion left out of its export stay as plain words instead of opening a
+  "no access" page. They are still listed under things to check.
+- The command-line import keeps the original .zip, as the docs say.
+- Pictures on pages copied during your first visit are saved for offline reading.
+
 ## 0.1.0 (first public release)
 
 The first release. Everything below is covered by automated tests (473 unit tests, 147 browser tests in Chrome)
