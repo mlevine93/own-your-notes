@@ -11,12 +11,16 @@ on:
       draft_tag:
         description: "Put the installers on a draft release with this tag (like v0.1.2). Empty: no release."
         default: ""
+      from_run:
+        description: "Skip building and try the installers of this earlier run (its number). Empty: build new ones."
+        default: ""
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: ${{ inputs.from_run == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -111,6 +115,9 @@ jobs:
           - { name: mac-intel, os: macos-15-intel, artifact: own-your-notes-macos-universal }
     name: try ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -121,6 +128,8 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: installer
+          run-id: ${{ inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Install and use it (Windows)
         if: runner.os == 'Windows'
         shell: bash
