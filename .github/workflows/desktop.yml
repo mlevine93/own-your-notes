@@ -1,11 +1,16 @@
 # Builds the desktop installers (macOS universal .dmg, Windows .exe, Linux .deb/.rpm/.AppImage).
-# Manual only: Actions tab -> "Desktop apps" -> Run workflow. Nothing is released or published;
-# the installers are attached to the run as build artifacts. They are NOT code-signed yet
-# (see desktop/README.md for what signing needs).
+# Manual only: Actions tab -> "Desktop apps" -> Run workflow. Nothing is published: the installers are
+# attached to the run, and, if you type a tag, to a DRAFT release only people who can edit this repo can see.
+# After building, each Windows and Mac installer is installed and used on a clean machine (desktop/scripts/smoke-*).
+# The installers are NOT code-signed yet (see desktop/README.md for what signing needs).
 name: Desktop apps
 
 on:
   workflow_dispatch:
+    inputs:
+      draft_tag:
+        description: "Put the installers on a draft release with this tag (like v0.1.2). Empty: no release."
+        default: ""
 
 permissions:
   contents: read
@@ -90,3 +95,74 @@ jobs:
             desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
             desktop/src-tauri/target/${{ matrix.target }}/release/bundle/rpm/*.rpm
             desktop/src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+
+  # A clean machine that never had the build tools: install, first run, write, restart, reinstall, uninstall.
+  # The Windows installer is x64; Windows on Arm runs it through emulation, so that is tested too.
+  try-it:
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest, artifact: own-your-notes-windows-x64 }
+          - { name: windows-arm, os: windows-11-arm, artifact: own-your-notes-windows-x64 }
+          - { name: mac-apple-silicon, os: macos-latest, artifact: own-your-notes-macos-universal }
+          - { name: mac-intel, os: macos-15-intel, artifact: own-your-notes-macos-universal }
+    name: try ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: installer
+      - name: Install and use it (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-save --ignore-scripts "playwright-core@$(node -p "require('./package-lock.json').packages['node_modules/playwright-core'].version")"
+          PW="$RUNNER_TEMP/pw" node desktop/scripts/smoke-windows.mjs installer shots
+      - name: Install and use it (Mac)
+        if: runner.os == 'macOS'
+        run: bash desktop/scripts/smoke-mac.sh installer shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: try-${{ matrix.name }}
+          path: shots
+
+  draft:
+    needs: [build, try-it]
+    if: ${{ !cancelled() && inputs.draft_tag != '' && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all
+      # Fixed names, so the website can link to releases/latest/download/<name> and never needs a new link.
+      - name: Put the installers on the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.draft_tag }}
+        run: |
+          mkdir out
+          find all/own-your-notes-windows-x64 -name '*.exe' -exec cp {} out/Own-Your-Notes-Windows.exe \;
+          find all/own-your-notes-macos-universal -name '*.dmg' -exec cp {} out/Own-Your-Notes-Mac.dmg \;
+          find all/own-your-notes-linux-x64 -name '*.AppImage' -exec cp {} out/Own-Your-Notes-Linux.AppImage \;
+          find all/own-your-notes-linux-x64 -name '*.deb' -exec cp {} out/Own-Your-Notes-Linux.deb \;
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          (cd all && zip -qr ../out/test-screenshots.zip try-*)
+          if gh release view "$TAG" --json isDraft --jq .isDraft > state 2>/dev/null; then
+            [ "$(cat state)" = true ] || { echo "$TAG is already published. Not touching it."; exit 1; }
+            gh release upload "$TAG" out/* --clobber
+          else
+            gh release create "$TAG" out/* --draft --target "$GITHUB_SHA" --title "$TAG" --notes "Draft. Not published."
+          fi
