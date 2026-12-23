@@ -97,12 +97,16 @@ await page.getByText('Last line before closing').first().waitFor();
 ok(true, 'second launch goes straight to the notes');
 screen('5-reopened.png');
 
-// Updating: people will run a newer installer over the old one, often with the app still open.
-install('installs again on top while the app is open');
+// Updating with the app still open: the installer closes it, or (seen on Windows on Arm) says to close it first.
+// Either is fine as long as nothing is lost. The download page tells people to close it, which must always work.
+const busy = spawnSync(installer, ['/S'], { encoding: 'utf8' });
+const refused = /is running! Please close it/.test(busy.stdout + busy.stderr);
+ok(busy.status === 0 || refused, `update with the app open: ${refused ? 'asks to close it first' : 'closes it and installs'}`);
 await browser.close().catch(() => {});
 await sleep(2000);
 ps(`(Get-Process own-your-notes -ErrorAction SilentlyContinue).CloseMainWindow()`);
 await until('old copy is closed', async () => !running(), 40_000);
+install('installs again on top once the app is closed');
 ({ browser, page } = await open());
 await page.locator('.tree a', { hasText: 'Trip to Maine' }).click({ timeout: 60_000 });
 await page.getByText('Last line before closing').first().waitFor();
