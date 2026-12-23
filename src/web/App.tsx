@@ -718,7 +718,7 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
             {DEMO && (window as any).__oynDemo?.imported
               ? 'These are your Notion notes, open in a working copy of Own Your Notes. They are kept only in this browser.'
               : DEMO
-              ? 'Own Your Notes is a free, open-source Notion alternative. This copy has a few sample pages, so click anything.'
+              ? 'Your notes, docs and to-dos in one free app. This copy has a few sample pages, so click anything.'
               : 'Pages and databases like Notion, kept on your own computer or server. Every page is also saved as a plain Markdown file you can open without this app.'}
           </p>
           {guide && (

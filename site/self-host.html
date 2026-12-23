@@ -13,12 +13,12 @@
 <meta property="og:image" content="https://ownyournotes.io/img/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="Own Your Notes: the notes app that can&#x27;t lose your notes. Open-source Notion alternative.">
+<meta property="og:image:alt" content="Own Your Notes: your notes, docs and to-dos in one free app.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Self-host Own Your Notes in 5 minutes">
 <meta name="twitter:description" content="Run Own Your Notes on your own computer or server with Docker: one container, one data folder, every step tested.">
 <meta name="twitter:image" content="https://ownyournotes.io/img/og.png">
-<meta name="twitter:image:alt" content="Own Your Notes: the notes app that can&#x27;t lose your notes. Open-source Notion alternative.">
+<meta name="twitter:image:alt" content="Own Your Notes: your notes, docs and to-dos in one free app.">
 <meta name="theme-color" content="#f7f5ef">
 <link rel="canonical" href="https://ownyournotes.io/self-host.html">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -29,12 +29,12 @@
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap">
   <a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Own Your Notes</a>
-  <nav aria-label="Main"><a class="try" href="try/">Try it</a><a href="checkup.html">Checkup</a><a href="notion.html">vs Notion</a><a href="self-host.html" aria-current="page">Self-host</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a></nav>
+  <nav aria-label="Main"><a class="try" href="try/">Try it</a><a href="pricing.html">Pricing</a><a href="notion.html">From Notion</a><a href="self-host.html" aria-current="page">Set it up</a></nav>
 </div></header>
 <main id="main">
 <section class="page-head"><div class="wrap">
-  <h1>Your own notes server in about five minutes</h1>
-  <p class="lede">If Docker is already installed, this is the whole setup. Every step on this page was run end to end on December 16, 2026, except the HTTPS examples, which say so.</p>
+  <h1>Set it up on your own computer</h1>
+  <p class="lede">You install Docker (a free program), paste a few commands and pick a password. It takes about five minutes once Docker is installed. Rather not? <a href="pricing.html#waitlist">We can run it for you</a> when that opens.</p>
   <div class="toc" aria-label="On this page"><a href="#need">What you need</a><a href="#install">Install</a><a href="#import">Import from Notion</a><a href="#data">Your data</a><a href="#update">Updating</a><a href="#https">HTTPS</a><a href="#settings">Settings</a><a href="#node">Without Docker</a></div>
 </div></section>
 
@@ -127,6 +127,7 @@ OYN_PASSWORD='something long' npm start</pre></div>
 
 <section id="tested"><div class="wrap intro">
   <h2>How this guide was tested</h2>
+  <p class="muted">Every step was run end to end on December 16, 2026, except the HTTPS examples, which say so.</p>
   <ul class="dots">
     <li>The Docker image built from the repo's Dockerfile and run with a data folder mounted.</li>
     <li><code>docker compose up -d</code> with the repo's compose file (password changed): the container reached healthy.</li>
@@ -145,7 +146,7 @@ OYN_PASSWORD='something long' npm start</pre></div>
 </main>
 <footer><div class="wrap">
   <p>Made by Mack Levine. <a href="https://macklevine.co">Get in touch</a></p>
-  <p><a href="notion.html">Notion alternative</a><a href="checkup.html">Notion Checkup</a><a href="self-host.html">Self-hosting guide</a><a href="pricing.html">Pricing</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a><a href="https://ownyouremail.io">Own Your Email</a></p>
+  <p><a href="pricing.html">Pricing</a><a href="self-host.html">Set it up</a><a href="notion.html">From Notion</a><a href="checkup.html">Notion Checkup</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a><a href="https://ownyouremail.io">Own Your Email</a></p>
 </div></footer>
 <script>
 {

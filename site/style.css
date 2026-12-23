@@ -212,3 +212,6 @@ footer p{margin:0;display:flex;flex-wrap:wrap;gap:6px 18px}
 .result .also{max-width:900px;margin:20px 0 24px}
 .linkish{min-height:44px;padding:8px 0;background:none;border:0;font:inherit;font-weight:650;color:var(--ink);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 [hidden]{display:none!important}
+footer a[aria-current]{color:var(--ink);text-decoration:underline}
+.nb{white-space:nowrap}
+.hero .trust{margin:0 0 22px}

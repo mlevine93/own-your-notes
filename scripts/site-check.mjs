@@ -123,8 +123,9 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
     const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (wide > 0) fail(`${label} ${f}: page scrolls sideways by ${wide}px`);
     if (f !== '404.html' && f !== 'index.html') {
-      const cur = await p.locator('header nav a[aria-current=page]').count();
-      if (cur !== 1) fail(`${label} ${f}: header doesn't mark the current page`);
+      // Four pages are in the menu; Checkup and Open source are only in the footer, and are marked there.
+      const cur = await p.locator('header nav a[aria-current=page], footer a[aria-current=page]').count();
+      if (cur !== 1) fail(`${label} ${f}: the menu or footer doesn't mark the current page`);
     }
     // Internal links: file exists and #anchor exists on the target page.
     const links = await p.evaluate(() => [...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')));

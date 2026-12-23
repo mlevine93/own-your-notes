@@ -24,7 +24,7 @@ Notion complaints with sources ([summary page](https://saasprobe.pages.dev/insig
 
 1. **"Significantly lower price" is not a wedge.** AFFiNE is $6.75 and AppFlowy $12 already, both open source with ~80k stars and funded teams. Cheaper-than-Notion is table stakes. The wedge has to be something they don't lead on.
 2. **"Best open-source Notion alternative in the world" is a 3-5 year, team-sized goal.** Feature parity with Notion (20 property types, 6+ views, real-time collab, native apps, AI) is what AFFiNE and AppFlowy have been chasing for years with full teams. A bootstrapped Marc Lou-style business wins a narrower fight first.
-3. **The narrower fight I'd pick: "the notes app you can't lose."** Priority 1 is also the clearest gap in the market:
+3. **Superseded Dec 22, 2026** (Mack dropped this line; the pitch is now "Your notes, docs and to-dos in one free app."). **The narrower fight I'd pick: "the notes app you can't lose."** Priority 1 is also the clearest gap in the market:
    - unlimited version history (Notion caps at 7/30/90 days),
    - a live plain-Markdown copy on your own disk (no competitor above makes this the default, as far as I found; I didn't verify each one's export features in depth),
    - a Notion import that keeps databases as real tables, tested on real exports, with the original zip kept.

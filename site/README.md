@@ -5,10 +5,10 @@ Not published anywhere yet. Publishing, a domain, and making the repo public all
 
 | Page | What it covers |
 |---|---|
-| `index.html` | Home: the promise, three promises, history, Markdown folder, switch steps, features, short Notion table, self-host, pricing, FAQ |
+| `index.html` | Home, for anyone who takes notes: what it does, two ways to get it, waitlist, bringing Notion over, FAQ. Plain words only: no Markdown, AGPL, "self-host" or "hosted" |
 | `notion.html` | Switch from Notion: steps, what comes across, full feature comparison with Have / Partial / Missing |
 | `self-host.html` | The self-hosting guide (same content as docs/SELF-HOSTING.md) with Copy buttons |
-| `pricing.html` | Self-host free, hosted not built and price not set, commercial license |
+| `pricing.html` | Free on your own computer, $8 a month when we run it (waitlist, launch-week lifetime spot), price questions |
 | `open-source.html` | AGPL in plain English, data formats, how it's tested, what it's built on |
 | `checkup.html` | Notion Checkup: counts the blocks in a Notion export in the browser, draws a share card, opens the notes in /try/. Its script is src/checkup/page.ts, built to checkup.js |
 | `404.html` | Not-found page |
@@ -20,7 +20,7 @@ Not published anywhere yet. Publishing, a domain, and making the repo public all
 - Own Your family look: style.css follows ownyouremail.io's landing.css (layout, type, spacing, components) with only the colors swapped (49ers red and gold, colors only). No shadows or gradients.
 - No slop: the check fails on banned words (seamless, leverage, unlock, solution and the rest of Mack's slop list) and on em dashes.
 - Tables with `class="stack"` need `data-l="<column name>"` on every `<td>` so they read on phones.
-- Header nav and footer are repeated in each page; change all seven.
+- Header nav and footer are repeated in each page; change all seven. The menu has four items; Notion Checkup, Open source and GitHub are in the footer.
 
 ## Check it
 ```bash
