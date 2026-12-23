@@ -188,9 +188,9 @@ export const FORM_CSS = `
 .form input:not([type=checkbox]):not([type=radio]), .form textarea { font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); width: 100%; }
 .form-check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
 .form-help, .form-desc { color: var(--ink-2); margin: 0; }
-.form-err { color: #c62828; margin: 0; }
-.form-req { color: #c62828; }
-.form button { justify-self: start; font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 12px; border: 1px solid var(--ink); background: var(--accent); color: #101820; cursor: pointer; }
+.form-err { color: #b83a00; margin: 0; }
+.form-req { color: #b83a00; }
+.form button { justify-self: start; font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 12px; border: 1px solid var(--ink); background: var(--accent); color: #ffffff; cursor: pointer; }
 .form-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .form-foot { color: var(--ink-2); font-size: 13px; margin-top: 40px; }
 `;

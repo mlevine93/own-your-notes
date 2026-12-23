@@ -2,13 +2,13 @@ body:has(> #root > .imp) { margin: 0; background: #f7f5ef; }
 .imp { max-width: 560px; margin: 0 auto; padding: 72px 22px; font: 17px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; color: #101820; }
 .imp h1 { font-size: clamp(30px, 6vw, 42px); font-weight: 800; line-height: 1.12; margin: 0 0 14px; }
 .imp p { color: #5a5448; margin: 0 0 18px; }
-.imp .imp-bad { color: #b42318; font-weight: 650; }
+.imp .imp-bad { color: #b83a00; font-weight: 650; }
 .imp .imp-small { font-size: 14px; margin-top: 22px; }
-.imp progress { width: 100%; height: 14px; accent-color: #ff7849; }
-.imp-btn { display: block; width: 100%; min-height: 52px; padding: 12px 24px; font: inherit; font-weight: 800; text-align: center; background: #ff7849; color: #101820; border: 2px solid #101820; border-radius: 12px; cursor: pointer; }
-.imp-btn:hover { background: #f0612f; }
+.imp progress { width: 100%; height: 14px; accent-color: #aa0000; }
+.imp-btn { display: block; width: 100%; min-height: 52px; padding: 12px 24px; font: inherit; font-weight: 800; text-align: center; background: #aa0000; color: #ffffff; border: 2px solid #101820; border-radius: 12px; cursor: pointer; }
+.imp-btn:hover { background: #870000; }
 .imp-btn input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.imp-btn:focus-within, .imp-btn:focus-visible, .imp-link:focus-visible { outline: 3px solid #006778; outline-offset: 3px; }
+.imp-btn:focus-within, .imp-btn:focus-visible, .imp-link:focus-visible { outline: 3px solid #755b1c; outline-offset: 3px; }
 .imp-link { display: block; width: 100%; min-height: 44px; margin-top: 12px; font: inherit; font-weight: 650; color: #101820; background: none; border: 0; text-decoration: underline; cursor: pointer; }
 .imp details { margin-top: 22px; }
 .imp summary { cursor: pointer; font-weight: 700; min-height: 44px; padding: 8px 0; }

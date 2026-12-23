@@ -1,4 +1,4 @@
-// Renders src/web/public/favicon.svg (teal #006778, coral #ff7849) to a 1024px PNG with Chrome,
+// Renders src/web/public/favicon.svg (red #aa0000, gold #b3995d) to a 1024px PNG with Chrome,
 // then lets `tauri icon` make every size and format (.icns, .ico, PNGs).
 // The generated icons are committed, so builds don't need Chrome. Re-run after changing the logo.
 // Usage: node scripts/make-icons.mjs   (CHROME_PATH if Chrome is not at /usr/bin/google-chrome)

@@ -136,9 +136,9 @@ function draw(r: Checkup) {
   box(0, 0, 1200, 630, 0, '#f7f5ef');
   box(24, 24, 1152, 582, 0, '#ffffff', 4);
   // Brand mark
-  box(72, 70, 52, 52, 14, '#006778', 2);
+  box(72, 70, 52, 52, 14, '#aa0000', 2);
   box(82, 82, 32, 6, 3, '#ffffff');
-  box(82, 93, 32, 6, 3, '#ff7849');
+  box(82, 93, 32, 6, 3, '#b3995d');
   box(82, 104, 22, 6, 3, '#ffffff');
   c.fillStyle = '#101820';
   font(800, 32);
@@ -157,12 +157,12 @@ function draw(r: Checkup) {
   // The bar runs to the cap; past it, the cap is a mark part-way along.
   const x = 72, y = 366, len = 1056, h = 40;
   const over = r.blocks > SOLO_CAP;
-  box(x, y, len, h, 20, '#e2f0f1', 3);
+  box(x, y, len, h, 20, '#f1e9d6', 3);
   c.save();
   c.beginPath();
   c.roundRect(x, y, len, h, 20);
   c.clip();
-  c.fillStyle = '#ff7849';
+  c.fillStyle = '#aa0000';
   c.fillRect(x, y, over ? len : Math.max(12, (r.blocks / SOLO_CAP) * len), h);
   c.restore();
   c.beginPath();
@@ -183,7 +183,7 @@ function draw(r: Checkup) {
   font(600, 28);
   c.fillText(tally(r), 72, 508);
   font(700, 26);
-  c.fillStyle = '#006778';
+  c.fillStyle = '#aa0000';
   c.fillText(`Check yours: ${PAGE.replace(/^https?:\/\//, '')}`, 72, 566);
   font(500, 22);
   c.fillStyle = '#5a5448';

@@ -1,6 +1,6 @@
 :root {
-  --brand: #006778;
-  --accent: #ff7849;
+  --brand: #aa0000;
+  --accent: #aa0000;
   --ink: #101820;
   --muted: #5b6770;
   --line: #e3e6e8;
@@ -26,11 +26,11 @@ label { font-size: 13px; font-weight: 600; margin-top: 4px; }
 input { font: inherit; padding: 10px 12px; border: 2px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
 input:focus { outline: none; border-color: var(--brand); }
 button { font: inherit; font-weight: 600; padding: 10px 16px; border-radius: 8px; border: 2px solid var(--ink); background: transparent; color: inherit; cursor: pointer; margin-top: auto; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #101820; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 button:disabled { opacity: 0.6; cursor: default; }
 .current { font-size: 13px; color: var(--brand); font-weight: 700; }
-.error { color: #c0392b; font-size: 14px; }
-.safe { background: rgba(0, 103, 120, 0.1); border-left: 4px solid var(--brand); padding: 12px 14px; border-radius: 6px; }
+.error { color: #b83a00; font-size: 14px; }
+.safe { background: rgba(179, 153, 93, 0.16); border-left: 4px solid var(--brand); padding: 12px 14px; border-radius: 6px; }
 code { font-size: 13px; word-break: break-all; }
 .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
 .buttons button { margin-top: 0; }

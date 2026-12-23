@@ -5,8 +5,8 @@
 export type PresenceUser = { id: string; name: string; color: string };
 export type SessionMe = { id: string; name: string; color: string; isAdmin?: boolean } | null | undefined;
 
-/** Eight flat colors, each dark enough for white label text (at least 4.5:1). Teal is the brand color;
- * #c2410c is the coral accent darkened so white text stays readable on it. */
+/** Eight flat colors, each dark enough for white label text (at least 4.5:1). They tell people apart, so they stay a mix;
+ * #c2410c is dark enough that white text stays readable on it. */
 export const PRESENCE_COLORS = ['#006778', '#c2410c', '#157f3d', '#8a5a00', '#1d5fa8', '#6940a5', '#ad1a72', '#b42318'];
 
 function hash(s: string) {
