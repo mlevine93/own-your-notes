@@ -130,11 +130,21 @@ export function parseNotionDateOrRange(v: string): string | null {
   return end ? `${start}/${end}` : null;
 }
 
+const GROUPED = /^-?\d{1,3}(,\d{3})+(\.\d+)?$/; // 1,000 or 1,234,567.8
+/**
+ * A number only if it reads back exactly as written. Zip codes (02139), long ids, phone numbers and
+ * versions (1.10) would lose digits as numbers, so a column with any of those stays text.
+ */
+export function isExactNumber(s: string): boolean {
+  const bare = GROUPED.test(s) ? s.replace(/,/g, '') : s;
+  return /^-?\d+(\.\d+)?$/.test(bare) && String(Number(bare)) === bare;
+}
+
 export function inferType(values: string[]): ColumnType {
   const v = values.map((x) => x.trim()).filter(Boolean);
   if (!v.length) return 'text';
   if (v.every((x) => x === 'Yes' || x === 'No')) return 'checkbox';
-  if (v.every((x) => /^-?\d+(\.\d+)?$/.test(x.replace(/,/g, '')) && x.length < 20)) return 'number';
+  if (v.every(isExactNumber)) return 'number';
   if (v.every((x) => parseNotionDateOrRange(x) !== null)) return 'date';
   if (v.every((x) => /^https?:\/\/\S+$/.test(x))) return 'url';
   const distinct = new Set(v);

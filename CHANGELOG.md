@@ -8,6 +8,9 @@ Before 1.0, a minor version (0.2, 0.3...) can include changes that need a step w
 - Website: Notion Checkup, a free page that counts the blocks in a Notion export and shows what the export leaves out.
   It runs in the browser and uploads nothing.
 - Browser demo: opens a Notion export from the Checkup (pages, databases, pictures and files), kept in that browser only.
+- Notion import: zip codes, long ids, phone numbers and versions keep every digit (02139 no longer becomes 2139). A column
+  is numbers only if every value reads back exactly as written. Databases already imported aren't changed; import again to get the digits.
+- Ask AI, Replace selection: changes only the selected words. Reminders, mentions, colors, callouts and pictures stay.
 
 ## 0.1.1
 
