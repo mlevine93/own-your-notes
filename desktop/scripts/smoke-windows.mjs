@@ -55,16 +55,6 @@ const markdown = () => {
 const sig = ps(`(Get-AuthenticodeSignature '${installer}').Status`).stdout.trim();
 console.log(`installer ${path.basename(installer)}, ${(fs.statSync(installer).size / 1e6).toFixed(1)} MB, signature: ${sig}, machine: ${process.env.PROCESSOR_ARCHITECTURE}`);
 
-// What someone who downloaded it sees when they double-click. A browser marks the file as coming from the internet.
-fs.writeFileSync(`${installer}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://github.com/\r\n');
-spawn('explorer.exe', [installer], { detached: true, stdio: 'ignore' }).unref();
-await sleep(12_000);
-screen('1-double-click.png');
-console.log(ps(`Get-Process | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ' | ' + $_.MainWindowTitle }`).stdout);
-ps(`Get-Process smartscreen,'${path.basename(installer, '.exe')}' -ErrorAction SilentlyContinue | Stop-Process -Force`);
-fs.rmSync(`${installer}:Zone.Identifier`, { force: true });
-await sleep(1000);
-
 const install = (label) => { const t = Date.now(); const r = spawnSync(installer, ['/S'], { stdio: 'inherit' }); ok(r.status === 0 && fs.existsSync(exe), `${label} (${((Date.now() - t) / 1000).toFixed(1)}s)`); };
 install('installs with no admin rights prompt');
 ok(ps(`Test-Path "$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\\Own Your Notes.lnk"`).stdout.includes('True') || ps(`(Get-ChildItem "$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs" -Recurse -Filter 'Own Your Notes.lnk').Count`).stdout.trim() === '1', 'is in the Start menu');
@@ -73,17 +63,17 @@ let { browser, page } = await open();
 try {
   await page.getByRole('button', { name: 'Keep notes on this computer' }).waitFor();
   await sleep(1500);
-  screen('2-first-run.png');
+  screen('1-first-run.png');
   await page.getByRole('button', { name: 'Keep notes on this computer' }).click();
   await page.getByRole('button', { name: 'New page' }).first().waitFor({ timeout: 60_000 });
   await sleep(1500);
-  screen('3-home.png');
+  screen('2-home.png');
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Trip to Maine');
   await page.keyboard.press('Enter');
   await page.keyboard.type('Book the cabin by Friday');
   await page.locator('.save', { hasText: 'Saved' }).waitFor();
-  screen('4-first-note.png');
+  screen('3-first-note.png');
   // Typed right before closing: must still be saved.
   await page.keyboard.press('Enter');
   await page.keyboard.type('Last line before closing');
@@ -95,7 +85,7 @@ ok(markdown().includes('Book the cabin') && markdown().includes('Last line befor
 await page.locator('.tree a', { hasText: 'Trip to Maine' }).click({ timeout: 60_000 });
 await page.getByText('Last line before closing').first().waitFor();
 ok(true, 'second launch goes straight to the notes');
-screen('5-reopened.png');
+screen('4-reopened.png');
 
 // Updating with the app still open: the installer closes it, or (seen on Windows on Arm) says to close it first.
 // Either is fine as long as nothing is lost. The download page tells people to close it, which must always work.
@@ -116,4 +106,11 @@ await close(browser);
 spawnSync(path.join(app, 'uninstall.exe'), ['/S']);
 await until('uninstalls', async () => !fs.existsSync(exe), 40_000);
 ok(markdown().includes('Last line before closing') && fs.existsSync(path.join(data, 'notes.db')), 'uninstalling leaves the notes alone');
+
+// Last, because the warning stays on top of everything: what someone who downloaded it sees when they double-click. A browser marks the file as coming from the internet.
+fs.writeFileSync(`${installer}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://github.com/\r\n');
+spawn('explorer.exe', [installer], { detached: true, stdio: 'ignore' }).unref();
+await sleep(12_000);
+screen('5-double-click.png');
+console.log(ps(`Get-Process | Where-Object MainWindowTitle | ForEach-Object { $_.ProcessName + ' | ' + $_.MainWindowTitle }`).stdout);
 process.exit(process.exitCode || 0);

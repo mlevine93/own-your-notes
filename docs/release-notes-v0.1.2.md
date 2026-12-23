@@ -12,6 +12,7 @@ Also in this version:
 
 - Notion import keeps every digit in zip codes, long ids and phone numbers.
 - Ask AI, Replace selection changes only the words you selected.
+- On a slow computer, words typed right after pressing Enter in a page title no longer end up in the title.
 
 Good to know: this download is for one computer. To share notes or open them on your phone, run it on a server: https://ownyournotes.io/self-host.html. The app doesn't update by itself yet. Help, Get the Latest Version opens the download page.
 

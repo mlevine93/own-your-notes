@@ -17,19 +17,9 @@ running() { pgrep -f "$APP/Contents/MacOS" >/dev/null; }
 gone() { ! running; }
 port() { python3 -c "import json;print(json.load(open('$HOME/Library/Application Support/app.ownyournotes.desktop/desktop-settings.json'))['port'])"; }
 health() { curl -sf "http://127.0.0.1:$(port)/api/health"; }
-# Click a button by its name through the accessibility tree, as VoiceOver would.
-press() { osascript -e "tell application \"System Events\" to tell (first process whose bundle identifier is \"app.ownyournotes.desktop\")
-  set frontmost to true
-  repeat with e in (entire contents of window 1)
-    try
-      if role of e is \"AXButton\" and ((name of e is \"$1\") or (description of e is \"$1\") or (title of e is \"$1\")) then
-        click e
-        return \"clicked\"
-      end if
-    end try
-  end repeat
-  error \"no button $1\"
-end tell"; }
+# Click a button by the words on it. The app's page doesn't show up in macOS's accessibility tree on these machines.
+press() { osascript -e 'tell application "System Events" to set frontmost of (first process whose bundle identifier is "app.ownyournotes.desktop") to true'
+  for _ in 1 2 3 4; do swift "$(dirname "$0")/click-text.swift" "$1" && return 0; sleep 3; done; return 1; }
 keys() { osascript -e "tell application \"System Events\" to keystroke \"$1\""; }
 enter() { osascript -e 'tell application "System Events" to key code 36'; }
 quit_app() { osascript -e 'tell application "System Events" to keystroke "q" using command down'; }
@@ -45,7 +35,7 @@ echo "Gatekeeper says: $(spctl --assess --type execute -vv "$APP" 2>&1 | tr '\n'
 open "$APP"
 until_ok "app starts" 60 running
 sleep 8; shot 2-first-run.png
-[ -n "$(osascript -e 'tell application "System Events" to get name of window 1 of (first process whose bundle identifier is "app.ownyournotes.desktop")' 2>&1 | tee /dev/stderr)" ]
+echo "window: $(osascript -e 'tell application "System Events" to get name of window 1 of (first process whose bundle identifier is "app.ownyournotes.desktop")' 2>&1)"
 press "Keep notes on this computer"; ok $? "picks Keep notes on this computer"
 until_ok "notes server answers" 60 health
 sleep 6; shot 3-home.png
