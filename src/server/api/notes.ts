@@ -6,7 +6,8 @@
 import { Store, NotFound, BadRequest, type Column, type ColumnType, type PageRow, type PropValue } from '../store.js';
 import { markdownToBlocks, blocksToMarkdown, mentionsToLinks, type Block } from '../convert.js';
 import type { Caller } from './tokens.js';
-import { Computer, isComputed, asList, isUserRef, uniqueIdText, verificationText, verificationState, isPlace, isVerification, USER_PREFIX } from '../../shared/dbcore.js';
+import { Computer, isComputed, asList, isUserRef, uniqueIdText, verificationText, verificationState, isPlace, isVerification, USER_PREFIX, cellText, isPersonCol } from '../../shared/dbcore.js';
+import { runQuery, QueryError, type DbQuery, type QueryResult } from '../../shared/dbquery.js';
 
 export { NotFound, BadRequest };
 export class Forbidden extends Error {}
@@ -342,39 +343,44 @@ export class Notes {
     return out;
   }
 
-  query(id: unknown, o: { filter?: unknown; search?: unknown; sort?: unknown; limit?: unknown; offset?: unknown } = {}) {
+  /**
+   * Rows of a database. `filter` is the short form ({ Status: 'Done' }); `where`, `calculate` and `group_by`
+   * do the rest (shared/dbquery.ts). Counts and totals cover every matching row, not only the page returned.
+   */
+  query(id: unknown, o: DbQuery & { filter?: unknown; limit?: unknown; offset?: unknown } = {}, now = new Date()) {
     const r = this.db(id);
     const cols = this.cols(r);
-    let rows = this.store.children(r.id).filter((x) => this.canList(x.id)).map((x) => ({ row: x, props: (x.props ? JSON.parse(x.props) : {}) as Record<string, PropValue> }));
+    let rows = this.store.children(r.id).filter((x) => this.canList(x.id));
+    const asks = [o.filter, o.where, o.search, o.sort, o.calculate, o.group_by].some((x) => x !== undefined && x !== null && x !== '');
+    const comp = asks || cols.some(isComputed) ? new Computer(this.store.dbBundle(r.id), undefined, this.store.peopleNames()) : undefined;
     if (o.filter !== undefined && o.filter !== null) {
       if (typeof o.filter !== 'object' || Array.isArray(o.filter)) throw new BadRequest('filter is an object of column name to value');
       for (const [k, want] of Object.entries(o.filter as Record<string, unknown>)) {
         const c = findCol(cols, k);
-        rows = rows.filter(({ row, props }) => matches(c, c.type === 'title' ? row.title : props[c.id], want, (rid) => this.store.row(rid)?.title ?? ''));
+        rows = rows.filter((x) => matches(c, isPersonCol(c) || c.type === 'unique_id' ? cellText(c, comp!.display(c, comp!.value(x.id, c))) : comp!.value(x.id, c), want, (rid) => this.store.row(rid)?.title ?? ''));
       }
     }
-    if (typeof o.search === 'string' && o.search.trim()) {
-      const needle = o.search.trim().toLowerCase();
-      rows = rows.filter(({ row, props }) => (row.title + ' ' + Object.values(props).map((v) => (Array.isArray(v) ? v.join(' ') : isPlace(v) ? v.address : isVerification(v) ? '' : String(v ?? ''))).join(' ')).toLowerCase().includes(needle));
+    let extra: Omit<QueryResult, 'rows'> = {};
+    if (comp && asks) {
+      const byId = new Map(rows.map((x) => [x.id, x]));
+      const info = comp.db(r.id)!;
+      try {
+        const { rows: found, ...rest } = runQuery({ ...info, rows: info.rows.filter((x) => byId.has(x.id)) }, comp, o, (rid) => this.canList(rid), now);
+        rows = found.map((x) => byId.get(x.id)!);
+        extra = rest;
+      } catch (e) {
+        if (e instanceof QueryError) throw new BadRequest(e.message);
+        throw e;
+      }
     }
-    if (o.sort !== undefined && o.sort !== null) {
-      const s = o.sort as { column?: unknown; direction?: unknown };
-      if (typeof s !== 'object' || typeof s.column !== 'string') throw new BadRequest('sort is { column, direction }');
-      const c = findCol(cols, s.column);
-      const dir = s.direction === 'descending' || s.direction === 'desc' ? -1 : 1;
-      const key = (x: (typeof rows)[number]) => (c.type === 'title' ? x.row.title : x.props[c.id]);
-      rows.sort((a, b) => dir * compare(key(a), key(b)));
-    }
-    const n = clampLimit(o.limit, 50);
+    const n = o.limit === 0 || o.limit === '0' ? 0 : clampLimit(o.limit, 50);
     const from = Math.max(0, Number(o.offset) || 0);
     return {
       database_id: r.id,
       total: rows.length,
-      next_offset: from + n < rows.length ? from + n : null,
-      rows: (() => {
-        const comp = cols.some(isComputed) ? new Computer(this.store.dbBundle(r.id), undefined, this.store.peopleNames()) : undefined;
-        return rows.slice(from, from + n).map(({ row, props }) => ({ id: row.id, url: this.url(row.id), values: this.values(cols, props, row.title, row.id, comp) }));
-      })(),
+      next_offset: n && from + n < rows.length ? from + n : null,
+      ...extra,
+      rows: rows.slice(from, from + n).map((x) => ({ id: x.id, url: this.url(x.id), values: this.values(cols, x.props ? JSON.parse(x.props) : {}, x.title, x.id, comp) })),
     };
   }
 
@@ -572,18 +578,6 @@ function findCol(cols: Column[], key: string): Column {
   const c = cols.find((x) => x.id === key) ?? cols.find((x) => x.name.trim().toLowerCase() === k);
   if (!c) throw new BadRequest(`No column called "${key}". Columns: ${cols.map((x) => x.name).join(', ')}`);
   return c;
-}
-
-function compare(a: unknown, b: unknown) {
-  const empty = (x: unknown) => x === null || x === undefined || x === '' || (Array.isArray(x) && !x.length);
-  if (empty(a) && empty(b)) return 0;
-  if (empty(a)) return 1; // empty values last
-  if (empty(b)) return -1;
-  if (typeof a === 'number' && typeof b === 'number') return a - b;
-  if (typeof a === 'boolean' && typeof b === 'boolean') return Number(a) - Number(b);
-  if (isPlace(a) && isPlace(b)) return a.address.localeCompare(b.address, undefined, { numeric: true, sensitivity: 'base' });
-  if (isVerification(a) && isVerification(b)) return (a.until ?? '9999').localeCompare(b.until ?? '9999');
-  return String(Array.isArray(a) ? a.join(', ') : a).localeCompare(String(Array.isArray(b) ? b.join(', ') : b), undefined, { numeric: true, sensitivity: 'base' });
 }
 
 function matches(c: Column, have: unknown, want: unknown, titleOf: (id: string) => string) {

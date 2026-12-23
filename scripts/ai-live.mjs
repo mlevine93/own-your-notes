@@ -59,6 +59,16 @@ try {
   ok('Ask your notes: cites the note', /\[1\]/.test(answer) && sources[0]?.id === deal.id, sources.map((x) => x.title).join(', '));
   ok('Ask your notes: stream ends cleanly', ask.at(-1)?.type === 'done', ask.find((l) => l.type === 'error')?.error);
 
+  const say = async (question) => (await lines(await req('POST', '/api/ai/ask', { question }))).filter((l) => l.type === 'text').reduce((a, l) => (l.replace ? l.text : a + l.text), '');
+  const big = await (await req('POST', '/api/pages', { title: 'Pipeline', kind: 'database' })).json();
+  await req('PUT', `/api/databases/${big.id}/schema`, { schema: [{ id: 'title', name: 'Name', type: 'title' }, { id: 's', name: 'Stage', type: 'select', options: ['Sourcing', 'Under contract', 'Closed'] }, { id: 'u', name: 'Units', type: 'number' }] });
+  for (let i = 0; i < 150; i++) await req('POST', '/api/pages', { parentId: big.id, title: `Property ${i}`, props: { s: ['Sourcing', 'Under contract', 'Closed'][i % 3], u: i } });
+  const counted = await say('In my Pipeline database, how many properties are under contract, and how many units in total?');
+  ok('Ask your notes: counts every row (50 properties, 3,725 units)', /\b50\b/.test(counted) && /3,?725/.test(counted), counted.slice(0, 200));
+  await req('POST', '/api/pages', { title: 'Car', content: [para('Oil change booked for March 3.')] });
+  const synonym = await say('When do I take my automobile in for servicing?');
+  ok('Ask your notes: finds a note that uses other words', /March 3/.test(synonym), synonym.slice(0, 200));
+
   const fix = await lines(await req('POST', '/api/ai/write', { action: 'fix', text: 'teh plan is teh best' }));
   const fixed = fix.filter((l) => l.type === 'text').map((l) => l.text).join('').trim();
   ok('Fix spelling', /the plan is the best/i.test(fixed) && !/teh/.test(fixed), fixed);

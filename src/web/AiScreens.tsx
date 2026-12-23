@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { aiApi, aiStream, splitCitations, type AiSettings } from './ai';
 import { navigate } from './router';
 import type { Column } from './api';
+import { ymd } from '../shared/dbcore';
 
 /* ---------- settings ---------- */
 
@@ -199,7 +200,7 @@ function Models({ s, value, label = 'Model', onPick }: { s: AiSettings; value: s
 function Privacy() {
   return (
     <p className="small muted">
-      What gets sent to Anthropic: the question or text you pick, and the notes AI needs to answer (found by search). Nothing is sent until you ask. Changes AI makes to your pages are saved as versions you can undo in History.
+      What gets sent to Anthropic: the question or text you pick, and the notes AI needs to answer (Claude searches for them). Nothing is sent until you ask. Changes AI makes to your pages are saved as versions you can undo in History.
     </p>
   );
 }
@@ -304,6 +305,12 @@ function useConfigured() {
 
 type Turn = { q: string; a: string; sources: { n: number; id: string; title: string }[]; status?: string; error?: string; done: boolean };
 
+/** Only the notes the answer cites: Claude opens others that turn out not to matter. */
+const cited = (t: Turn) => {
+  const used = new Set(splitCitations(t.a));
+  return t.sources.filter((s) => used.has(s.n));
+};
+
 export function AskPage({ pageId, pageTitle }: { pageId?: string; pageTitle?: string }) {
   const [configured, keySaved] = useConfigured();
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -319,7 +326,7 @@ export function AskPage({ pageId, pageTitle }: { pageId?: string; pageTitle?: st
     const upd = (f: (t: Turn) => Turn) => setTurns((ts) => ts.map((t, i) => (i === idx ? f(t) : t)));
     abort.current = new AbortController();
     try {
-      await aiStream('/api/ai/ask', { question, pageId, history }, (l) => {
+      await aiStream('/api/ai/ask', { question, pageId, history, today: ymd(new Date()) }, (l) => {
         if (l.type === 'text') upd((t) => ({ ...t, a: l.replace ? l.text : t.a + l.text, status: undefined }));
         else if (l.type === 'status') upd((t) => ({ ...t, status: l.text }));
         else if (l.type === 'sources') upd((t) => ({ ...t, sources: l.sources }));
@@ -343,10 +350,10 @@ export function AskPage({ pageId, pageTitle }: { pageId?: string; pageTitle?: st
               {t.a && <Answer text={t.a} sources={t.sources} />}
               {t.status && <p className="muted small ask-status">{t.status}</p>}
               {t.error && <p className="bad" role="alert">{t.error}</p>}
-              {t.done && !t.error && t.sources.length > 0 && (
+              {t.done && !t.error && cited(t).length > 0 && (
                 <div className="ask-sources">
                   <span className="small muted">Sources</span>
-                  {t.sources.map((s) => (
+                  {cited(t).map((s) => (
                     <a key={s.id} className="chip" href={`/p/${s.id}`} onClick={(e) => (e.preventDefault(), navigate(`/p/${s.id}`))}>
                       {s.n}. {s.title || 'Untitled'}
                     </a>
