@@ -1,5 +1,5 @@
 // One real check of AI against api.anthropic.com with a real Claude key. Everything else is tested
-// against test/fake-anthropic.ts; this is the only script that spends money (a few cents: about ten
+// against test/fake-anthropic.ts; this is the only script that spends money (a few cents: about 25
 // small requests). Run after `npm run build`:
 //   OYN_ANTHROPIC_API_KEY=sk-ant-... node scripts/ai-live.mjs
 // Optional: AI_MODEL=claude-sonnet-5-5 (default: the app's default model).
@@ -53,11 +53,21 @@ try {
   const deal = await (await req('POST', '/api/pages', { title: 'Riverside Apartments', content: [para('Riverside has 240 units. Offer due Friday. We are under contract.')] })).json();
   await req('POST', '/api/pages', { title: 'Weekend errands', content: [para('Buy milk and fix the bike.')] });
   const ask = await lines(await req('POST', '/api/ai/ask', { question: 'How many units does Riverside have?' }));
-  const answer = ask.filter((l) => l.type === 'text').map((l) => l.text).join('');
-  const sources = ask.find((l) => l.type === 'sources')?.sources ?? [];
+  const answer = ask.filter((l) => l.type === 'text').reduce((a, l) => (l.replace ? l.text : a + l.text), '');
+  const sources = ask.findLast((l) => l.type === 'sources')?.sources ?? [];
   ok('Ask your notes: right answer', /240/.test(answer), answer.slice(0, 160));
-  ok('Ask your notes: cites the note', /\[1\]/.test(answer) && sources[0]?.id === deal.id, sources.map((x) => x.title).join(', '));
+  ok('Ask your notes: cites the note', sources.some((x) => x.id === deal.id && answer.includes(`[${x.n}]`)), sources.map((x) => x.title).join(', '));
   ok('Ask your notes: stream ends cleanly', ask.at(-1)?.type === 'done', ask.find((l) => l.type === 'error')?.error);
+
+  const say = async (question) => (await lines(await req('POST', '/api/ai/ask', { question }))).filter((l) => l.type === 'text').reduce((a, l) => (l.replace ? l.text : a + l.text), '');
+  const big = await (await req('POST', '/api/pages', { title: 'Pipeline', kind: 'database' })).json();
+  await req('PUT', `/api/databases/${big.id}/schema`, { schema: [{ id: 'title', name: 'Name', type: 'title' }, { id: 's', name: 'Stage', type: 'select', options: ['Sourcing', 'Under contract', 'Closed'] }, { id: 'u', name: 'Units', type: 'number' }] });
+  for (let i = 0; i < 150; i++) await req('POST', '/api/pages', { parentId: big.id, title: `Property ${i}`, props: { s: ['Sourcing', 'Under contract', 'Closed'][i % 3], u: i } });
+  const counted = await say('In my Pipeline database, how many properties are under contract, and how many units in total?');
+  ok('Ask your notes: counts every row (50 properties, 3,725 units)', /\b50\b/.test(counted) && /3,?725/.test(counted), counted.slice(0, 200));
+  await req('POST', '/api/pages', { title: 'Car', content: [para('Oil change booked for March 3.')] });
+  const synonym = await say('When do I take my automobile in for servicing?');
+  ok('Ask your notes: finds a note that uses other words', /March 3/.test(synonym), synonym.slice(0, 200));
 
   const fix = await lines(await req('POST', '/api/ai/write', { action: 'fix', text: 'teh plan is teh best' }));
   const fixed = fix.filter((l) => l.type === 'text').map((l) => l.text).join('').trim();

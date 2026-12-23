@@ -6,8 +6,10 @@
 import type { Hono } from 'hono';
 import { Store, NotFound, BadRequest } from '../server/store';
 import { blocksToText, type Block } from '../server/text';
-import type { Column } from '../shared/dbcore';
-import { ASK_SYSTEM, WRITE_SYSTEM, FILL_SYSTEM, REFUSED, rankPages, writeRequest, fillMessage, isEmptyValue, valueSchema } from '../shared/ai';
+import { Computer, asList, cellText, type Column } from '../shared/dbcore';
+import { runQuery } from '../shared/dbquery';
+import { ASK_TOOLS, askDay, askHistory, askMessage, askTools, dayText } from '../shared/ask';
+import { ASK_SYSTEM, WRITE_SYSTEM, FILL_SYSTEM, REFUSED, writeRequest, fillMessage, isEmptyValue, valueSchema } from '../shared/ai';
 
 type SampleOpts = {
   onText?: (u: { text: string; delta: string }) => void;
@@ -115,7 +117,7 @@ export function demoPageText(store: Store, id: string): string {
   if (p.kind === 'database') {
     const cols: Column[] = (p.schema as Column[] | null) ?? [];
     const rows = store.children(id).slice(0, 50);
-    out.push('', `Database with ${rows.length} rows. Columns: ${cols.map((c) => `${c.name} (${c.type})`).join(', ')}`);
+    out.push('', `Database with ${store.children(id).length} rows, the first ${rows.length} listed here. Columns: ${cols.map((c) => `${c.name} (${c.type})`).join(', ')}`);
     for (const r of rows) {
       const props = r.props ? JSON.parse(r.props) : {};
       out.push(`- ${r.title || 'Untitled'}: ${cols.filter((c) => c.type !== 'title').map((c) => `${c.name}=${show(props[c.id])}`).join('; ')}`);
@@ -150,15 +152,11 @@ export function coerce(col: Column, v: unknown): unknown {
   }
 }
 
-const PER_PAGE = 24_000;
-const TOTAL = 160_000;
-
 export function demoAiRoutes(app: Hono, store: Store) {
   const ok = (id: string) => {
     const r = store.row(id);
     return !!r && !r.deleted_at && !(r as { template?: number }).template;
   };
-  const retrieve = (q: string, limit = 8) => rankPages((w, n) => store.search(w, n) as { id: string }[], q, ok, limit);
 
   app.get('/api/ai/settings', async (c) => {
     const s = await sampleWithin(8_000);
@@ -184,66 +182,60 @@ export function demoAiRoutes(app: Hono, store: Store) {
   });
 
   app.post('/api/ai/ask', async (c) => {
-    const b = (await c.req.json().catch(() => ({}))) as { question?: unknown; pageId?: unknown; history?: unknown };
+    const b = (await c.req.json().catch(() => ({}))) as { question?: unknown; pageId?: unknown; history?: unknown; today?: unknown };
     const question = typeof b.question === 'string' ? b.question.trim() : '';
     if (!question || question.length > 4000) throw new BadRequest('Ask a question (up to 4,000 characters).');
-    const pageId = typeof b.pageId === 'string' ? b.pageId : null;
-    const history = Array.isArray(b.history)
-      ? (b.history as { q?: unknown; a?: unknown }[]).slice(-6).filter((h) => typeof h.q === 'string' && typeof h.a === 'string')
-      : [];
+    const pageId = typeof b.pageId === 'string' && ok(b.pageId) ? b.pageId : null;
+    const now = askDay(b.today);
     return ndjson(async (send, signal) => {
       const sample = await need();
-      const sources: { n: number; id: string; title: string }[] = [];
-      let budget = TOTAL;
-      const add = (id: string): string | null => {
-        if (!ok(id)) return null;
-        const have = sources.find((s) => s.id === id);
-        if (have) return `(Already given as note ${have.n}.)`;
-        const n = sources.length + 1;
-        const title = store.row(id)?.title || 'Untitled';
-        sources.push({ n, id, title });
-        send({ type: 'sources', sources: [...sources] });
-        let text = demoPageText(store, id);
-        const room = Math.max(2000, Math.min(PER_PAGE, budget));
-        if (text.length > room) text = text.slice(0, room) + '\n[…cut, the page is longer]';
-        budget -= text.length;
-        return `<note n="${n}" title="${title.replace(/"/g, '“')}">\n${text}\n</note>`;
+      const live = (id: string) => {
+        if (!ok(id)) throw new NotFound('Page not found');
       };
-      const ids = [...(pageId ? [pageId] : []), ...retrieve(question + ' ' + history.map((h) => h.q).join(' '))];
-      const blocks: string[] = [];
-      for (const id of [...new Set(ids)]) {
-        if (budget <= 0) break;
-        const t = add(id);
-        if (t) blocks.push(t);
-      }
-      const messages: Msg[] = [];
-      for (const h of history) messages.push({ role: 'user', content: String(h.q) }, { role: 'assistant', content: String(h.a) });
-      messages.push({
-        role: 'user',
-        content:
-          `${ASK_SYSTEM}\n\n` +
-          (blocks.length ? `Notes that may help:\n\n${blocks.join('\n\n')}\n\n` : 'No notes matched the question by keyword. Use search_notes to look.\n\n') +
-          (pageId ? 'The person is looking at note 1 right now.\n\n' : '') +
-          `Question: ${question}`,
-      });
+      const { open, run } = askTools(
+        {
+          databases: () =>
+            (store.tree() as { id: string; kind: string }[])
+              .filter((p) => p.kind === 'database' && ok(p.id))
+              .map((p) => ({ id: p.id, title: store.row(p.id)!.title || 'Untitled', schema: (store.get(p.id).schema as Column[] | null) ?? [] })),
+          search: (q) =>
+            (store.search(q, 40) as { id: string; title: string; kind: string; snippet: string }[])
+              .filter((h) => ok(h.id))
+              .slice(0, 20)
+              .map((h) => ({ ...h, snippet: h.snippet.replace(/\[\[|\]\]/g, '') })),
+          open: async (id) => {
+            live(id);
+            return { title: store.row(id)!.title, text: demoPageText(store, id) };
+          },
+          query: async (id, q) => {
+            live(id);
+            const comp = new Computer(store.dbBundle(id));
+            const db = comp.db(id);
+            if (!db) throw new BadRequest('That page is not a database');
+            const { rows, ...rest } = runQuery(db, comp, q, ok, now);
+            const show = (c: Column, v: unknown) => (c.type === 'relation' ? asList(v).map((x) => comp.row(x)?.title ?? '').join(', ') : cellText(c, comp.display(c, v)));
+            const limit = Number.isInteger(q.limit) ? Math.max(0, Math.min(100, q.limit as number)) : 50;
+            return { title: db.title, total: rows.length, ...rest, rows: rows.slice(0, limit).map((r) => ({ id: r.id, values: Object.fromEntries(db.schema.map((c) => [c.name, show(c, comp.value(r.id, c))])) })) };
+          },
+        },
+        send,
+      );
+      const messages: Msg[] = [
+        ...askHistory(b.history),
+        { role: 'user', content: `${ASK_SYSTEM}\n\n${askMessage(question, dayText(now), pageId ? await open(pageId) : null)}` },
+      ];
       const push = streamer(send);
       const r = await sample(messages, {
         signal,
         cache: false,
         onText: (u) => push(u.text),
-        tools: [
-          {
-            name: 'search_notes',
-            description: 'Full-text search of all the person’s notes. Returns matching notes in full, numbered for citing.',
-            inputSchema: { type: 'object', properties: { query: { type: 'string', description: 'A few keywords' } }, required: ['query'] },
-            execute: (input: { query?: unknown }) => {
-              const q = String(input?.query ?? '').slice(0, 200);
-              send({ type: 'status', text: `Searching your notes for “${q}”` });
-              const parts = retrieve(q, 5).map(add).filter(Boolean);
-              return parts.length ? parts.join('\n\n') : 'No notes matched.';
-            },
-          },
-        ],
+        tools: ASK_TOOLS.map((t) => ({
+          name: t.name,
+          description: t.description,
+          inputSchema: t.input_schema,
+          // A wrong id or column name: Claude reads why and tries again.
+          execute: (input: Record<string, unknown>) => run(t.name, input ?? {}).catch((e: Error) => e.message),
+        })),
       });
       push(r.text || REFUSED);
     }, c.req.raw.signal);

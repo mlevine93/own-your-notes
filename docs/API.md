@@ -82,7 +82,7 @@ A link written as `[Title](/p/<page id>)` becomes a live page link that follows 
 | `search` | no | Search titles and text. Returns `{ results: [{ id, title, url, snippet, kind }] }`. |
 | `fetch` | no | Read a page, row or database by id: Markdown, path, pages inside, row values; databases also list columns and the first 25 rows. Returns `{ id, title, text, url, metadata }`. |
 | `list_pages` | no | Pages inside a page, or the top level. |
-| `query_database` | no | Rows with `filter` (`{"Status": "Done"}`), `search`, `sort`, `limit`, `offset`, plus the columns. |
+| `query_database` | no | Rows with `filter`, `where`, `search`, `sort`, `limit`, `offset`, and counts and totals with `calculate` and `group_by`, plus the columns. See [Questions about a database](#questions-about-a-database). |
 | `create_page` | yes | New page from Markdown, optionally inside `parent_id`. |
 | `update_page` | yes | Change title, icon or body. `mode: "append"` (default) or `"replace"`. Optional `version` guards against overwriting newer words. |
 | `move_page` | yes | Move inside another page or to the top level. |
@@ -132,8 +132,25 @@ A row is a page inside a database; read and change it with the page endpoints (`
 | `POST /databases` | `{ title, parent_id?, columns: [{ name, type, options?, related_database_id? }] }` | the database, 201 |
 | `GET /databases/:id` | | `{ columns, row_count, ... }` |
 | `GET /databases/:id/rows?q=&limit=&offset=` | | `{ rows: [{ id, url, values }], total, next_offset }` |
-| `POST /databases/:id/query` | `{ filter?, search?, sort?: { column, direction }, limit?, offset? }` | same as rows |
+| `POST /databases/:id/query` | `{ filter?, where?, match?, search?, sort?: { column, direction }, calculate?, group_by?, date_part?, limit?, offset? }` | same as rows, plus `totals` and `groups` when asked for |
 | `POST /databases/:id/rows` | `{ values, markdown? }` | the row, 201 |
+
+#### Questions about a database
+
+`filter` is the short form: `{ "Status": "Done" }`. `where` does the rest, and both work on formula and rollup columns:
+
+```json
+{
+  "where": [{ "column": "Units", "op": "gt", "value": 200 }, { "column": "Close date", "op": "within", "value": "this_month" }],
+  "calculate": [{ "column": "Units", "fn": "sum" }],
+  "group_by": "Status",
+  "limit": 0
+}
+```
+
+- `total`, `totals` and `groups` cover every matching row, not only the rows returned. `limit: 0` returns only the numbers.
+- `match` is `"all"` (default) or `"any"`. `date_part` (`year`, `month`, `day`) sets how a date column is grouped.
+- A column, `op`, option or `fn` that doesn't fit gives an error that lists the ones that do.
 
 Every database has a title column (called Name unless you name a column of type `title`).
 Column types: `text`, `number`, `checkbox`, `date`, `select`, `multi_select`, `url`, `relation`, `verification`, `place`.

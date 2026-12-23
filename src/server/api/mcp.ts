@@ -10,6 +10,8 @@ import type { ApiDeps } from './deps.js';
 import { authenticate, cors, CORS_HEADERS } from './auth.js';
 import { Notes, NotFound, BadRequest, Forbidden } from './notes.js';
 import type { Caller } from './tokens.js';
+import { CALCULATIONS, FILTER_OPS } from '../../shared/dbquery.js';
+import { RELATIVE_DAYS, WITHIN } from '../../shared/dbcore.js';
 
 export const SERVER_INFO = { name: 'own-your-notes', title: 'Own Your Notes', version: '1.0.0' };
 
@@ -94,13 +96,21 @@ export function buildServer(notes: Notes, caller: Caller, readOnly: string | nul
     'query_database',
     {
       title: 'Query a database',
-      description: 'Read rows of a database, with optional filter, text search and sort. Also returns the columns, so call it first to learn a database’s columns.',
+      description: 'Read, count and add up rows of a database, with filters, text search, sort, calculations and groups. total, totals and groups cover every matching row, not only the rows returned. Also returns the columns, so call it first to learn a database’s columns.',
       inputSchema: {
         database_id: z.string().describe('Database id'),
         filter: z.record(z.string(), z.any()).optional().describe('Column name to wanted value, e.g. {"Status": "Done"}. Text columns match if they contain the value; null matches empty.'),
+        where: z
+          .array(z.object({ column: z.string(), op: z.enum(FILTER_OPS as [string, ...string[]]), value: z.union([z.string(), z.number(), z.boolean()]).optional() }))
+          .optional()
+          .describe(`Conditions, e.g. [{"column": "Units", "op": "gt", "value": 200}]. Dates take 2026-12-31 or ${Object.keys(RELATIVE_DAYS).join(', ')}; "within" takes ${Object.keys(WITHIN).join(', ')}.`),
+        match: z.enum(['all', 'any']).optional().describe('Rows meeting all where conditions (default) or any of them'),
+        calculate: z.array(z.object({ column: z.string(), fn: z.enum(CALCULATIONS as [string, ...string[]]) })).optional().describe('Numbers over every matching row, e.g. [{"column": "Units", "fn": "sum"}]'),
+        group_by: z.string().optional().describe('Column name: row counts and calculations for each of its values'),
+        date_part: z.enum(['year', 'month', 'day']).optional().describe('For group_by on a date column'),
         search: z.string().optional().describe('Only rows containing these words anywhere'),
         sort: z.object({ column: z.string(), direction: z.enum(['ascending', 'descending']).optional() }).optional(),
-        limit: z.number().int().min(1).max(100).optional(),
+        limit: z.number().int().min(0).max(100).optional().describe('Rows to return (default 50; 0 for only the numbers)'),
         offset: z.number().int().min(0).optional(),
       },
       annotations: READ,

@@ -11,6 +11,11 @@ Before 1.0, a minor version (0.2, 0.3...) can include changes that need a step w
 - Notion import: zip codes, long ids and phone numbers keep every digit (02139 no longer becomes 2139): a column with values
   that would lose digits stays text. Prices like 12.50 are still numbers. Databases already imported aren't changed; import again to get the digits.
 - Ask AI, Replace selection: changes only the selected words. Reminders, mentions, colors, callouts and pictures stay.
+- Ask your notes: Claude now searches with its own words and opens the pages it wants, instead of being handed pages picked
+  by keyword. It counts and adds up databases with the app's own filters, over every row, and knows today's date.
+  Sources lists only the notes the answer cites.
+- API and Claude/ChatGPT connector: `query_database` takes conditions (greater than, dates, any of), totals and groups, and
+  filters and sorts work on formula and rollup columns. Sorting puts empty values last in both directions.
 
 ## 0.1.1
 
