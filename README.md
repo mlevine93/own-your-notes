@@ -37,7 +37,9 @@ Own Your Notes runs on your machine, so nobody can change the terms on you:
 
 ## Run it
 
-Docker (recommended):
+Windows or Mac, for yourself: [download the app](https://ownyournotes.io/download.html). No Docker, no account.
+
+On a server, to share it or use it on your phone, with Docker:
 
 ```bash
 git clone https://github.com/mlevine93/own-your-notes.git
@@ -86,11 +88,11 @@ Each item below is covered by automated tests (326 unit tests and 102 browser te
 - Notion import: Markdown & CSV and HTML exports (tested on two real Notion exports), or straight from a Notion account through its API
 - AI with your own Claude key: ask your notes, rewrite and summarize in the editor, fill a database column; optional monthly cap
 - API and a Claude/ChatGPT connector (MCP) with OAuth sign-in; each token acts as its person ([docs/API.md](docs/API.md))
-- Phone: installable web app with share-to-notes on Android. Desktop: a Tauri app (Linux built and tested; Mac and Windows not yet built)
+- Phone: installable web app with share-to-notes on Android. Desktop: a Tauri app for Windows, Mac and Linux (not code-signed yet, no automatic updates)
 - Download a page as Markdown, a database as CSV, or everything as one .zip
 - Docker image: built and checked end to end
 
-Not there yet, honestly: SAML and SCIM, offline databases, native phone apps, Mac and Windows desktop builds.
+Not there yet, honestly: SAML and SCIM, offline databases, native phone apps, code signing and automatic updates for the desktop app.
 Some parts are tested only against local stand-ins, not the real services: the Notion API import, Google sign-in,
 the Claude/ChatGPT connector inside claude.ai and chatgpt.com, and AI with a real Claude key. The full
 feature-by-feature comparison is in [docs/NOTION-COMPARISON.md](docs/NOTION-COMPARISON.md).

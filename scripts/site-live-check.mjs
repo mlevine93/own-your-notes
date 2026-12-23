@@ -5,7 +5,7 @@ import { chromium } from '@playwright/test';
 const U = (process.argv[2] || 'https://ownyournotes.io').replace(/\/$/, '');
 const testEmail = process.argv[3];
 const fails = []; const fail = (m) => { fails.push(m); console.log('FAIL', m); };
-for (const p of ['/', '/notion.html', '/compare.html', '/checkup.html', '/self-host.html', '/pricing.html', '/open-source.html', '/style.css', '/img/hero.jpg', '/favicon.svg', '/try/']) {
+for (const p of ['/', '/notion.html', '/compare.html', '/checkup.html', '/download.html', '/self-host.html', '/pricing.html', '/open-source.html', '/style.css', '/img/hero.jpg', '/favicon.svg', '/try/']) {
   const r = await fetch(U + p); if (r.status !== 200) fail(`${p} -> ${r.status}`);
 }
 { const r = await fetch(U + '/no-such-page'); if (r.status !== 404 || !(await r.text()).includes("doesn't exist")) fail('404 page not served'); }
