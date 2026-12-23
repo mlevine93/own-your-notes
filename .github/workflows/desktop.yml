@@ -111,7 +111,7 @@ jobs:
         include:
           - { name: windows-x64, os: windows-latest, artifact: own-your-notes-windows-x64 }
           - { name: windows-arm, os: windows-11-arm, artifact: own-your-notes-windows-x64 }
-          - { name: mac-apple-silicon, os: macos-latest, artifact: own-your-notes-macos-universal }
+          - { name: mac-apple-silicon, os: macos-15, artifact: own-your-notes-macos-universal }
           - { name: mac-intel, os: macos-15-intel, artifact: own-your-notes-macos-universal }
     name: try ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
