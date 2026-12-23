@@ -90,11 +90,15 @@ function Login({ onDone }: { onDone: () => void }) {
   );
 }
 
+/** The same drawing as public/favicon.svg: change both, then run scripts/make-icons.mjs. */
 export function Logo() {
   return (
-    <span className="logo" aria-hidden="true">
-      <i /><i /><i />
-    </span>
+    <svg className="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <rect x="1" y="1" width="62" height="62" rx="15" fill="#aa0000" stroke="var(--ink)" strokeWidth="2" />
+      <path d="M18 11h28a6 6 0 0 1 6 6v20L36 53H18a6 6 0 0 1-6-6V17a6 6 0 0 1 6-6z" fill="#fff" />
+      <path d="M52 37H40a4 4 0 0 0-4 4v12z" fill="#b3995d" />
+      <path d="M21 23h22M21 33h11" fill="none" stroke="#aa0000" strokeWidth="5.5" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -302,7 +306,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
         {DEMO && <DemoBar />}
         <header className={`topbar${!path.startsWith('/p/') && save.s === 'saved' && offline === null ? ' topbar-bare' : ''}${floatBar ? ' topbar-float' : ''}`}>
           {!DEMO && <StandaloneBack />}
-          <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages"><span className="logo" aria-hidden="true"><i /><i /><i /></span> Pages</button>
+          <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages"><Logo /> Pages</button>
           {offline !== null && <span className="offline-pill" role="status">Offline: showing the copy on this device</span>}
           {/* Off a page, "Saved" says nothing; anything still saving or not saved still shows. */}
           {(path.startsWith('/p/') || save.s !== 'saved') && <SaveBadge s={save.s} info={save.info} />}
