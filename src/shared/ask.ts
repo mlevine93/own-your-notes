@@ -2,7 +2,7 @@
 // it wants, and counts rows with the app's own filters. Shared by the server (src/server/ai.ts) and the
 // in-browser preview (src/demo/ai.ts). No Node or DOM imports.
 import { CALCULATIONS, FILTER_OPS } from './dbquery.js';
-import { RELATIVE_DAYS, WITHIN } from './dbcore.js';
+import { RELATIVE_DAYS, WITHIN, type Column } from './dbcore.js';
 
 const text = (description: string) => ({ type: 'string', description });
 
@@ -21,7 +21,7 @@ export const ASK_TOOLS = [
   {
     name: 'query_database',
     description:
-      'Filter, sort, count and add up the rows of a database. Always use this for how many, totals, averages, highest or lowest, and lists of matching rows: the numbers cover every row. Open the database first to see its columns.',
+      'Filter, sort, count and add up the rows of a database. Always use this for how many, totals, averages, highest or lowest, and lists of matching rows: the numbers cover every row. search_notes shows a database’s columns; no need to open it first.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -57,7 +57,10 @@ export const ASK_TOOLS = [
 export type AskSource = { n: number; id: string; title: string };
 type Input = Record<string, unknown>;
 
+export type AskDb = { id: string; title: string; schema: Column[] };
 export type AskNotes = {
+  /** The databases this person can see. */
+  databases: () => AskDb[];
   search: (query: string) => { id: string; title: string; kind: string; snippet: string }[];
   /** Throws an Error with plain words when the page can't be opened. */
   open: (id: string) => Promise<{ title: string; text: string }>;
@@ -68,6 +71,11 @@ export type QueryAnswer = { title: string; total: number; totals?: unknown; grou
 const PER_NOTE = 24_000; // characters of one note given to Claude
 const TOTAL = 160_000; // characters of notes per question
 const GROUPS = 200;
+const DATABASES = 40; // listed when a search finds nothing
+
+/** A database's columns with their choices, so Claude can tell what it holds and query it. */
+const columnsOf = (d: AskDb) =>
+  'Columns: ' + d.schema.map((c) => c.name + (c.options?.length ? ` (${c.options.slice(0, 20).join(', ')}${c.options.length > 20 ? ', …' : ''})` : '')).join('; ').slice(0, 1500);
 
 /** One question's worth of looking things up: numbers each note for citing and keeps to a size limit. */
 export function askTools(notes: AskNotes, send: (l: Record<string, unknown>) => void) {
@@ -102,7 +110,18 @@ export function askTools(notes: AskNotes, send: (l: Record<string, unknown>) => 
       if (!q) return 'Give some words to search for.';
       send({ type: 'status', text: `Searching your notes for “${q}”` });
       const hits = notes.search(q);
-      return hits.length ? hits.map((h) => JSON.stringify({ id: h.id, title: h.title || 'Untitled', kind: h.kind, snippet: h.snippet })).join('\n') : 'No notes have all those words. Try fewer or different ones.';
+      const dbs = notes.databases();
+      const line = (h: { id: string; title: string; kind: string; snippet: string }) => {
+        const d = h.kind === 'database' && dbs.find((x) => x.id === h.id);
+        return JSON.stringify({ id: h.id, title: h.title || 'Untitled', kind: h.kind, snippet: d ? columnsOf(d) : h.snippet });
+      };
+      if (hits.length) return hits.map(line).join('\n');
+      // Search reads titles and text, not column names, so a question about "closing" would miss a "Close date".
+      const shown = dbs.slice(0, DATABASES);
+      return (
+        'No notes have all those words. Try fewer or different ones.' +
+        (shown.length ? `\n\nOr look in a database${dbs.length > DATABASES ? ` (first ${DATABASES} of ${dbs.length})` : ''}:\n${shown.map((d) => line({ ...d, kind: 'database', snippet: '' })).join('\n')}` : '')
+      );
     }
     if (name === 'open_note') {
       send({ type: 'status', text: 'Reading your notes…' });

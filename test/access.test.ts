@@ -619,9 +619,9 @@ describe('AI only sees what the person asking can open', () => {
     expect((await t.call(as('Maya'), 'POST', '/api/ai/test')).data).toMatchObject({ ok: false });
     expect((await t.call(as('owner'), 'PUT', '/api/ai/settings', { apiKey: 'sk-ant-test-0000000000000000wxyz' })).status).toBe(200);
 
-    const ask = async (who: string) => {
+    const ask = async (who: string, question = 'What about zebra?') => {
       fake.seen.length = 0;
-      const r = await t.made.app.request('/api/ai/ask', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `oyn_s=${as(who)}` }, body: JSON.stringify({ question: 'What about zebra?' }) });
+      const r = await t.made.app.request('/api/ai/ask', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `oyn_s=${as(who)}` }, body: JSON.stringify({ question }) });
       await r.text();
       return JSON.stringify(fake.seen.map((x) => x.body));
     };
@@ -630,6 +630,13 @@ describe('AI only sees what the person asking can open', () => {
     expect(maya).not.toContain('zebra pay is private');
     expect(maya).not.toContain('Salary bands');
     expect(await ask('owner')).toContain('zebra pay is private');
+    // A search that finds nothing lists the databases, and only the ones she can see.
+    await t.call(as('owner'), 'POST', '/api/pages', { title: 'Severance tracker', kind: 'database' });
+    await t.call(as('owner'), 'POST', '/api/pages', { title: 'Team tasks', section: 'workspace', kind: 'database' });
+    const none = await ask('Maya', 'search for nothingmatches');
+    expect(none).toContain('Team tasks');
+    expect(none).not.toContain('Severance tracker');
+    expect(await ask('owner', 'search for nothingmatches')).toContain('Severance tracker');
     // She can't make AI touch a page she can't open either.
     expect((await t.call(as('Maya'), 'POST', '/api/ai/checkpoint', { pageId: secret })).status).toBe(404);
     t.made.close();

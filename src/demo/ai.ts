@@ -194,6 +194,10 @@ export function demoAiRoutes(app: Hono, store: Store) {
       };
       const { open, run } = askTools(
         {
+          databases: () =>
+            (store.tree() as { id: string; kind: string }[])
+              .filter((p) => p.kind === 'database' && ok(p.id))
+              .map((p) => ({ id: p.id, title: store.row(p.id)!.title || 'Untitled', schema: (store.get(p.id).schema as Column[] | null) ?? [] })),
           search: (q) =>
             (store.search(q, 40) as { id: string; title: string; kind: string; snippet: string }[])
               .filter((h) => ok(h.id))

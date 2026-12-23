@@ -118,6 +118,14 @@ describe('Ask your notes', () => {
     expect(shown).not.toContain('Let me look');
     expect(shown).not.toBe('');
   });
+  it('a search that finds nothing shows the databases with their columns, so a "Close date" can be found', async () => {
+    const db = made.store.create({ title: 'Listings', kind: 'database' });
+    made.store.setSchema(db.id, [{ id: 'title', name: 'Name', type: 'title' }, { id: 'c', name: 'Close date', type: 'date' }, { id: 's', name: 'Stage', type: 'select', options: ['Open', 'Sold'] }]);
+    await lines(await req('POST', '/api/ai/ask', { question: 'search for closing' }));
+    const sent = JSON.stringify(fake.seen.at(-1)!.body.messages);
+    expect(sent).toContain('Listings');
+    expect(sent).toContain('Close date; Stage (Open, Sold)');
+  });
   it('counts and totals cover every row of a big database, and mistakes are explained to Claude', async () => {
     const db = made.store.create({ title: 'Deals', kind: 'database' });
     made.store.setSchema(db.id, [

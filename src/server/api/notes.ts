@@ -131,6 +131,15 @@ export class Notes {
       .map((h) => ({ id: h.id, title: h.title || 'Untitled', kind: h.kind, url: this.url(h.id), snippet: (h.snippet ?? '').replace(/\[\[|\]\]/g, '') }));
   }
 
+  /** Every database that can be seen, with its columns. */
+  databases() {
+    return (this.store.tree() as { id: string; kind: string }[])
+      .filter((p) => p.kind === 'database' && this.canList(p.id))
+      .map((p) => this.store.row(p.id)!)
+      .filter((r) => !r.deleted_at && !(r as PageRow & { template?: number }).template)
+      .map((r) => ({ id: r.id, title: r.title || 'Untitled', schema: this.cols(r) }));
+  }
+
   list(parentId: unknown, limit?: unknown, offset?: unknown) {
     const pid = parentId === undefined || parentId === null || parentId === '' ? null : this.live(parentId).id;
     const all = this.store.children(pid).filter((r) => !(r as PageRow & { template?: number }).template && this.canList(r.id));

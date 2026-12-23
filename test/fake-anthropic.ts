@@ -49,7 +49,7 @@ export function reply(body: any): { text?: string; tools?: { name: string; input
       const longest = (question.match(/\w+/g) ?? []).reverse().sort((a, b) => b.length - a.length)[0] ?? 'notes';
       return { text: loop ? 'Let me look.' : undefined, tools: [{ name: 'search_notes', input: { query: asked ?? longest } }] };
     }
-    const found = [...lastText.matchAll(/^\{"id":"([^"]+)"/gm)].map((m) => m[1]);
+    const found = [...lastText.split('Or look in a database')[0].matchAll(/^\{"id":"([^"]+)"/gm)].map((m) => m[1]);
     if (steps.length === 1 && found.length && has('open_note')) return { tools: found.slice(0, 3).map((id) => ({ name: 'open_note', input: { id } })) };
     const notes = [...all.matchAll(/<note n="(\d+)" title="([^"]*)"/g)].map((m) => `${m[2]} [${m[1]}]`);
     return { text: notes.length ? `From your notes: ${notes.join(', ')}.` : 'Your notes don’t say.' };

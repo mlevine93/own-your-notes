@@ -465,6 +465,7 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
     return ndjson(async (send, signal) => {
       const { open, run } = askTools(
         {
+          databases: () => notes.databases(),
           search: (q) => notes.search(q, 20),
           open: async (id) => {
             const p = await notes.get(id, { rowLimit: 50 });
