@@ -11,6 +11,8 @@ Before 1.0, a minor version (0.2, 0.3...) can include changes that need a step w
   No Docker and no account. It isn't code-signed yet, so Windows and macOS ask first; the download page shows what to click.
 - Desktop app: the Help menu shows the version and opens the download page. The app never checks for updates by itself.
 - Mac app: a downloaded copy is no longer called damaged on Apple Silicon.
+- Typing right after Enter in a new page's title now always lands in the page. On a slow computer the first line's letters
+  could end up in the title.
 - Website: a Download page. The Docker guide is now for servers.
 - Website: Notion Checkup, a free page that counts the blocks in a Notion export and shows what the export leaves out.
   It runs in the browser and uploads nothing.

@@ -89,7 +89,7 @@ try {
   await page.keyboard.type('Last line before closing');
 } catch (e) { screen('error.png'); throw e; }
 await close(browser);
-ok(markdown().includes('Book the cabin') && markdown().includes('Last line before closing'), 'the note is a plain file on disk, last line included');
+ok(markdown().includes('Book the cabin') && markdown().includes('Last line before closing'), 'the note is a plain file on disk, last line included') || console.log(fs.readdirSync(path.join(data, 'markdown')), markdown());
 
 ({ browser, page } = await open());
 await page.locator('.tree a', { hasText: 'Trip to Maine' }).click({ timeout: 60_000 });

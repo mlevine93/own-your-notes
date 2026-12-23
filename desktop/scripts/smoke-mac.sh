@@ -42,16 +42,10 @@ codesign --verify --deep --strict "$APP"; ok $? "signature is whole (a broken on
 codesign -dvv "$APP" 2>&1 | grep -E 'Identifier|Signature|Authority|TeamIdentifier|flags'
 echo "Gatekeeper says: $(spctl --assess --type execute -vv "$APP" 2>&1 | tr '\n' ' ')"
 
-# What someone who downloaded it sees: browsers mark downloads as quarantined.
-xattr -r -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$APP"
-open "$APP" & sleep 15; shot 1-downloaded-first-open.png
-osascript -e 'tell application "System Events" to get name of every process whose visible is true'
-pkill -f "$APP/Contents/MacOS"; killall CoreServicesUIAgent 2>/dev/null; sleep 2
-xattr -r -d com.apple.quarantine "$APP"
-
 open "$APP"
 until_ok "app starts" 60 running
 sleep 8; shot 2-first-run.png
+[ -n "$(osascript -e 'tell application "System Events" to get name of window 1 of (first process whose bundle identifier is "app.ownyournotes.desktop")' 2>&1 | tee /dev/stderr)" ]
 press "Keep notes on this computer"; ok $? "picks Keep notes on this computer"
 until_ok "notes server answers" 60 health
 sleep 6; shot 3-home.png
@@ -71,5 +65,12 @@ sleep 6; shot 5-reopened.png
 sleep 1; quit_app; until_ok "closes again" 40 gone
 rm -rf "$APP"
 [ -f "$DATA/notes.db" ] && grep -q "Last line" "$DATA/markdown/Trip to Maine.md"; ok $? "deleting the app leaves the notes alone"
+
+# What someone who downloaded it sees: browsers mark downloads as quarantined, so macOS asks first.
+# Last, because the open warning keeps the app from starting until someone answers it.
+install_app; xattr -r -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$APP"
+open "$APP" & sleep 12; shot 6-downloaded-first-open.png
+osascript -e 'tell application "System Events" to get {name, value of every static text of every window} of (every process whose name is "CoreServicesUIAgent")'
+health >/dev/null 2>&1 && echo "It opened without a warning" || echo "macOS stopped it and asked"
 [ -s "$DATA/logs/desktop-server.log" ] && tail -20 "$DATA/logs/desktop-server.log"
 exit $FAILS
