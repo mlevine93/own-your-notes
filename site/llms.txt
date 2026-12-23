@@ -1,6 +1,6 @@
 # Own Your Notes
 
-> Own Your Notes is a free, open-source (AGPL-3.0) notes and databases app, a Notion alternative you run on your own computer or server. It keeps every version of every page with no time limit, writes a plain Markdown copy of your notes to your own disk, and imports a Notion workspace from Notion's export file.
+> Own Your Notes is a free notes app for pages, to-dos, lists and plans that you run on your own computer or server. It is open source (AGPL-3.0) and an alternative to Notion. It keeps every version of every page with no time limit, writes a plain Markdown copy of your notes to your own disk, and imports a Notion workspace from Notion's export file.
 
 Facts, as of December 21, 2026:
 
@@ -18,7 +18,7 @@ Facts, as of December 21, 2026:
 
 ## Pages
 
-- [Home](https://ownyournotes.io/): what it is, how it keeps your notes, features, FAQ
+- [Home](https://ownyournotes.io/): what it is, where your notes are kept, how to get it, FAQ
 - [Switch from Notion](https://ownyournotes.io/notion.html): import steps and a sourced feature-by-feature comparison with Notion
 - [Notion Checkup](https://ownyournotes.io/checkup.html): free tool that estimates how many blocks a Notion export has and what the export leaves out, read in the browser with nothing uploaded
 - [Pricing](https://ownyournotes.io/pricing.html): free self-hosting, hosted waitlist, commercial license

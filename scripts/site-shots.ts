@@ -16,8 +16,11 @@ const img = path.resolve('site/img');
 const jpg = (name: string, png: Buffer) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', 'pipe:0', '-q:v', '3', path.join(img, name)], { input: png });
 const browser = await chromium.launch(chromeOptions());
 
+// Name parts to retake only those: npx tsx scripts/site-shots.ts everyday cards
+const want = (part: string) => process.argv.length < 3 || process.argv.slice(2).includes(part);
+
 // 1. Sample notes: history, calendar, phone
-{
+if (want('sample')) {
   const dir = path.join(os.tmpdir(), 'own-your-notes', 'data'); // a tidy path: the Backups screen shows it
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
@@ -61,8 +64,58 @@ const browser = await chromium.launch(chromeOptions());
   await srv.stop();
 }
 
+// 1b. Home page: everyday notes anyone might keep (a trip, house projects, recipes)
+if (want('everyday')) {
+  const dir = tmpDir('shots-everyday');
+  const db = openDb(dir);
+  const s = new Store(db);
+  const t = (text: string) => [{ type: 'text', text, styles: {} }];
+  const head = (x: string) => ({ type: 'heading', props: { level: 2 }, content: t(x), children: [] });
+  const para = (x: string) => ({ type: 'paragraph', content: t(x), children: [] });
+  const todo = (x: string, checked = false) => ({ type: 'checkListItem', props: { checked }, content: t(x), children: [] });
+  const bullet = (x: string) => ({ type: 'bulletListItem', content: t(x), children: [] });
+  const trip = s.create({ title: 'Weekend in Vermont' });
+  const plan = [head('The plan'), bullet('Friday: drive up after work, dinner in town'), bullet('Saturday: hike in the morning, cider in the afternoon'), bullet('Sunday: big breakfast, home by 4')];
+  const pack = head('Pack');
+  const drafts = [
+    [para('Leave early Saturday and skip the traffic?'), ...plan.slice(0, 3)],
+    [...plan, pack, todo('Hiking boots'), todo('Rain jackets')],
+    [...plan, pack, todo('Hiking boots', true), todo('Rain jackets', true), todo('Phone chargers'), todo('Snacks for the drive')],
+  ];
+  let rev = 1;
+  drafts.forEach((content, i) => { const r = s.save(trip.id, { baseRev: rev, content: content as never, clientId: `d${i}` }); if (r.ok) rev = r.rev; });
+  s.setFavorite(trip.id, true);
+  const house = s.create({ title: 'House projects', kind: 'database' });
+  s.setSchema(house.id, [...(s.get(house.id).schema ?? []),
+    { id: 'status', name: 'Status', type: 'select', options: ['To do', 'Doing', 'Done'] },
+    { id: 'room', name: 'Room', type: 'select', options: ['Kitchen', 'Bathroom', 'Outside', 'Bedroom'] }]);
+  for (const [title, status, room] of [['Fix the leaky faucet', 'To do', 'Kitchen'], ['Clean the gutters', 'To do', 'Outside'], ['New shower curtain', 'To do', 'Bathroom'], ['Paint the bedroom', 'Doing', 'Bedroom'], ['Hang the shelves', 'Doing', 'Kitchen'], ['Replace the porch light', 'Done', 'Outside']]) s.create({ parentId: house.id, title, props: { status, room } });
+  s.setViews(house.id, [{ id: 'board', name: 'Board', type: 'board', groupBy: 'status' }, { id: 'table', name: 'Table', type: 'table' }] as never);
+  for (const title of ['Recipes', 'Books to read', 'Gift ideas', 'Work notes']) s.create({ title });
+  db.close();
+  const PORT = port(), base = `http://127.0.0.1:${PORT}`, srv = server(dir, PORT);
+  await srv.ready;
+  const p = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+  const show = async (page: Page, id: string) => { await page.goto(`${base}/p/${id}`); await page.locator('.title-input').waitFor(); await page.waitForTimeout(1200); };
+  await show(p, trip.id);
+  jpg('everyday.jpg', await p.screenshot());
+  await p.getByRole('button', { name: 'History' }).click();
+  await p.locator('.history-list li').nth(1).locator('button').first().click();
+  await p.locator('.history-preview').getByText('Hiking boots').waitFor();
+  await p.waitForTimeout(500);
+  jpg('undo.jpg', await p.screenshot());
+  await show(p, house.id);
+  await p.locator('.lane').first().waitFor();
+  await p.waitForTimeout(500);
+  jpg('lists.jpg', await p.screenshot());
+  const ph = await browser.newPage({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+  await show(ph, trip.id);
+  jpg('everyday-phone.jpg', await ph.screenshot());
+  await srv.stop();
+}
+
 // 2. A real Notion export coming across: picture and hero video
-{
+if (want('import')) {
   const PORT = port(), base = `http://127.0.0.1:${PORT}`, srv = server(tmpDir('site-import'), PORT);
   await srv.ready;
   const frames = tmpDir('site-frames');
@@ -113,7 +166,7 @@ const browser = await chromium.launch(chromeOptions());
 }
 
 // 3. Share images (1200x630), in the site's own heading font
-{
+if (want('cards')) {
   const font = fs.readFileSync('site/fonts/archivo-heading.woff2').toString('base64');
   const card = (h1: string, sub: string, brand: string, extra = '') => `<!doctype html><style>
 @font-face{font-family:H;src:url(data:font/woff2;base64,${font})}
@@ -124,7 +177,7 @@ h1{font:800 78px/1.1 H;margin:auto 0}p{margin:0;color:#5a5448}.bar{height:34px;b
 <div class="b"><span class="l"><i></i><i></i><i></i></span>${brand}</div><h1>${h1}</h1>${extra}<p>${sub}</p>`;
   const p = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   for (const [file, html] of [
-    ['og.png', card("The notes app that<br>can't lose your notes.", 'Open-source Notion alternative. Every version kept forever.', 'Own Your Notes')],
+    ['og.png', card('Your notes, docs and<br>to-dos in one free app.', 'Write it down, plan it out and find it later.', 'Own Your Notes')],
     ['og-checkup.png', card('How many blocks does your Notion have?', 'New free one-person workspaces stop at 5,000. Check yours free, nothing uploaded.', 'Notion Checkup, by Own Your Notes', '<div class="bar"><i></i></div>')],
   ]) {
     await p.setContent(html);

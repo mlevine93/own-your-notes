@@ -1,9 +1,9 @@
 # Own Your Notes
 
-**The notes app that can't lose your notes. Free Notion import.**
+**Your notes, docs and to-dos in one free app.**
 
-Every version of every page kept forever. A plain Markdown copy of everything on your own disk, updated seconds
-after you type. Your Notion workspace, databases included, moved over in one upload. Free to self-host.
+Write it down, plan it out and find it later. Already on Notion? Bring it with you in one upload.
+Free when you run it on your own computer or server. Every page is also a plain Markdown file in a folder you own.
 
 Website: [ownyournotes.io](https://ownyournotes.io). Try it in your browser, no signup: [ownyournotes.io/try](https://ownyournotes.io/try/).
 
@@ -11,20 +11,22 @@ Website: [ownyournotes.io](https://ownyournotes.io). Try it in your browser, no 
 
 ## Why this exists
 
-Notion is good until the day you need something back. Page history stops at 7, 30 or 90 days on the Free, Plus
-and Business plans, and a full export can take up to 30 hours ([Notion pricing](https://www.notion.com/pricing),
-[Notion export help](https://www.notion.com/help/export-your-content)).
+Notion can change the deal, and this fall it did. New one-person free workspaces made since November 23, 2026 stop at
+5,000 blocks, and all Notion AI now runs on credits ([block usage](https://www.notion.com/help/understanding-block-usage),
+[AI pricing](https://www.notion.com/pricing/ai), number and date from [Matthias Frank](https://matthiasfrank.de/en/notion-updates/notion-free-plan-block-limit-for-one-person-workspaces-and-a-file-storage-limit-on-every-plan/)).
+Your notes live on its servers, so you take the new terms or you leave.
 
-Own Your Notes is built the other way around. Keeping your notes safe is the first feature, not a setting:
+Own Your Notes runs on your machine, so nobody can change the terms on you:
 
 | | Notion | Own Your Notes |
 |---|---|---|
-| Page history | 7 / 30 / 90 days on Free / Plus / Business | Every version, forever, with one-click restore |
-| A copy you can read without the app | Manual export | Live `.md` and `.csv` files in a folder you own |
+| Where it runs | Notion's servers | Your computer or server, one container |
+| Block limit | 5,000 on new one-person free workspaces | None |
+| Page history | 7 / 30 / 90 days on Free / Plus / Business ([pricing](https://www.notion.com/pricing)) | Every version, forever, with one-click restore |
+| A copy you can read without the app | Manual export, up to 30 hours ([help](https://www.notion.com/help/export-your-content)) | Live `.md` and `.csv` files in a folder you own |
 | Backups | Export by hand | Daily full backup in your folder (14 days kept), plus one-click export |
 | Deleted a page | Trash keeps it 30 days by default ([help](https://notion.com/help/duplicate-delete-and-restore-content)) | Trash keeps it until you type DELETE, and takes a backup first |
 | Edits while offline | Only recently opened pages, per one long-time user ([review](https://dev.to/onsen/notion-review-2026-honest-opinion-after-3-years-of-daily-use-3322)) | Kept in your browser and synced when you're back |
-| Where it runs | Notion's servers | Your computer or server, one container |
 
 ## Switch from Notion in three steps
 
