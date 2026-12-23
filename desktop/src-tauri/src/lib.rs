@@ -33,6 +33,7 @@ use tauri_plugin_window_state::StateFlags;
 use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder};
 
 pub(crate) const MAIN: &str = "main";
+const DOWNLOAD_PAGE: &str = "https://ownyournotes.io/download.html";
 
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Settings {
@@ -445,6 +446,10 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         ],
     )?;
     let view = Submenu::with_items(app, "View", true, &[&reload, &fullscreen])?;
+    // No automatic updates yet, and the app never checks by itself: this opens the download page.
+    let version = MenuItem::with_id(app, "version", format!("Version {}", app.package_info().version), false, None::<&str>)?;
+    let latest = MenuItem::with_id(app, "latest", "Get the Latest Version…", true, None::<&str>)?;
+    let help = Submenu::with_items(app, "Help", true, &[&latest, &version])?;
     #[cfg(target_os = "macos")]
     {
         let app_menu = Submenu::with_items(
@@ -470,12 +475,12 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             true,
             &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?, &PredefinedMenuItem::close_window(app, None)?],
         )?;
-        Menu::with_items(app, &[&app_menu, &edit, &view, &window])
+        Menu::with_items(app, &[&app_menu, &edit, &view, &window, &help])
     }
     #[cfg(not(target_os = "macos"))]
     {
         let file = Submenu::with_items(app, "File", true, &[&change, &folder, &sep()?, &quit])?;
-        Menu::with_items(app, &[&file, &edit, &view])
+        Menu::with_items(app, &[&file, &edit, &view, &help])
     }
 }
 
@@ -494,6 +499,9 @@ fn on_menu(app: &AppHandle, id: &str) {
         "fullscreen" => {
             let fs = win.is_fullscreen().unwrap_or(false);
             let _ = win.set_fullscreen(!fs);
+        }
+        "latest" => {
+            let _ = tauri_plugin_opener::open_url(DOWNLOAD_PAGE, None::<&str>);
         }
         "quit" => app.exit(0),
         _ => {}

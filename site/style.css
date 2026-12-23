@@ -103,6 +103,7 @@ header nav a.try{color:var(--ink);font-weight:800}
 .how.wide li{display:block}
 .how.wide h3{margin-bottom:6px}
 .how.wide .code{margin-top:10px}
+.how .warn{display:block;width:auto;max-width:min(100%,360px);height:auto;margin-top:14px}
 .how.wide .code pre{margin-bottom:0}
 .how.wide .code+p{margin-top:12px}
 

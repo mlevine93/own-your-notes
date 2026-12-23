@@ -20,7 +20,8 @@ Notes are kept in:
 
 It is a normal data folder (`notes.db`, `markdown/`, `backups/`, `files/`, `imports/`), so everything in
 [SELF-HOSTING.md](SELF-HOSTING.md) about backups applies. **File > Open Data Folder** opens it. The server's log is
-`logs/desktop-server.log` in that folder.
+`logs/desktop-server.log` in that folder. **Help > Get the Latest Version…** opens the download page; the app
+doesn't update itself and never checks on its own.
 
 **Connect to my server.** Type the address of your own server (https). The app checks it answers like an Own
 Your Notes server (`/api/health`) before switching, remembers it, and signs in with your server's own password
@@ -96,7 +97,11 @@ only two packages that can't be bundled (jsdom, better-sqlite3 with just the pre
 
 All three platforms: GitHub, Actions tab, **Desktop apps**, Run workflow. It builds a universal macOS .dmg, a
 Windows installer (.exe, NSIS) and Linux .deb/.rpm/.AppImage, and attaches them to the run. It never publishes a
-release. The installers are unsigned (see `desktop/README.md`).
+release. The installers are not code-signed (see `desktop/README.md`).
+
+After building, the workflow installs each installer on a clean Windows and Mac machine and uses it through the
+real window (`desktop/scripts/smoke-windows.mjs`, `smoke-mac.sh`). Type a tag to also put the installers on a draft
+release, which only people who can edit the repo see. Type an earlier run's number to repeat the tests without rebuilding.
 
 To redo the icons after a logo change: `npm --prefix desktop run icons` (uses Chrome to render the SVG).
 
@@ -120,8 +125,14 @@ widget open. Browser tests: `e2e/quick.spec.ts`.
 Unit tests: `test/exit-with-stdin.test.ts` (server side) and `cargo test` in `desktop/src-tauri` (address
 checks, auto sign-in script, download names, Windows paths).
 
-Not tested: the Quick note widget on Windows and macOS (tray click, Ctrl+Alt+N / Cmd+Option+N, placement above the taskbar), macOS and Windows builds (can't be built in this Linux container; the workflow has not been run),
-the macOS universal `lipo` step, the macOS menu layout, Windows path handling, the .rpm (built, not
+Tested on Windows and macOS (Dec 23, 2026, version 0.1.2) by the workflow's `try` jobs, on clean GitHub machines, through the real
+window: Windows x64, Windows on Arm (the x64 app) and Intel Mac. Install, first run, write a page, close right after typing,
+reopen, install again on top, uninstall. The notes were there after every step. `desktop/scripts/smoke-windows.mjs` and
+`smoke-mac.sh` hold the steps. The same run records the warnings an unsigned app gets: SmartScreen's blue box on Windows and
+"Not Opened" on a Mac. On Windows on Arm the installer asks people to close the app before updating instead of closing it.
+
+Not tested: clicking through Run anyway or Open Anyway to the end (the tests stop at the warning), the Quick note widget on
+Windows and macOS (tray click, Ctrl+Alt+N / Cmd+Option+N, placement above the taskbar), the macOS menu layout, the .rpm (built, not
 installed), the Edit menu on macOS/Windows, reveal-in-folder after a download on a
 desktop with a file manager, servers behind a sign-in proxy on another domain (the app won't follow a redirect
 to another site; it opens it in the browser instead), and HTTP proxies for the server check in remote mode.

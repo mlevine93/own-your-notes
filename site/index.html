@@ -41,14 +41,14 @@
    "url": "https://ownyournotes.io/",
    "description": "Write it down, plan it out and find it later. Free to run on your own computer. Already on Notion? Bring it with you.",
    "applicationCategory": "BusinessApplication",
-   "operatingSystem": "Any: runs in a web browser, with the server on Docker or Node.js",
+   "operatingSystem": "Windows 10 or later, macOS 11 or later, Linux, or a server with Docker or Node.js",
    "isAccessibleForFree": true,
    "license": "https://www.gnu.org/licenses/agpl-3.0.html",
    "offers": {
     "@type": "Offer",
     "price": "0",
     "priceCurrency": "USD",
-    "description": "Free to run on your own computer, every feature"
+    "description": "Free to run on your own computer"
    },
    "author": {
     "@type": "Person",
@@ -78,7 +78,7 @@
      "name": "Is it really free?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Yes, when you run it on your own computer. You get every feature. Later this will also come as a version we run for you, for $8 a month."
+      "text": "Yes, when you run it on your own computer. Later this will also come as a version we run for you, for $8 a month."
      }
     },
     {
@@ -86,7 +86,7 @@
      "name": "Do I need to be technical?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "A little, for now. Setting it up means installing a free program called Docker and pasting one command. If you'd rather skip that, join the waitlist and we'll run it for you when that opens."
+      "text": "No. Download it, open it and start writing. The app is new, so your computer will ask if you trust it the first time. The download page shows what to click."
      }
     },
     {
@@ -118,7 +118,7 @@
      "name": "Can other people use it with me?",
      "acceptedAnswer": {
       "@type": "Answer",
-      "text": "Yes. Invite people, choose who can see or edit each page, and write on the same page at the same time."
+      "text": "Yes, if you run it on a server, where you can invite people, choose who sees each page and write together. The Windows and Mac download is for one computer."
      }
     }
    ]
@@ -131,14 +131,14 @@
 <a class="skip" href="#main">Skip to content</a>
 <header><div class="wrap">
   <a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>Own Your Notes</a>
-  <nav aria-label="Main"><a class="try" href="try/">Try it</a><a href="pricing.html">Pricing</a><a href="notion.html">From Notion</a><a href="self-host.html">Set it up</a></nav>
+  <nav aria-label="Main"><a class="try" href="try/">Try it</a><a href="pricing.html">Pricing</a><a href="notion.html">From Notion</a><a href="download.html">Download</a></nav>
 </div></header>
 <main id="main">
 <section class="hero"><div class="wrap">
   <h1>Your notes, docs and <span class="nb">to-dos</span> in one free app.</h1>
   <div class="hero-row">
     <p class="lede">Write it down, plan it out and find it later. Already on Notion? Bring it with you.</p>
-    <div class="btns"><a class="btn main" href="try/">Try it now, no signup</a><a class="more" href="#pricing">Get the app</a></div>
+    <div class="btns"><a class="btn main" href="try/">Try it now, no signup</a><a class="more" href="download.html">Download for Windows or Mac</a></div>
   </div>
   <p class="trust">Free when you run it on your own computer. Want us to run it for you? That's coming, at $8 a month.</p>
   <figure class="stage gold hero-shot"><picture><source media="(max-width:720px)" srcset="img/phone.jpg" width="780" height="1560"><img src="img/hero.jpg" alt="A page called Weekend in Vermont, with a plan for each day and a packing checklist" width="2160" height="1280"></picture></figure>
@@ -161,9 +161,9 @@
   </div>
   <ul class="also">
     <li><strong>Keep your notes on your computer.</strong>They sit in one folder as plain files you can open without this app.</li>
-    <li><strong>Share it.</strong>Invite people, leave comments and write on the same page together.</li>
-    <li><strong>Keep writing offline.</strong>Your edits are saved in the browser and catch up when you're back online.</li>
-    <li><strong>Use it on your phone.</strong>Open it in your phone's browser. Your pages, lists and search are all there.</li>
+    <li><strong>Share it.</strong><span>Put it on a <a href="self-host.html">server</a> to invite people and write on the same page together.</span></li>
+    <li><strong>Keep writing offline.</strong>The download works with no internet at all.</li>
+    <li><strong>Use it on your phone.</strong><span>From a <a href="self-host.html">server</a>, it opens in your phone's browser with your pages, lists and search.</span></li>
     <li><strong>Ask your notes a question.</strong>Add your own Claude key to turn on the AI, or leave it off.</li>
     <li><strong>Not there yet.</strong><span>Phone apps from the app store and meeting recording. <a href="notion.html#missing">Full list</a></span></li>
   </ul>
@@ -172,7 +172,7 @@
 <section id="pricing"><div class="wrap">
   <h2>Two ways to get it</h2>
   <div class="plans-list">
-    <div class="plan"><h3>On your own computer</h3><div class="big">Free</div><div><p>Every feature. Setup takes about five minutes once you have Docker, a free program that runs it.</p></div><a class="btn main" href="self-host.html">Set it up</a></div>
+    <div class="plan"><h3>On your own computer</h3><div class="big">Free</div><div><p>Download it for Windows or Mac and start writing. No account, and nothing else to install.</p></div><a class="btn main" href="download.html">Download</a></div>
     <div class="plan"><h3>We run it for you, coming soon</h3><div class="big">$8<small>/month</small></div><div><p>Nothing to set up. Per person, with backups and AI included. Launch week: <a href="pricing.html#lifetime">$99 once, for life</a>.</p></div><a class="btn" href="#waitlist">Join the waitlist</a></div>
   </div>
 </div></section>
@@ -212,17 +212,17 @@
 <section id="faq"><div class="wrap">
   <h2>Before you start</h2>
   <div class="qa"><h3>What is Own Your Notes?</h3><p>A free notes app for pages, to-dos, lists and plans. You run it on your own computer, so your notes stay with you. It works a lot like Notion, and the code is public for anyone to read.</p></div>
-  <div class="qa"><h3>Is it really free?</h3><p>Yes, when you run it on your own computer. You get every feature. Later this will also come as a version we run for you, for $8 a month.</p></div>
-  <div class="qa"><h3>Do I need to be technical?</h3><p>A little, for now. Setting it up means installing a free program called Docker and pasting one command. If you'd rather skip that, join the waitlist and we'll run it for you when that opens.</p></div>
+  <div class="qa"><h3>Is it really free?</h3><p>Yes, when you run it on your own computer. Later this will also come as a version we run for you, for $8 a month.</p></div>
+  <div class="qa"><h3>Do I need to be technical?</h3><p>No. Download it, open it and start writing. The app is new, so your computer will ask if you trust it the first time. The download page shows what to click.</p></div>
   <div class="qa"><h3>Is there a limit on how much I can write?</h3><p>No. There's no cap on pages or notes. It holds as much as your computer does.</p></div>
   <div class="qa"><h3>What happens to my notes if you stop working on this?</h3><p>You keep them. Every page is also saved as a plain text file you can open without this app.</p></div>
   <div class="qa"><h3>Can I bring my notes from Notion?</h3><p>Yes. Pages, databases, images and files come over in one upload. A few things don't, like comments, and the app lists anything that needs a look.</p></div>
-  <div class="qa"><h3>Can other people use it with me?</h3><p>Yes. Invite people, choose who can see or edit each page, and write on the same page at the same time.</p></div>
+  <div class="qa"><h3>Can other people use it with me?</h3><p>Yes, if you run it on a server, where you can invite people, choose who sees each page and write together. The Windows and Mac download is for one computer.</p></div>
 </div></section>
 
 <section class="cta"><div class="wrap">
   <h2>Write your first note.</h2>
-  <div class="btns"><a class="btn main" href="try/">Try it now, no signup</a><a class="more" href="self-host.html">Set it up on your computer</a></div>
+  <div class="btns"><a class="btn main" href="try/">Try it now, no signup</a><a class="more" href="download.html">Download for Windows or Mac</a></div>
 </div></section>
 </main>
 <script>
@@ -242,7 +242,7 @@ document.querySelectorAll('form[data-waitlist]').forEach((f) => f.addEventListen
 </script>
 <footer><div class="wrap">
   <p>Made by Mack Levine. <a href="https://macklevine.co">Get in touch</a></p>
-  <p><a href="pricing.html">Pricing</a><a href="self-host.html">Set it up</a><a href="notion.html">From Notion</a><a href="compare.html">Compare</a><a href="checkup.html">Notion Checkup</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a><a href="https://ownyouremail.io">Own Your Email</a></p>
+  <p><a href="pricing.html">Pricing</a><a href="download.html">Download</a><a href="self-host.html">Run it on a server</a><a href="notion.html">From Notion</a><a href="compare.html">Compare</a><a href="checkup.html">Notion Checkup</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a><a href="https://ownyouremail.io">Own Your Email</a></p>
 </div></footer>
 </body>
 </html>
