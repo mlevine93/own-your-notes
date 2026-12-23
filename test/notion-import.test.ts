@@ -243,6 +243,28 @@ describe('import helpers', () => {
     expect(inferType(['a, b', 'c', 'a, b', 'c'])).toBe('text');
     expect(inferType(['one-off note', 'another'])).toBe('text');
   });
+  it('a column is numbers only if no value would lose digits', () => {
+    for (const v of [['02139', '10001'], ['1234567890123456789', '1234567890123456788'], ['0617555123'], ['1.10', '1.1'], ['1.9', '1.10', '2.0.1'], ['1,2', '3,4'], ['02139.50']])
+      expect(inferType(v)).toBe('text');
+    for (const v of [['0', '-3', '0.5'], ['1,234,567.8', '12'], ['12.50', '9.00', '1,250.75', '-3.10', '100'], ['0.00', '100.00'], ['']])
+      expect(inferType(v)).toBe(v[0] ? 'number' : 'text');
+  });
+  it('zip codes and long ids arrive with every digit', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-digits-'));
+    fs.writeFileSync(path.join(root, 'Parcels 0123456789abcdef0123456789abcdef.csv'), 'Name,Zip,Parcel,Units\nA,02139,1234567890123456789,"1,200"\nB,10001,1234567890123456788,40\n');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oyn-digits-data-'));
+    const sql = openDb(dir);
+    const s = new Store(sql);
+    try {
+      await importNotionFolder(s, new Files(sql, dir), root);
+      const db = (s.tree() as any[]).find((x) => x.kind === 'database')!;
+      const rows = s.database(db.id).rows as { props: Record<string, unknown> }[];
+      expect(rows.map((r) => [r.props.c1, r.props.c2, r.props.c3])).toEqual([['02139', '1234567890123456789', 1200], ['10001', '1234567890123456788', 40]]);
+    } finally {
+      sql.close();
+      for (const d of [root, dir]) fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
   it('parses CSV with quotes, newlines and BOM', () => {
     expect(parseCsv('﻿a,b\r\n"x, y","line1\nline2"\r\n"he said ""hi""",\r\n')).toEqual([
       ['a', 'b'],

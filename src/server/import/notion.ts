@@ -130,11 +130,25 @@ export function parseNotionDateOrRange(v: string): string | null {
   return end ? `${start}/${end}` : null;
 }
 
+const GROUPED = /^-?\d{1,3}(,\d{3})+(\.\d+)?$/; // 1,000 or 1,234,567.8
+/**
+ * Numbers only if no value would lose anything. Zip codes (02139), long ids and phone numbers would lose
+ * digits, so a column with any of those stays text. Zeros at the end of a decimal (12.50) don't change the
+ * value, so prices are numbers, as long as every decimal in the column is written to the same length:
+ * in a column with both 1.1 and 1.10 (versions), those would become the same number.
+ */
+export function areNumbers(values: string[]): boolean {
+  const bare = values.map((s) => (GROUPED.test(s) ? s.replace(/,/g, '') : s));
+  if (!bare.every((s) => /^-?\d+(\.\d+)?$/.test(s))) return false;
+  const places = new Set(bare.filter((s) => s.includes('.')).map((s) => s.split('.')[1].length));
+  return bare.every((s) => String(Number(s)) === (places.size === 1 && s.includes('.') ? s.replace(/\.?0+$/, '') : s));
+}
+
 export function inferType(values: string[]): ColumnType {
   const v = values.map((x) => x.trim()).filter(Boolean);
   if (!v.length) return 'text';
   if (v.every((x) => x === 'Yes' || x === 'No')) return 'checkbox';
-  if (v.every((x) => /^-?\d+(\.\d+)?$/.test(x.replace(/,/g, '')) && x.length < 20)) return 'number';
+  if (areNumbers(v)) return 'number';
   if (v.every((x) => parseNotionDateOrRange(x) !== null)) return 'date';
   if (v.every((x) => /^https?:\/\/\S+$/.test(x))) return 'url';
   const distinct = new Set(v);

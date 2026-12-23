@@ -140,6 +140,76 @@ test('Ask AI on selected text: fix spelling, then replace the selection; kept af
   expect(revs.some((r) => JSON.stringify(r).includes('teh plan'))).toBe(true);
 });
 
+test('Ask AI on one word, then on the whole line: the reminder and the colors stay', async ({ page }) => {
+  const at = Date.now() + 86_400_000;
+  const p = await create(page, {
+    title: 'Rent call',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'teh call ', styles: { textColor: 'red' } },
+          { type: 'datemention', props: { date: new Date(at).toISOString().slice(0, 10), time: '09:00', remind: true, at, by: '', rid: 'ai-keep' } },
+          { type: 'text', text: ' about teh rent', styles: {} },
+        ],
+        children: [],
+      },
+      para('teh next line'),
+    ],
+  });
+  await page.goto(`/p/${p.id}`);
+  const dlg = page.getByRole('dialog', { name: 'Ask AI' });
+  const fix = async (sent: string) => {
+    await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
+    await dlg.getByRole('button', { name: 'Fix spelling and grammar' }).click();
+    await expect(dlg.locator('.ai-out')).toContainText(sent, { timeout: 15_000 });
+    await dlg.getByRole('button', { name: 'Replace selection' }).click();
+    await expect(dlg).toHaveCount(0);
+  };
+  const line = editor(page).locator('p').first();
+  const saved = async () => (await (await page.request.get(`/api/pages/${p.id}`)).json()).content as { content: { type: string; text?: string; styles?: object; props?: object }[] }[];
+
+  await line.getByText('teh call').dblclick({ position: { x: 5, y: 8 } });
+  await fix('the');
+  await expect(line).toContainText('the call');
+  await expect(line).toContainText('about teh rent'); // not selected, not touched
+  await expect(line.locator('[data-inline-content-type="datemention"]')).toHaveCount(1);
+
+  await line.getByText('about teh rent').click();
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Shift+End');
+  await fix('about the rent');
+  await expect(line).toContainText('about the rent');
+  await expect.poll(async () => JSON.stringify(await saved()), { timeout: 10_000 }).toContain('about the rent');
+  const [first, second] = await saved();
+  expect(first.content[0]).toMatchObject({ text: 'the call ', styles: { textColor: 'red' } });
+  expect(first.content[1]).toMatchObject({ type: 'datemention', props: { remind: true, at, rid: 'ai-keep' } });
+  expect(JSON.stringify(second)).toContain('teh next line');
+});
+
+test('Ask AI turns two lines into a list: only those lines go, and their reminder stays', async ({ page }) => {
+  const at = Date.now() + 86_400_000;
+  const p = await create(page, {
+    title: 'Two lines',
+    content: [
+      para('Line one'),
+      { type: 'paragraph', content: [{ type: 'text', text: 'Line two ', styles: {} }, { type: 'datemention', props: { date: new Date(at).toISOString().slice(0, 10), time: '09:00', remind: true, at, by: '', rid: 'ai-list' } }], children: [] },
+      para('Line three'),
+    ],
+  });
+  await page.goto(`/p/${p.id}`);
+  await editor(page).getByText('Line one').click({ position: { x: 1, y: 8 } }); // before the first letter
+  await page.keyboard.press('Shift+ArrowDown');
+  await page.keyboard.press('Shift+End');
+  await page.getByRole('button', { name: 'Ask AI', exact: true }).click();
+  const dlg = page.getByRole('dialog', { name: 'Ask AI' });
+  await dlg.getByRole('button', { name: 'Summarize', exact: true }).click();
+  await expect(dlg.locator('.ai-out')).toContainText('Short summary of', { timeout: 15_000 });
+  await dlg.getByRole('button', { name: 'Replace selection' }).click();
+  const shape = async () => ((await (await page.request.get(`/api/pages/${p.id}`)).json()).content as { type: string; content: { type: string; text?: string }[] }[]).map((b) => `${b.type}: ${b.content.map((c) => c.text ?? c.type).join('')}`).filter((x) => x !== 'paragraph: ');
+  await expect.poll(shape, { timeout: 10_000 }).toEqual(['bulletListItem: Short summary of Line one', 'paragraph: datemention', 'paragraph: Line three']);
+});
+
 test('/ Ask AI on the page: summarize and insert below, or discard', async ({ page }) => {
   const p = await create(page, { title: 'Call notes', content: [para('Seller wants to close by March'), para('Needs rent roll')] });
   await page.goto(`/p/${p.id}`);
