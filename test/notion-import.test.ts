@@ -243,10 +243,10 @@ describe('import helpers', () => {
     expect(inferType(['a, b', 'c', 'a, b', 'c'])).toBe('text');
     expect(inferType(['one-off note', 'another'])).toBe('text');
   });
-  it('a column is numbers only if every value reads back exactly as written', () => {
-    for (const v of [['02139', '10001'], ['1234567890123456789', '1234567890123456788'], ['0617555123'], ['1.10', '1.1'], ['1,2', '3,4']])
+  it('a column is numbers only if no value would lose digits', () => {
+    for (const v of [['02139', '10001'], ['1234567890123456789', '1234567890123456788'], ['0617555123'], ['1.10', '1.1'], ['1.9', '1.10', '2.0.1'], ['1,2', '3,4'], ['02139.50']])
       expect(inferType(v)).toBe('text');
-    for (const v of [['0', '-3', '0.5'], ['1,234,567.8', '12'], ['']])
+    for (const v of [['0', '-3', '0.5'], ['1,234,567.8', '12'], ['12.50', '9.00', '1,250.75', '-3.10', '100'], ['0.00', '100.00'], ['']])
       expect(inferType(v)).toBe(v[0] ? 'number' : 'text');
   });
   it('zip codes and long ids arrive with every digit', async () => {
