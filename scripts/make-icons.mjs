@@ -1,6 +1,6 @@
 // Renders the app icons (PNG) from src/web/public/favicon.svg with Chrome. Run after changing the logo:
 //   node scripts/make-icons.mjs
-// "any" icons keep the rounded tile; maskable and Apple icons fill the square with the brand teal
+// "any" icons keep the rounded tile; maskable and Apple icons fill the square with the brand red
 // (Android and iOS cut their own shape) and keep the marks inside the 80% safe zone.
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ fs.mkdirSync(dir, { recursive: true });
 const svg = fs.readFileSync('src/web/public/favicon.svg', 'utf8');
 const marks = svg.match(/<rect x="6"[\s\S]*<\/svg>/)[0].replace('</svg>', '');
 // Full-bleed square: same marks, scaled down a little around the centre so they sit well inside the safe zone.
-const full = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 26"><rect width="26" height="26" fill="#006778"/><g transform="translate(13 13) scale(0.82) translate(-13 -13)">${marks}</g></svg>`;
+const full = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 26 26"><rect width="26" height="26" fill="#aa0000"/><g transform="translate(13 13) scale(0.82) translate(-13 -13)">${marks}</g></svg>`;
 
 const icons = [
   ['icon-192.png', 192, svg, true],

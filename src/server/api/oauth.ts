@@ -177,7 +177,7 @@ async function readBody(c: Context): Promise<Record<string, string>> {
 const CSS = `*{box-sizing:border-box}
 body{margin:0;background:#fff;color:#111;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{max-width:420px;margin:0 auto;padding:32px 20px 48px}
-.logo{color:#006778;font-weight:700;font-size:18px;margin:0 0 28px}
+.logo{color:#a00;font-weight:700;font-size:18px;margin:0 0 28px}
 h1{font-size:22px;line-height:1.3;margin:0 0 12px}
 p{margin:0 0 12px}
 .box{border:1px solid #ddd;border-radius:8px;padding:14px 16px;margin:16px 0}
@@ -185,13 +185,13 @@ p{margin:0 0 12px}
 .warn{border:1px solid #111;border-radius:8px;padding:10px 12px;margin:12px 0}
 .can{margin:0 0 6px;font-weight:600}
 .check{display:flex;gap:10px;align-items:flex-start;margin-top:12px}
-.check input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:#006778}
+.check input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:#755b1c}
 label.pw{display:block;font-weight:600;margin:16px 0 6px}
 input[type=password]{width:100%;font:inherit;padding:10px 12px;border:1px solid #111;border-radius:6px}
 .error{border:1px solid #111;border-radius:8px;padding:10px 12px;margin:12px 0;font-weight:600}
 .buttons{display:flex;gap:10px;margin-top:20px}
 button{flex:1;font:inherit;font-weight:600;padding:12px;border-radius:6px;border:1px solid #111;background:#fff;color:#111;cursor:pointer}
-button.primary{background:#ff7849}
+button.primary{background:#a00;color:#fff}
 .small{font-size:14px;color:#555;margin-top:20px}`;
 
 function pageHtml(title: string, body: string) {

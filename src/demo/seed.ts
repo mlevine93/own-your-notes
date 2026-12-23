@@ -9,7 +9,7 @@ const todo = (text: string, checked = false): Block => ({ type: 'checkListItem',
 const bullet = (text: string): Block => ({ type: 'bulletListItem', content: [t(text)], children: [] });
 
 export function seed(store: Store) {
-  const welcome = store.create({ title: 'Start here', cover: 'color:teal' });
+  const welcome = store.create({ title: 'Start here', cover: 'color:sand' });
   const plan = store.create({ title: 'Q1 plan' });
   store.setFavorite(plan.id, true);
   const mention = (pageId: string, title: string) => ({ type: 'mention', props: { pageId, title } });

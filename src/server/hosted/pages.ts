@@ -3,7 +3,7 @@
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 
 const CSS = `
-:root { --ink:#101820; --ink-2:#5a5448; --line:#ddd8cc; --canvas:#f7f5ef; --surface:#fff; --accent:#ff7849; --accent-dark:#f0612f; --bad:#b42318; --focus:#006778; --radius:14px;
+:root { --ink:#101820; --ink-2:#5a5448; --line:#ddd8cc; --canvas:#f7f5ef; --surface:#fff; --accent:#aa0000; --accent-dark:#870000; --bad:#b83a00; --focus:#755b1c; --radius:14px;
   --font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--canvas); color:var(--ink); font:17px/1.6 var(--font); -webkit-font-smoothing:antialiased; }
@@ -22,10 +22,10 @@ input { width:100%; font:inherit; padding:11px 12px; border:1px solid #8f8a7d; b
 .hint { font-size:14px; color:var(--ink-2); margin-top:6px; min-height:1.4em; } .hint.bad, .error { color:var(--bad); }
 .plans { display:flex; gap:10px; } .plans label { flex:1; font-weight:600; border:1px solid var(--line); border-radius:10px; padding:10px 12px; cursor:pointer; }
 .plans input { width:auto; margin-right:8px; }
-.btn { display:inline-block; width:100%; background:var(--accent); color:var(--ink); font:800 18px var(--font); text-decoration:none; text-align:center; padding:14px 24px; border:2px solid var(--ink); border-radius:12px; cursor:pointer; }
+.btn { display:inline-block; width:100%; background:var(--accent); color:#fff; font:800 18px var(--font); text-decoration:none; text-align:center; padding:14px 24px; border:2px solid var(--ink); border-radius:12px; cursor:pointer; }
 .btn:hover { background:var(--accent-dark); } .btn[disabled] { opacity:.6; cursor:wait; }
 .mark { display:inline-flex; align-items:center; gap:10px; font-weight:800; font-size:18px; margin-bottom:36px; text-decoration:none; }
-.mark i { width:26px; height:26px; border-radius:7px; background:#006778; border:1px solid var(--ink); display:inline-block; }
+.mark i { width:26px; height:26px; border-radius:7px; background:#aa0000; border:1px solid var(--ink); display:inline-block; }
 `;
 
 const shell = (title: string, body: string, script = '') => `<!doctype html>

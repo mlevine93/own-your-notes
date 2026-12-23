@@ -118,9 +118,9 @@ const browser = await chromium.launch(chromeOptions());
   const card = (h1: string, sub: string, brand: string, extra = '') => `<!doctype html><style>
 @font-face{font-family:H;src:url(data:font/woff2;base64,${font})}
 body{margin:0;width:1200px;height:630px;box-sizing:border-box;border:2px solid #101820;background:#f7f5ef;color:#101820;padding:60px 70px;font:500 31px/1.4 "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
-.b{display:flex;align-items:center;gap:18px;font-weight:800;font-size:34px}.l{width:52px;height:52px;box-sizing:border-box;border-radius:14px;background:#006778;border:2px solid #101820;display:grid;align-content:center;gap:5px;padding:0 9px}
-.l i{height:6px;border-radius:3px;background:#fff}.l i:nth-child(2){background:#ff7849}.l i:nth-child(3){width:70%}
-h1{font:800 78px/1.1 H;margin:auto 0}p{margin:0;color:#5a5448}.bar{height:34px;border:3px solid #101820;background:#e2f0f1;margin-bottom:26px}.bar i{display:block;height:100%;width:61%;background:#ff7849;border-right:3px solid #101820}</style>
+.b{display:flex;align-items:center;gap:18px;font-weight:800;font-size:34px}.l{width:52px;height:52px;box-sizing:border-box;border-radius:14px;background:#aa0000;border:2px solid #101820;display:grid;align-content:center;gap:5px;padding:0 9px}
+.l i{height:6px;border-radius:3px;background:#fff}.l i:nth-child(2){background:#b3995d}.l i:nth-child(3){width:70%}
+h1{font:800 78px/1.1 H;margin:auto 0}p{margin:0;color:#5a5448}.bar{height:34px;border:3px solid #101820;background:#f1e9d6;margin-bottom:26px}.bar i{display:block;height:100%;width:61%;background:#aa0000;border-right:3px solid #101820}</style>
 <div class="b"><span class="l"><i></i><i></i><i></i></span>${brand}</div><h1>${h1}</h1>${extra}<p>${sub}</p>`;
   const p = await browser.newPage({ viewport: { width: 1200, height: 630 } });
   for (const [file, html] of [
