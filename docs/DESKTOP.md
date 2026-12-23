@@ -125,8 +125,14 @@ widget open. Browser tests: `e2e/quick.spec.ts`.
 Unit tests: `test/exit-with-stdin.test.ts` (server side) and `cargo test` in `desktop/src-tauri` (address
 checks, auto sign-in script, download names, Windows paths).
 
-Not tested: the Quick note widget on Windows and macOS (tray click, Ctrl+Alt+N / Cmd+Option+N, placement above the taskbar), macOS and Windows builds (can't be built in this Linux container; the workflow has not been run),
-the macOS universal `lipo` step, the macOS menu layout, Windows path handling, the .rpm (built, not
+Tested on Windows and macOS (Dec 23, 2026, version 0.1.2) by the workflow's `try` jobs, on clean GitHub machines, through the real
+window: Windows x64, Windows on Arm (the x64 app) and Intel Mac. Install, first run, write a page, close right after typing,
+reopen, install again on top, uninstall. The notes were there after every step. `desktop/scripts/smoke-windows.mjs` and
+`smoke-mac.sh` hold the steps. The same run records the warnings an unsigned app gets: SmartScreen's blue box on Windows and
+"Not Opened" on a Mac. On Windows on Arm the installer asks people to close the app before updating instead of closing it.
+
+Not tested: clicking through Run anyway or Open Anyway to the end (the tests stop at the warning), the Quick note widget on
+Windows and macOS (tray click, Ctrl+Alt+N / Cmd+Option+N, placement above the taskbar), the macOS menu layout, the .rpm (built, not
 installed), the Edit menu on macOS/Windows, reveal-in-folder after a download on a
 desktop with a file manager, servers behind a sign-in proxy on another domain (the app won't follow a redirect
 to another site; it opens it in the browser instead), and HTTP proxies for the server check in remote mode.
