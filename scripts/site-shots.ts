@@ -1,8 +1,9 @@
-// Retakes the website's pictures from the real app: site/img history, phone, calendar, import (jpg), the hero
+// Retakes the website's pictures from the real app: site/img history, phone, calendar, board, backups, page, import (jpg), the hero
 // video with its poster, and the two share images. Run after a look change: npm run build && npx tsx scripts/site-shots.ts
 // Needs ffmpeg. Notes shown are the demo's sample pages and the public Notion export in test/fixtures.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { chromium, type Page } from '@playwright/test';
 import { openDb } from '../src/server/db';
@@ -17,7 +18,9 @@ const browser = await chromium.launch(chromeOptions());
 
 // 1. Sample notes: history, calendar, phone
 {
-  const dir = tmpDir('site-seed');
+  const dir = path.join(os.tmpdir(), 'own-your-notes', 'data'); // a tidy path: the Backups screen shows it
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
   const db = openDb(dir);
   seed(new Store(db));
   db.close();
@@ -38,6 +41,20 @@ const browser = await chromium.launch(chromeOptions());
   await p.mouse.wheel(0, 330);
   await p.waitForTimeout(700);
   jpg('calendar.jpg', await p.screenshot());
+  await p.getByRole('tab', { name: 'Board' }).click();
+  await p.locator('.lane').first().waitFor();
+  await p.waitForTimeout(700);
+  jpg('board.jpg', await p.screenshot());
+  await p.goto(base + '/safety');
+  await p.locator('.rule-list').waitFor();
+  await p.waitForTimeout(500);
+  jpg('backups.jpg', await p.screenshot());
+  // Open source page: one page as the app shows it, next to the .md file the app wrote for it.
+  await p.setViewportSize({ width: 820 + 1, height: 760 });
+  await open(p, 'Q1 plan');
+  await p.mouse.move(5, 5);
+  jpg('page.jpg', await p.locator('.doc').screenshot());
+  console.log(fs.readFileSync(path.join(dir, 'markdown', 'Q1 plan.md'), 'utf8'));
   const ph = await browser.newPage({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   await open(ph, 'Q1 plan');
   jpg('phone.jpg', await ph.screenshot());

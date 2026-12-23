@@ -1118,7 +1118,7 @@ export function ColumnEditor({ col, tree, dbId, isNew, onSave, onRemove, onClose
         <div className="row-btns">
           <button type="submit" className="btn-primary" disabled={blocked}>Save</button>
           <button type="button" className="btn-secondary" onClick={onClose}>Cancel</button>
-          {onFill && !isNew && FILLABLE.includes(col.type) && <button type="button" className="btn-secondary" onClick={() => onFill(col)}>✦ Fill with AI</button>}
+          {onFill && !isNew && FILLABLE.includes(col.type) && <button type="button" className="btn-secondary" onClick={() => onFill(col)}>Fill with AI</button>}
           {!isNew && col.type !== 'title' && <button type="button" className="btn-quiet danger" onClick={() => onRemove(col)}>Hide column</button>}
         </div>
       </form>

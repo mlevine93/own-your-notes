@@ -25,7 +25,7 @@ test('@ inserts a date or a reminder; a date can become a reminder; the server l
   const item = page.locator('.bn-suggestion-menu-item', { hasText: 'Remind me Tomorrow 10:00 AM' });
   await expect(item).toBeVisible();
   await page.keyboard.press('Enter');
-  await expect(editor(page).locator('.date-mention.reminder')).toHaveText('⏰ Tomorrow 10:00 AM');
+  await expect(editor(page).locator('.date-mention.reminder')).toHaveText('Tomorrow 10:00 AM');
   await waitSaved(page);
 
   const list = async () => (await (await page.request.get(`/api/pages/${id}/reminders`)).json()) as { at: number; label: string }[];

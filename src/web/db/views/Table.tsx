@@ -10,6 +10,7 @@ import { useRowLimit, firstRows, MoreRows } from '../MoreRows';
 import '../toolbar.css';
 import { askToOpenThread } from '../../Comments';
 import { useOthersCells } from '../../follow';
+import { CommentIcon } from '../../icons';
 
 /* ---------- table ---------- */
 
@@ -291,7 +292,7 @@ function CellComment({ rowId, c, what }: { rowId: string; c?: { n: number; first
         open(e, rowId);
       }}
     >
-      💬 {c.n}
+      <CommentIcon /> {c.n}
     </a>
   );
 }

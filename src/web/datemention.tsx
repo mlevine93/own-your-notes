@@ -6,6 +6,7 @@ import { createReactInlineContentSpec } from '@blocknote/react';
 import { dateMentionConfig, reminderAt, whenText, type When } from '../shared/when';
 import { getSessionMe } from './presence';
 import { uuid } from './uuid';
+import { ClockIcon } from './icons';
 
 export type DateProps = { date: string; time: string; remind: boolean; at: number; by: string; rid: string };
 
@@ -87,7 +88,7 @@ function DateChip({ p, onChange }: { p: DateProps; onChange: (p: DateProps) => v
         }}
         onClick={() => setEditing(true)}
       >
-        {p.remind ? '⏰ ' : '@'}
+        {p.remind ? <ClockIcon /> : '@'}
         {text}
       </button>
       {editing && (

@@ -235,7 +235,7 @@ h1 { font-weight: 850; font-size: clamp(30px, 6vw, 42px); line-height: 1.12; mar
 .content li[data-checked] { list-style: none; display: flex; gap: 8px; align-items: baseline; margin-left: -24px; }
 .content li[data-checked="true"] > p { color: var(--ink-2); text-decoration: line-through; }
 .content input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--teal); margin: 0; }
-.content blockquote { margin: 10px 0; padding: 4px 16px; border-left: 3px solid var(--accent); color: var(--ink); }
+.content blockquote { margin: 10px 0; padding: 4px 16px; border-left: 1px solid var(--ink); color: var(--ink); }
 .content blockquote[data-callout] { border: 1px solid var(--line); border-radius: 12px; background: var(--callout); padding: 12px 14px; }
 .content pre { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow-x: auto; font-size: 14px; line-height: 1.5; }
 .content code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }

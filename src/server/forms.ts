@@ -190,7 +190,7 @@ export const FORM_CSS = `
 .form-help, .form-desc { color: var(--ink-2); margin: 0; }
 .form-err { color: #c62828; margin: 0; }
 .form-req { color: #c62828; }
-.form button { justify-self: start; font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 999px; border: 1px solid var(--ink); background: var(--accent); color: #101820; cursor: pointer; }
+.form button { justify-self: start; font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 12px; border: 1px solid var(--ink); background: var(--accent); color: #101820; cursor: pointer; }
 .form-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .form-foot { color: var(--ink-2); font-size: 13px; margin-top: 40px; }
 `;

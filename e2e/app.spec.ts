@@ -25,7 +25,7 @@ const openSettings = async (page: Page) => {
 
 test('write a page; it survives a reload and appears as a Markdown file', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: /Your notes/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Write a page, or bring your Notion over' })).toBeVisible();
   await shot(page, '01-empty-home.png');
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Deal pipeline');
@@ -1430,7 +1430,7 @@ test('~text~ strikes through, + links a page, Esc selects a block for Backspace 
 test('home says what this is and gives three first steps; the welcome can be hidden', async ({ page }) => {
   await page.goto('/');
   const welcome = page.locator('.welcome');
-  await expect(welcome.getByRole('heading', { level: 1 })).toHaveText('Your notes, yours.');
+  await expect(welcome.getByRole('heading', { level: 1 })).toHaveText('Write a page, or bring your Notion over');
   await expect(welcome).toContainText('Pages and databases like Notion');
   await expect(welcome.getByRole('heading', { level: 3 })).toHaveText(['Write a page', 'Try a database', 'Bring your Notion over']);
   await expect(page.getByRole('heading', { name: 'Recently edited' })).toBeVisible();

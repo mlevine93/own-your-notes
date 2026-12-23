@@ -16,6 +16,7 @@ import { keepAll, keepTree, keptTree, unreachable } from './offline';
 import { InstallApp, NewPageRoute, ShareScreen, StandaloneBack, UpdateBanner } from './PwaScreens';
 import { usePwa } from './pwa';
 import { CHANGES_CHANNEL, QuickCapture } from './Quick';
+import { TableIcon } from './icons';
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -263,7 +264,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
         </button>
         <nav className="side-links" aria-label="Shortcuts">
           <InboxLink />
-          <button className={`side-link${path === '/ask' || path.startsWith('/ask/') ? ' here' : ''}`} onClick={() => navigate('/ask')}>✦ Ask your notes</button>
+          <button className={`side-link${path === '/ask' || path.startsWith('/ask/') ? ' here' : ''}`} onClick={() => navigate('/ask')}>Ask your notes</button>
         </nav>
         <div className="side-new">
           <button className="btn-primary" onClick={() => newPage()}>New page</button>
@@ -299,7 +300,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
             On a page it floats: the save badge sits in the corner instead of taking a whole row above the writing. */}
         {/* Above the top bar: on a page the save badge floats in the bar's corner and would cover the demo links. */}
         {DEMO && <DemoBar />}
-        <header className={`topbar${path === '/' && save.s === 'saved' && offline === null ? ' topbar-bare' : ''}${floatBar ? ' topbar-float' : ''}`}>
+        <header className={`topbar${!path.startsWith('/p/') && save.s === 'saved' && offline === null ? ' topbar-bare' : ''}${floatBar ? ' topbar-float' : ''}`}>
           {!DEMO && <StandaloneBack />}
           <button className="btn-quiet nav-toggle" onClick={() => setNavOpen(true)} aria-label="Open pages"><span className="logo" aria-hidden="true"><i /><i /><i /></span> Pages</button>
           {offline !== null && <span className="offline-pill" role="status">Offline: showing the copy on this device</span>}
@@ -491,7 +492,7 @@ function Tree({
                 {isOpen ? '▾' : '▸'}
               </button>
               <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
-                {t.icon ? <span className="node-icon" aria-hidden="true">{t.icon}</span> : t.kind === 'database' && <span className="tag-db">DB</span>}
+                {t.icon ? <span className="node-icon" aria-hidden="true">{t.icon}</span> : t.kind === 'database' && <TableIcon />}
                 <span className="node-title">{t.title || 'Untitled'}</span>
               </a>
               <button className="add-child" aria-label="Add a page inside" title="Add a page inside" onClick={() => onNewChild(t.id)}>+</button>
@@ -513,7 +514,7 @@ function Tree({
                 <div className={`node ${current === t.id ? 'current' : ''}`} style={{ paddingLeft: 6 }}>
                   <span className="twisty" aria-hidden="true" />
                   <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${t.id}`); }}>
-                    {t.icon ? <span className="node-icon" aria-hidden="true">{t.icon}</span> : <span className="node-icon" aria-hidden="true">·</span>}
+                    {t.icon ? <span className="node-icon" aria-hidden="true">{t.icon}</span> : t.kind === 'database' && <TableIcon />}
                     <span className="node-title">{t.title || 'Untitled'}</span>
                   </a>
                 </div>
@@ -710,12 +711,14 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
     <div className="home">
       {showWelcome && (
         <section className="welcome" aria-labelledby="welcome-h">
-          <h1 id="welcome-h">Your notes, yours.</h1>
+          <h1 id="welcome-h">
+            {DEMO && (window as any).__oynDemo?.imported ? 'Your Notion notes, opened here' : DEMO ? 'A working copy of Own Your Notes' : canImport ? 'Write a page, or bring your Notion over' : 'Write your first page'}
+          </h1>
           <p className="lede">
             {DEMO && (window as any).__oynDemo?.imported
               ? 'These are your Notion notes, open in a working copy of Own Your Notes. They are kept only in this browser.'
               : DEMO
-              ? 'Own Your Notes is a free, open-source Notion alternative. This is a working copy with a few sample pages, so click anything.'
+              ? 'Own Your Notes is a free, open-source Notion alternative. This copy has a few sample pages, so click anything.'
               : 'Pages and databases like Notion, kept on your own computer or server. Every page is also saved as a plain Markdown file you can open without this app.'}
           </p>
           {guide && (
@@ -723,15 +726,13 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
               <button className="btn-primary" onClick={() => open(guide.id)}>Take the tour</button>
             </div>
           )}
-          <ol className="start-cards">
-            <li className="card">
-              <div className="start-head"><span className="step" aria-hidden="true">1</span><h3>Write a page</h3></div>
-              <p className="muted">Type / on an empty line for headings, to-dos, toggles, tables and more.</p>
+          <ul className="start-list">
+            <li>
+              <div><h3>Write a page</h3><p className="muted">Type / on an empty line for headings, to-dos, toggles, tables and more.</p></div>
               <button className={guide ? 'btn-secondary' : 'btn-primary'} onClick={onNew}>Write a page</button>
             </li>
-            <li className="card">
-              <div className="start-head"><span className="step" aria-hidden="true">2</span><h3>Try a database</h3></div>
-              <p className="muted">One list of items you can see as a table, a board or a calendar.</p>
+            <li>
+              <div><h3>Try a database</h3><p className="muted">One list of items you can see as a table, a board or a calendar.</p></div>
               {sampleDb ? (
                 <button className="btn-secondary" onClick={() => open(sampleDb.id)}>Open {sampleDb.title || 'the sample database'}</button>
               ) : (
@@ -739,20 +740,18 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
               )}
             </li>
             {canImport && (
-              <li className="card">
-                <div className="start-head"><span className="step" aria-hidden="true">3</span><h3>Bring your Notion over</h3></div>
-                <p className="muted">Pages, databases and files from Notion's export, or straight from your Notion account.</p>
+              <li>
+                <div><h3>Bring your Notion over</h3><p className="muted">Pages, databases and files from Notion's export, or straight from your Notion account.</p></div>
                 <button className="btn-secondary" onClick={() => navigate('/import')}>Import from Notion</button>
               </li>
             )}
             {DEMO && (
-              <li className="card">
-                <div className="start-head"><span className="step" aria-hidden="true">3</span><h3>Keep it for real</h3></div>
-                <p className="muted">Run it free on your own computer, or join the waitlist for hosted. Both add backups, plain Markdown copies and syncing between your devices.</p>
+              <li>
+                <div><h3>Keep it for real</h3><p className="muted">Run it free on your own computer, or join the waitlist for hosted. Both add backups, plain Markdown copies and syncing between your devices.</p></div>
                 <a className="btn-secondary" href={GET_URL} target="_blank" rel="noopener">Get Own Your Notes</a>
               </li>
             )}
-          </ol>
+          </ul>
           {tree.length > 0 && (
             <button className="link hide-welcome" onClick={() => { localStorage.setItem(WELCOME_KEY, '1'); setHidden(true); }}>
               Hide this welcome
@@ -766,7 +765,7 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
           <h2 id="recent-h">Recently edited</h2>
           <ul className="cards">
             {recent.map((t) => (
-              <li key={t.id} className="card">
+              <li key={t.id}>
                 <a href={`/p/${t.id}`} onClick={(e) => { e.preventDefault(); open(t.id); }}>
                   <strong>{t.icon && <span className="recent-icon" aria-hidden="true">{t.icon}</span>}{t.title || 'Untitled'}</strong>
                   <span className="muted small">{t.kind === 'database' ? 'Database' : 'Page'} · {ago(t.updated_at)}</span>
@@ -822,10 +821,10 @@ function Import({ onDone }: { onDone: () => void }) {
       <h1>Import from Notion</h1>
       <NotionApiImport onDone={onDone} />
       <h2 className="import-alt">Or upload Notion’s export</h2>
-      <ol className="steps">
-        <li className="card"><span className="step">1</span><div><strong>Export from Notion</strong><p className="muted">In Notion open Settings, then General, then Export all workspace content. Choose HTML or Markdown & CSV and include everything. If you see “Create folders for subpages”, leave it on so your page structure comes across.</p></div></li>
-        <li className="card"><span className="step">2</span><div><strong>Download the .zip</strong><p className="muted">Notion emails you a link. Large workspaces can take a while. Don’t unzip it.</p></div></li>
-        <li className="card"><span className="step">3</span><div><strong>Upload it here</strong><p className="muted">Your pages, sub-pages, databases, images, files and links between pages come across. The original .zip is kept too, so nothing from Notion is ever lost.</p></div></li>
+      <ol className="num-steps import-steps">
+        <li><div><strong>Export from Notion</strong><p className="muted">In Notion open Settings, then General, then Export all workspace content. Choose HTML or Markdown & CSV and include everything. If you see “Create folders for subpages”, leave it on so your page structure comes across.</p></div></li>
+        <li><div><strong>Download the .zip</strong><p className="muted">Notion emails you a link. Large workspaces can take a while. Don’t unzip it.</p></div></li>
+        <li><div><strong>Upload it here</strong><p className="muted">Your pages, sub-pages, databases, images, files and links between pages come across. The original .zip is kept too, so nothing from Notion is ever lost.</p></div></li>
       </ol>
       <div className="card upload">
         <label className={`drop ${file ? 'chosen' : ''}`}>
@@ -988,26 +987,26 @@ function Safety() {
     <div className="screen">
       <h1>Backups and export</h1>
       <p className="lede">Your notes are kept three ways. Any one of them is enough to get everything back.</p>
-      <div className="kpis">
-        <div className="kpi card"><span>Pages</span><b>{s.pages}</b></div>
-        <div className="kpi card"><span>Saved versions</span><b>{s.revisions}</b></div>
-        <div className="kpi card"><span>Files</span><b>{s.files}</b></div>
-        <div className="kpi card"><span>In trash</span><b>{s.trashed}</b></div>
-      </div>
-      <ul className="list">
-        <li className="card">
-          <strong>1. The database</strong>
+      <p className="kpis">
+        <span><b>{s.pages}</b> {s.pages === 1 ? 'page' : 'pages'}</span>
+        <span><b>{s.revisions}</b> saved {s.revisions === 1 ? 'version' : 'versions'}</span>
+        <span><b>{s.files}</b> {s.files === 1 ? 'file' : 'files'}</span>
+        <span><b>{s.trashed}</b> in trash</span>
+      </p>
+      <ul className="rule-list">
+        <li>
+          <strong>The database</strong>
           <p className="muted">Every page and every saved version, in <code>{s.dataDir}/notes.db</code>. Written safely so a crash or power cut can’t leave a half-saved page.</p>
         </li>
-        <li className="card">
-          <strong>2. Plain Markdown copy</strong>
+        <li>
+          <strong>Plain Markdown copy</strong>
           <p className="muted">Every page as a .md file and every database as a .csv file in <code>{s.mirror.dir}</code>, updated a second or two after each change. You can read these with any text editor, without this app.</p>
           <p className="small">{s.mirror.lastRun ? (s.mirror.lastRun.error ? <span className="bad">Last update failed: {s.mirror.lastRun.error}</span> : <>Last updated {when(s.mirror.lastRun.at)}</>) : 'Not run yet'}</p>
         </li>
-        <li className="card">
-          <strong>3. Daily snapshots</strong>
+        <li>
+          <strong>Daily snapshots</strong>
           <p className="muted">A full copy of the database once a day in <code>{s.snapshots.dir}</code>. One a day is kept for the last 14 days, plus the 10 newest (copies made by hand or before an import never push out the daily ones).</p>
-          <p className="small">{s.snapshots.list.length ? `${s.snapshots.list.length} snapshots, newest ${s.snapshots.list.at(-1).name}` : 'No snapshots yet'}</p>
+          <p className="small">{s.snapshots.list.length ? `${s.snapshots.list.length} ${s.snapshots.list.length === 1 ? 'snapshot' : 'snapshots'}, newest ${s.snapshots.list.at(-1).name}` : 'No snapshots yet'}</p>
           <button className="btn-secondary" onClick={async () => { await api.snapshot(); await load(); }}>Take a snapshot now</button>
         </li>
       </ul>

@@ -159,6 +159,7 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
     const hiddenAnswers = await p.locator('.qa p').evaluateAll((ps) => ps.filter((e) => !e.getBoundingClientRect().height).length);
     if (hiddenAnswers) fail(`${label} ${f}: ${hiddenAnswers} answers hidden`);
     // Template signs from the Own Your style: no pill above the headline, no highlighted word, our own heading font.
+    if (await p.locator('.card, .num, .tag').count()) fail(`${f}: has a template card, numbered circle or tag (use the ruled lists: .how, .plan, .rule-row)`);
     if (await p.locator('.pill, .hl').count()) fail(`${f}: has a pill or a highlighted word`);
     if (!(await p.evaluate(async () => { await document.fonts.ready; return document.fonts.check('800 40px "Archivo Heading"') && [...document.fonts].some((x) => x.status === 'loaded'); }))) fail(`${label} ${f}: heading font didn't load`);
     // Waitlist form: a real signup is stored once, the success message shows, the hidden honeypot stays hidden.

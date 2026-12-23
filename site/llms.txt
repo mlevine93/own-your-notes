@@ -18,7 +18,7 @@ Facts, as of December 21, 2026:
 
 ## Pages
 
-- [Home](https://ownyournotes.io/): what it is, the three promises, features, FAQ
+- [Home](https://ownyournotes.io/): what it is, how it keeps your notes, features, FAQ
 - [Switch from Notion](https://ownyournotes.io/notion.html): import steps and a sourced feature-by-feature comparison with Notion
 - [Notion Checkup](https://ownyournotes.io/checkup.html): free tool that estimates how many blocks a Notion export has and what the export leaves out, read in the browser with nothing uploaded
 - [Pricing](https://ownyournotes.io/pricing.html): free self-hosting, hosted waitlist, commercial license
