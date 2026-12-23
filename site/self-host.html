@@ -33,7 +33,7 @@
 </div></header>
 <main id="main">
 <section class="page-head"><div class="wrap">
-  <h1>One container. One folder. About five minutes.</h1>
+  <h1>Your own notes server in about five minutes</h1>
   <p class="lede">If Docker is already installed, this is the whole setup. Every step on this page was run end to end on December 16, 2026, except the HTTPS examples, which say so.</p>
   <div class="toc" aria-label="On this page"><a href="#need">What you need</a><a href="#install">Install</a><a href="#import">Import from Notion</a><a href="#data">Your data</a><a href="#update">Updating</a><a href="#https">HTTPS</a><a href="#settings">Settings</a><a href="#node">Without Docker</a></div>
 </div></section>
@@ -49,14 +49,14 @@
 
 <section id="install"><div class="wrap intro">
   <h2>Install</h2>
-  <div class="steps">
-    <div class="step"><div class="num">1</div><div><h3>Get the code</h3><div class="code"><button class="copy" type="button">Copy</button><pre>git clone https://github.com/mlevine93/own-your-notes.git
-cd own-your-notes</pre></div></div></div>
-    <div class="step"><div class="num">2</div><div><h3>Pick a password</h3><p class="muted">Open <code>docker-compose.yml</code> and replace <code>change-me</code> with a long password of your own. The app refuses to start while the password is still <code>change-me</code>, and refuses to start on a network address with no password at all, so a fresh install can't be left open by accident.</p></div></div>
-    <div class="step"><div class="num">3</div><div><h3>Start it</h3><div class="code"><button class="copy" type="button">Copy</button><pre>docker compose up -d --build</pre></div><p class="muted">Open <code>http://localhost:3000</code> (or your server's address on port 3000) and sign in with your password.</p></div></div>
-    <div class="step"><div class="num">4</div><div><h3>Check it's healthy</h3><div class="code"><button class="copy" type="button">Copy</button><pre>docker compose ps          # STATUS says (healthy) after about 30 seconds
-docker compose logs notes  # shows why, if it isn't</pre></div></div></div>
-  </div>
+  <ol class="how wide">
+    <li><h3>Get the code</h3><div class="code"><button class="copy" type="button">Copy</button><pre>git clone https://github.com/mlevine93/own-your-notes.git
+cd own-your-notes</pre></div></li>
+    <li><h3>Pick a password</h3><p class="muted">Open <code>docker-compose.yml</code> and replace <code>change-me</code> with a long password of your own. The app refuses to start while the password is still <code>change-me</code>, and refuses to start on a network address with no password at all, so a fresh install can't be left open by accident.</p></li>
+    <li><h3>Start it</h3><div class="code"><button class="copy" type="button">Copy</button><pre>docker compose up -d --build</pre></div><p class="muted">Open <code>http://localhost:3000</code> (or your server's address on port 3000) and sign in with your password.</p></li>
+    <li><h3>Check it's healthy</h3><div class="code"><button class="copy" type="button">Copy</button><pre>docker compose ps          # STATUS says (healthy) after about 30 seconds
+docker compose logs notes  # shows why, if it isn't</pre></div></li>
+  </ol>
 </div></section>
 
 <section id="import"><div class="wrap intro">
@@ -80,6 +80,7 @@ docker compose exec notes node dist/server.js import /tmp/export.zip</pre></div>
       <tr><td data-l="Path"><code>imports/</code></td><td data-l="What it is">Your original Notion .zip files</td></tr>
     </tbody>
   </table></div>
+  <figure class="frame shot"><img src="img/backups.jpg" alt="The Backups and export screen, listing the database, the Markdown copy and the daily snapshots with their folders" width="2560" height="1600" loading="lazy"><figcaption class="cap">Backups and export, in the app. It shows the real paths on your disk.</figcaption></figure>
   <p class="muted">To back up, copy the <code>data</code> folder anywhere: another disk, Dropbox, a USB stick. For a copy that's guaranteed consistent while the app is running, use the newest file in <code>data/backups/</code>, or make one on demand under Backups and export in the app.</p>
 </div></section>
 

@@ -89,7 +89,7 @@ export function Inbox() {
             <button type="button" className={`inbox-item${i.readAt ? '' : ' unread'}`} onClick={() => void open(i)}>
               {!i.readAt && <span className="inbox-dot" aria-label="Unread" />}
               <span className="inbox-line">
-                {i.kind === 'reminder' || i.kind === 'automation' ? <>{i.kind === 'reminder' ? '⏰' : '⚡'} {WHAT[i.kind]}{' '}</> : <><strong>{i.actor?.name ?? 'Someone'}</strong> {WHAT[i.kind]}{' '}</>}
+                {i.kind === 'reminder' || i.kind === 'automation' ? <>{WHAT[i.kind]}{' '}</> : <><strong>{i.actor?.name ?? 'Someone'}</strong> {WHAT[i.kind]}{' '}</>}
                 <strong>{i.pageIcon ? `${i.pageIcon} ` : ''}{i.pageTitle}</strong>
               </span>
               {i.snippet && <span className="inbox-snippet">{i.snippet}</span>}

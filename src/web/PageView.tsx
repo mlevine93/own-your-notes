@@ -34,6 +34,7 @@ import { ROLE_TEXT, ShareButton } from './Team';
 import { LiveContext } from './follow';
 import { setSyncedView } from './synced';
 import { useEditorAi, AiButton } from './EditorAi';
+import { BookmarkIcon, CalloutIcon, FrameIcon, LockIcon, TableIcon } from './icons';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -218,7 +219,7 @@ export function PageView({ id, tree, onTreeChange, onSaveState }: Props) {
       </div>
       {!!page.locked && page.kind === 'page' && (
         <div className="notice lock-note" role="status">
-          🔒 This page is locked, so it can’t be changed by accident.{' '}
+          <LockIcon /> This page is locked, so it can’t be changed by accident.{' '}
           {mayEdit(page) && <button className="link" onClick={() => void setLock(false)}>Unlock</button>}
         </div>
       )}
@@ -1160,7 +1161,7 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         subtext: 'A highlighted note with an icon',
         aliases: ['callout', 'note', 'tip', 'highlight'],
         group: 'Basic blocks',
-        icon: <span aria-hidden="true">💡</span>,
+        icon: <CalloutIcon />,
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never),
       },
       {
@@ -1168,7 +1169,7 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         subtext: 'YouTube, Figma, Loom, Google Docs, Miro, any page',
         aliases: ['embed', 'iframe', 'youtube', 'video', 'vimeo', 'loom', 'figma', 'google drive', 'google docs', 'sheets', 'slides', 'maps', 'google maps', 'miro', 'typeform', 'spotify', 'codepen', 'airtable'],
         group: 'Embeds',
-        icon: <span aria-hidden="true">▣</span>,
+        icon: <FrameIcon />,
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'embed' } as never),
       },
       {
@@ -1176,7 +1177,7 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         subtext: 'A card with a link’s title and picture',
         aliases: ['bookmark', 'link preview', 'card', 'web', 'url'],
         group: 'Embeds',
-        icon: <span aria-hidden="true">🔖</span>,
+        icon: <BookmarkIcon />,
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'bookmark' } as never),
       },
       ...[2, 3, 4].map((n) => ({
@@ -1264,7 +1265,7 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         subtext: 'A new database shown right here in the page',
         aliases: ['database', 'inline database', 'table', 'db', 'tracker'],
         group: 'Database',
-        icon: <span aria-hidden="true">▦</span>,
+        icon: <TableIcon />,
         onItemClick: async () => {
           try {
             const db = await api.create({ parentId: page.id, kind: 'database', title: 'Untitled database' });
@@ -1633,7 +1634,7 @@ function Inside({ tree, id }: { tree: TreeItem[]; id: string }) {
         {kids.map((k) => (
           <li key={k.id}>
             <a href={`/p/${k.id}`} onClick={(e) => { e.preventDefault(); navigate(`/p/${k.id}`); }}>
-              {k.icon ? <span aria-hidden="true">{k.icon}</span> : k.kind === 'database' && <span className="tag-db">DB</span>} {k.title || 'Untitled'}
+              {k.icon ? <span aria-hidden="true">{k.icon}</span> : k.kind === 'database' && <TableIcon />} {k.title || 'Untitled'}
             </a>
           </li>
         ))}

@@ -5,6 +5,7 @@ import { api, type Thread, type TreeItem } from '../api';
 import { Computer, type Column, type DbInfo } from '../../shared/dbcore';
 import { Cell } from './cells';
 import type { Row } from './shared';
+import { CommentIcon } from '../icons';
 
 export function RowProps({ rowId, dbId, tree: treeProp, onTreeChange, threads, onComment, onOpenThread, isTemplate }: {
   rowId: string;
@@ -119,12 +120,12 @@ function PropComments({ col, threads, onComment, onOpenThread }: { col: Column; 
     <span className="prop-c">
       {open.length > 0 && (
         <button type="button" className="prop-c-count" aria-label={`${open.length} ${open.length === 1 ? 'comment' : 'comments'} on ${col.name}`} onClick={() => onOpenThread?.(open[0])}>
-          💬 {open.length}
+          <CommentIcon /> {open.length}
         </button>
       )}
       {onComment && (
         <button type="button" className="prop-c-add" aria-label={`Comment on ${col.name}`} title={`Comment on ${col.name}`} onClick={() => onComment(col.id, col.name)}>
-          💬
+          <CommentIcon />
         </button>
       )}
     </span>

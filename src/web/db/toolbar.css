@@ -23,9 +23,9 @@
 
 .fb-chips { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; }
 .fb-chip-wrap { display: inline-flex; gap: 6px; align-items: center; min-width: 0; max-width: 100%; }
-.fb-chip { font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); background: var(--accent-tint); border: 1px solid var(--accent); border-radius: 999px; padding: 3px 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.fb-chip:hover { border-color: var(--accent-dark); }
-.fb-mode { font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; }
+.fb-chip { font: inherit; font-size: 13px; font-weight: 700; color: var(--ink); background: var(--surface); border: 1px solid var(--field); border-radius: 8px; padding: 3px 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.fb-chip:hover { border-color: var(--ink); }
+.fb-mode { font-size: 12px; font-weight: 700; color: var(--ink-2); }
 
 .sm-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .sm-btns { display: inline-flex; gap: 2px; }
@@ -54,7 +54,7 @@
 .tf-cell .tf-hint { opacity: 0; }
 .tf-cell:hover .tf-hint, .tf-cell:focus-within .tf-hint { opacity: 1; }
 @media (hover: none) { .tf-cell .tf-hint { opacity: 0.6; } }
-.tf-fn { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ink-2); }
+.tf-fn { font-size: 11px; font-weight: 700; color: var(--ink-2); }
 .tf-cell.set .tf-val, .tg-calc .tf-val { color: var(--ink); font-weight: 600; }
 .tf-cell:hover { background: var(--accent-tint); }
 .tf-pick { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
@@ -72,7 +72,7 @@
 .tpl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .tpl-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 0; border-bottom: 1px solid var(--line); min-width: 0; }
 .tpl-use { font-weight: 700; text-align: left; overflow-wrap: anywhere; }
-.tpl-badge { font-size: 12px; font-weight: 700; background: var(--accent-tint); border: 1px solid var(--accent); border-radius: 999px; padding: 1px 8px; }
+.tpl-badge { font-size: 12px; font-weight: 700; color: var(--ink-2); }
 .tpl-rep { flex-basis: 100%; }
 .tpl-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
 .tpl-repeat { flex-basis: 100%; display: grid; gap: 8px; padding: 8px 0 4px; }

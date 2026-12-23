@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { FormattingToolbar, FormattingToolbarController, getFormattingToolbarItems, useComponentsContext } from '@blocknote/react';
 import { AiWriteDialog, type WriteTarget } from './AiScreens';
 import { aiApi } from './ai';
+import { PenIcon } from './icons';
 
 type Held = WriteTarget & { blockIds: string[] };
 
@@ -60,7 +61,7 @@ export function useEditorAi(editor: any, pageId: string) {
     subtext: 'Summarize, find action items, continue writing, or write anything',
     aliases: ['ai', 'claude', 'summarize', 'write', 'generate'],
     group: 'AI',
-    icon: <span aria-hidden="true">✦</span>,
+    icon: <PenIcon />,
     onItemClick: () => open(false),
   };
 
@@ -82,7 +83,7 @@ export function AiButton({ onClick }: { onClick: () => void }) {
   const C = useComponentsContext()!;
   return (
     <C.FormattingToolbar.Button className="ai-tb" mainTooltip="Ask AI to rewrite, shorten, fix or translate" label="Ask AI" onClick={onClick}>
-      <span className="ai-tb-label">✦ Ask AI</span>
+      <span className="ai-tb-label">Ask AI</span>
     </C.FormattingToolbar.Button>
   );
 }

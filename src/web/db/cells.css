@@ -3,7 +3,7 @@
 /* status pills, by group (also used by CardProps on board, list and gallery cards) */
 .pill.status-todo { background: var(--surface); border-color: var(--line); color: var(--ink-2); }
 .pill.status-doing { background: var(--teal-tint); border-color: var(--teal); color: var(--teal-dark); }
-.pill.status-done { background: var(--accent-tint); border-color: var(--accent); color: var(--ink); }
+.pill.status-done { background: var(--tag); border-color: var(--tag); color: var(--ink); }
 .pill.status-done::before { content: "✓ " / ""; }
 .pill.status-null { background: var(--surface); border-color: var(--line); color: var(--ink-2); }
 

@@ -379,7 +379,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
             Forms
           </button>
         )}
-        <button className="btn-secondary" onClick={() => setEditCol({ id: newId('c'), name: '', type: 'text' })}>Add column</button>
+        <button className="btn-quiet" onClick={() => setEditCol({ id: newId('c'), name: '', type: 'text' })}>Add column</button>
         {view && <button className="btn-quiet" onClick={() => setEditView(view)}>View settings</button>}
         {view && panel !== 'filter' && (
           <FilterChips where={view.where} schema={schema} kindOfCol={(c) => kindOf(c, comp, db)} onOpen={() => setPanel('filter')} />

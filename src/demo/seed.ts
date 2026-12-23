@@ -9,8 +9,8 @@ const todo = (text: string, checked = false): Block => ({ type: 'checkListItem',
 const bullet = (text: string): Block => ({ type: 'bulletListItem', content: [t(text)], children: [] });
 
 export function seed(store: Store) {
-  const welcome = store.create({ title: 'Start here', icon: '👋', cover: 'color:teal' });
-  const plan = store.create({ title: 'Q1 plan', icon: '🎯' });
+  const welcome = store.create({ title: 'Start here', cover: 'color:teal' });
+  const plan = store.create({ title: 'Q1 plan' });
   store.setFavorite(plan.id, true);
   const mention = (pageId: string, title: string) => ({ type: 'mention', props: { pageId, title } });
   store.save(welcome.id, {
@@ -105,7 +105,6 @@ export function seed(store: Store) {
   });
   store.create({
     title: 'Meeting notes',
-    icon: '📝',
     template: true,
     content: [head('Who'), bullet(''), head('Decisions'), bullet(''), head('Next steps'), todo('')],
   });
