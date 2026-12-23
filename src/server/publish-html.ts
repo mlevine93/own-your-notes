@@ -207,12 +207,12 @@ export function notFoundPage() {
 
 /** The one stylesheet for public pages: the flat Own Your look, light and dark, phone friendly. */
 export const PUB_CSS = `
-:root { --ink:#101820; --ink-2:#4a5361; --canvas:#f7f5ef; --surface:#fff; --line:#ddd8cc; --teal:#006778; --teal-dark:#004f5c; --accent:#ff7849; --accent-tint:#fff0e8; --callout:#f1efe9; --head-bg:#101820; --on-head:#fff; color-scheme: light dark; }
+:root { --ink:#101820; --ink-2:#5a5448; --canvas:#f7f5ef; --surface:#fff; --line:#ddd8cc; --teal:#006778; --teal-dark:#004f5c; --accent:#ff7849; --accent-tint:#fff0e8; --callout:#f1efe9; --head-bg:#101820; --on-head:#fff; color-scheme: light dark; }
 @media (prefers-color-scheme: dark) {
   :root { --ink:#f2efe8; --ink-2:#b4afa4; --canvas:#0f151b; --surface:#18212a; --line:#2e3842; --teal:#5fc1cf; --teal-dark:#8fd6e0; --accent-tint:#3b2419; --callout:#1f2a34; --head-bg:#05090d; }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--canvas); color: var(--ink); font: 17px/1.6 "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 17px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased; }
 ::selection { background: var(--accent); color: #101820; }
 a { color: var(--teal); text-underline-offset: 2px; }
 a:hover { color: var(--teal-dark); }
@@ -225,9 +225,9 @@ a:hover { color: var(--teal-dark); }
 .head.has-cover { padding-top: 12px; }
 .head.has-cover .icon { margin-top: -48px; }
 .icon { font-size: 64px; line-height: 1.1; margin-bottom: 6px; }
-h1 { font-weight: 850; font-size: clamp(30px, 6vw, 42px); line-height: 1.12; letter-spacing: -0.025em; margin: 0 0 20px; text-wrap: balance; }
+h1 { font-weight: 850; font-size: clamp(30px, 6vw, 42px); line-height: 1.12; margin: 0 0 20px; text-wrap: balance; }
 .content h1 { font-size: 30px; margin: 32px 0 10px; }
-.content h2 { font-weight: 800; font-size: 24px; letter-spacing: -0.015em; margin: 28px 0 8px; }
+.content h2 { font-weight: 800; font-size: 24px; margin: 28px 0 8px; }
 .content h3 { font-weight: 750; font-size: 20px; margin: 24px 0 6px; }
 .content p { margin: 6px 0; }
 .content ul, .content ol { padding-left: 26px; margin: 6px 0; }

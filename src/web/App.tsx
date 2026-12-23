@@ -710,7 +710,7 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
     <div className="home">
       {showWelcome && (
         <section className="welcome" aria-labelledby="welcome-h">
-          <h1 id="welcome-h">Your notes, <span className="hl">yours</span>.</h1>
+          <h1 id="welcome-h">Your notes, yours.</h1>
           <p className="lede">
             {DEMO && (window as any).__oynDemo?.imported
               ? 'These are your Notion notes, open in a working copy of Own Your Notes. They are kept only in this browser.'

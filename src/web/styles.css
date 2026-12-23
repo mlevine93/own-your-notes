@@ -1,7 +1,7 @@
 /* Own Your Notes: the flat "Own Your" look (see own-your-style). No shadows, no gradients. */
 :root {
   --ink: #101820;
-  --ink-2: #4a5361;
+  --ink-2: #5a5448;
   --canvas: #f7f5ef;
   --surface: #ffffff;
   --line: #ddd8cc;
@@ -16,7 +16,7 @@
   --warn: #8a5a00;
   --bad: #b42318;
   --bad-bg: #fdecea;
-  --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --side: 272px;
   --brand: #006778; /* logo tile and step circles stay brand teal in both themes */
   --on-accent: #101820; /* text on coral, both themes */
@@ -42,14 +42,13 @@ a { color: var(--teal); text-decoration: none; }
 a:hover { color: var(--teal-dark); text-decoration: underline; }
 :focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
 code { font-size: 0.9em; background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; word-break: break-all; }
-h1 { font-weight: 850; line-height: 1.12; letter-spacing: -0.025em; text-wrap: balance; font-size: clamp(24px, 3.6vw, 30px); margin: 0 0 10px; }
-h2 { font-weight: 800; font-size: 24px; margin: 0 0 12px; letter-spacing: -0.015em; }
+h1 { font-weight: 850; line-height: 1.12; text-wrap: balance; font-size: clamp(24px, 3.6vw, 30px); margin: 0 0 10px; }
+h2 { font-weight: 800; font-size: 24px; margin: 0 0 12px; }
 h3 { font-weight: 750; font-size: 20px; margin: 0 0 8px; }
 .muted { color: var(--ink-2); }
 .small { font-size: 14px; }
 .bad { color: var(--bad); font-weight: 700; }
 .lede { color: var(--ink-2); font-size: 18px; max-width: 650px; margin: 0 0 22px; }
-.hl { background: var(--accent); color: var(--on-accent); border-radius: 10px; padding: 0 0.14em; }
 .loading { padding: 48px; color: var(--ink-2); }
 
 /* buttons */
@@ -149,7 +148,7 @@ kbd { font: 12px var(--font); border: 1px solid var(--line); border-radius: 6px;
 .error-banner { border: 2px solid var(--bad); background: var(--bad-bg); color: var(--bad); font-weight: 700; border-radius: 12px; padding: 10px 14px; margin: 10px 0; }
 .doc { max-width: 860px; margin: 0 auto; padding: 28px 22px 160px; }
 .doc.wide { max-width: 1280px; }
-.title-input { width: 100%; border: 0; background: none; resize: none; overflow: hidden; font: 850 clamp(30px, 4.4vw, 40px)/1.15 var(--font); letter-spacing: -0.025em; color: var(--ink); padding: 0 0 0 54px; margin: 0 0 12px; outline: none; }
+.title-input { width: 100%; border: 0; background: none; resize: none; overflow: hidden; font: 850 clamp(30px, 4.4vw, 40px)/1.15 var(--font); color: var(--ink); padding: 0 0 0 54px; margin: 0 0 12px; outline: none; }
 .title-input::placeholder { color: var(--placeholder); }
 
 /* BlockNote, flattened to match */
@@ -170,9 +169,11 @@ kbd { font: 12px var(--font); border: 1px solid var(--line); border-radius: 6px;
   --bn-shadow-medium: none;
   --bn-shadow-light: none;
 }
+.bn-container .bn-editor { color: var(--ink); }
+.bn-editor input[type="checkbox"] { accent-color: var(--teal); }
 .bn-editor { padding-inline: 54px !important; font-size: 16px; }
 /* Headings in the body stay smaller than the page title (40px), like Notion: 30 / 24 / 20px. */
-.bn-editor [data-content-type="heading"] { --level: 1.875em; letter-spacing: -0.015em; }
+.bn-editor [data-content-type="heading"] { --level: 1.875em; }
 .bn-editor [data-content-type="heading"][data-level="2"] { --level: 1.5em; }
 .bn-editor [data-content-type="heading"][data-level="3"] { --level: 1.25em; }
 .bn-editor [data-prev-level="1"] { --prev-level: 1.875em; }
@@ -195,7 +196,7 @@ kbd { font: 12px var(--font); border: 1px solid var(--line); border-radius: 6px;
 .h-empty { font-size: 12px; color: var(--ink-2); font-style: italic; }
 .history-preview { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding-bottom: 20px; }
 .history-preview .bn-editor { padding-inline: 8px !important; }
-.preview-title { font-weight: 850; font-size: 24px; letter-spacing: -0.02em; }
+.preview-title { font-weight: 850; font-size: 24px; }
 .history-preview .btn-primary { align-self: flex-start; }
 
 /* database */
@@ -684,7 +685,7 @@ button.rel-cell:hover { background: var(--accent-tint); }
 .menu.share-panel .btn-secondary:disabled { opacity: .5; }
 .menu.share-panel .btn-quiet { padding: 8px 10px; font-weight: 700; }
 .menu.share-panel .row-form select[aria-label="Add a teamspace"], .menu.share-panel .row-form select[aria-label="Who can open it with the link"] { flex: 1 1 100%; }
-.share-sub { font-size: 13px; margin: 0 0 6px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.share-sub { font-size: 13px; margin: 0 0 6px; color: var(--ink-2); }
 .share-requests { border: 1px solid var(--ink); background: var(--accent-tint); padding: 10px; }
 .share-requests .people li { flex-wrap: wrap; }
 .share-requests .people .who span { white-space: normal; overflow: visible; }
@@ -842,7 +843,7 @@ td.cell-here { outline: 2px solid var(--here); outline-offset: -2px; position: r
 .quick-actions { display: flex; align-items: center; gap: 12px; }
 .quick-saved { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--accent-tint); border: 1px solid var(--line); font-size: 14px; }
 .quick-lists { display: flex; flex-direction: column; gap: 12px; }
-.quick-lists h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-2); margin: 0 0 4px; }
+.quick-lists h2 { font-size: 13px; font-weight: 700; color: var(--ink-2); margin: 0 0 4px; }
 .quick-lists ul { list-style: none; margin: 0; padding: 0; }
 .quick-lists a { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 8px; color: var(--ink); font-weight: 600; font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .quick-lists a:hover { background: var(--surface); text-decoration: none; }

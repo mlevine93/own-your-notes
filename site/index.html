@@ -22,6 +22,7 @@
 <meta name="theme-color" content="#f7f5ef">
 <link rel="canonical" href="https://ownyournotes.io/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo-heading.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="application/ld+json">
 {
@@ -126,60 +127,46 @@
 </div></header>
 <main id="main">
 <section class="hero"><div class="wrap">
-  <p class="pill">Open source · A Notion alternative</p>
-  <h1>The notes app that <span class="hl">can't lose</span> your notes.</h1>
-  <p class="lede">Every version kept forever. A plain Markdown copy on your own disk. Your Notion workspace moved over in one upload.</p>
-  <div class="btns"><a class="btn main" href="try/">Try it now, no signup</a><a class="btn" href="notion.html">Switch from Notion</a></div>
+  <h1>The notes app that can't lose your notes.</h1>
+  <div class="hero-row">
+    <p class="lede">Every version kept forever. A plain Markdown copy on your own disk. Your Notion workspace moved over in one upload.</p>
+    <div class="btns"><a class="btn main" href="try/">Try it now, no signup</a><a class="more" href="notion.html">Switch from Notion</a></div>
+  </div>
+  <figure class="frame hero-shot"><video src="img/import.mp4" poster="img/import-poster.jpg" width="1200" height="750" autoplay muted loop playsinline aria-label="A Notion export being uploaded, then its Habit Tracker database open as a table"></video><figcaption class="cap">A real Notion export coming across: 8 pages and a 270-row database. Screens show the real app with sample notes.</figcaption></figure>
   <p class="trust">Open source (AGPL-3.0). Runs on your computer or server. No account needed.</p>
-  <figure class="frame hero-shot"><video src="img/import.mp4" poster="img/import-poster.jpg" width="1200" height="750" autoplay muted loop playsinline aria-label="A Notion export being uploaded, then its Habit Tracker database open as a table"></video><figcaption class="cap">A real Notion export coming across: 8 pages and a 270-row database.</figcaption></figure>
-  <p class="caption">Screens show the real app with sample notes.</p>
 </div></section>
 
 <section id="problem"><div class="wrap">
-  <h2 class="center">Your notes are only as safe as the company holding them.</h2>
-  <div class="versus">
-    <div class="side bad">
-      <h3>Notion</h3>
-      <ul>
-        <li>Page history stops at 7, 30 or 90 days on the Free, Plus and Business plans</li>
-        <li>Getting everything out is a manual export that can take up to 30 hours</li>
-        <li>Deleted pages leave the trash for good after 30 days by default</li>
-        <li>Runs only on Notion's servers</li>
-      </ul>
-    </div>
-    <div class="side good">
-      <h3>Own Your Notes</h3>
-      <ul>
-        <li>Every version kept, with no time limit</li>
-        <li>Every page is already a .md file and every database a .csv, in your own folder</li>
-        <li>The trash only empties when you type DELETE, after a backup</li>
-        <li>Runs on your computer or your server</li>
-      </ul>
-    </div>
-  </div>
-  <p class="small center" style="margin-top:18px">Notion facts from <a href="https://www.notion.com/pricing">Notion pricing</a>, <a href="https://www.notion.com/help/export-your-content">exporting</a> and <a href="https://www.notion.com/help/duplicate-delete-and-restore-content">trash</a> help pages, read December 16, 2026. <a href="notion.html#compare">Full comparison</a></p>
+  <h2>Your notes are only as safe as the company holding them.</h2>
+  <div class="tbl"><table class="stack versus"><thead><tr><th>Notion</th><th>Own Your Notes</th></tr></thead><tbody>
+    <tr><td data-l="Notion">Page history stops at 7, 30 or 90 days on the Free, Plus and Business plans</td><td data-l="Own Your Notes">Every version kept, with no time limit</td></tr>
+    <tr><td data-l="Notion">Getting everything out is a manual export that can take up to 30 hours</td><td data-l="Own Your Notes">Every page is already a .md file and every database a .csv, in your own folder</td></tr>
+    <tr><td data-l="Notion">Deleted pages leave the trash for good after 30 days by default</td><td data-l="Own Your Notes">The trash only empties when you type DELETE, after a backup</td></tr>
+    <tr><td data-l="Notion">Runs only on Notion's servers</td><td data-l="Own Your Notes">Runs on your computer or your server</td></tr>
+  </tbody></table></div>
+  <p class="small" style="margin-top:18px">Notion facts from <a href="https://www.notion.com/pricing">Notion pricing</a>, <a href="https://www.notion.com/help/export-your-content">exporting</a> and <a href="https://www.notion.com/help/duplicate-delete-and-restore-content">trash</a> help pages, read December 16, 2026. <a href="notion.html#compare">Full comparison</a></p>
 </div></section>
 
 <section id="changed"><div class="wrap">
-  <h2 class="center">Notion changed the deal this fall.</h2>
-  <div class="versus">
-    <div class="card"><h3>Hit the 5,000-block limit?</h3><p>New one-person free Notion workspaces made since November 23, 2026 stop at 5,000 blocks, and deleting pages doesn't give blocks back. Own Your Notes has no block limits. Run it yourself for free and it holds as much as your disk does.</p><a class="more" href="checkup.html">See how many blocks you have</a></div>
-    <div class="card"><h3>AI credits gone too fast?</h3><p>Since October 2026 all Notion AI runs on credits, and the $10 Plus plan only gets a trial. Here you can use your own Claude key and pay Anthropic directly, with no markup. Or connect Claude or ChatGPT and let them work in your notes.</p><a class="more" href="pricing.html">AI on the hosted plan</a></div>
+  <h2>Notion changed the deal this fall.</h2>
+  <div class="pair">
+    <div><h3>Hit the 5,000-block limit?</h3><p>New one-person free Notion workspaces made since November 23, 2026 stop at 5,000 blocks, and deleting pages doesn't give blocks back. Own Your Notes has no block limits. Run it yourself for free and it holds as much as your disk does.</p><a class="more" href="checkup.html">See how many blocks you have</a></div>
+    <div><h3>AI credits gone too fast?</h3><p>Since October 2026 all Notion AI runs on credits, and the $10 Plus plan only gets a trial. Here you can use your own Claude key and pay Anthropic directly, with no markup. Or connect Claude or ChatGPT and let them work in your notes.</p><a class="more" href="pricing.html">AI on the hosted plan</a></div>
   </div>
-  <p class="small center" style="margin-top:18px">Notion facts from <a href="https://www.notion.com/help/understanding-block-usage">block usage</a> and <a href="https://www.notion.com/pricing/ai">AI pricing</a> pages, plus the 5,000-block number and start date as reported by <a href="https://matthiasfrank.de/en/notion-updates/notion-free-plan-block-limit-for-one-person-workspaces-and-a-file-storage-limit-on-every-plan/">Matthias Frank</a> and <a href="https://fastcompany.com/91654035/notions-ai-pivot-is-alienating-the-users-who-made-it-popular">Fast Company</a>. Read December 19, 2026.</p>
+  <p class="small" style="margin-top:18px">Notion facts from <a href="https://www.notion.com/help/understanding-block-usage">block usage</a> and <a href="https://www.notion.com/pricing/ai">AI pricing</a> pages, plus the 5,000-block number and start date as reported by <a href="https://matthiasfrank.de/en/notion-updates/notion-free-plan-block-limit-for-one-person-workspaces-and-a-file-storage-limit-on-every-plan/">Matthias Frank</a> and <a href="https://fastcompany.com/91654035/notions-ai-pivot-is-alienating-the-users-who-made-it-popular">Fast Company</a>. Read December 19, 2026.</p>
 </div></section>
 
 <section id="promises"><div class="wrap">
-  <h2 class="center">Three promises</h2>
-  <div class="grid3">
-    <div class="card"><div class="num">1</div><h3>Nothing is ever lost</h3><p>Your edits become versions you can restore, with no time limit. Edits from one device are grouped into one version every 10 minutes. Two devices editing one page merge instead of overwriting. Offline edits are kept in your browser and sync later. The trash only empties when you type DELETE, after a backup.</p></div>
-    <div class="card"><div class="num">2</div><h3>Your notes are files you can read without us</h3><p>Every page is also a .md file and every database a .csv, in a folder you own, updated seconds after you type. If this app disappeared tomorrow, you'd still have everything.</p></div>
-    <div class="card"><div class="num">3</div><h3>Switching takes one upload</h3><p>Export from Notion, upload the .zip. Pages, sub-pages, databases as real tables, images, files and links come across. Anything that can't be converted is kept as text and listed, never dropped.</p></div>
+  <h2>Three promises</h2>
+  <div class="rules">
+    <div class="rule-row"><h3>Nothing is ever lost</h3><p>Your edits become versions you can restore, with no time limit. Edits from one device are grouped into one version every 10 minutes. Two devices editing one page merge instead of overwriting. Offline edits are kept in your browser and sync later. The trash only empties when you type DELETE, after a backup.</p></div>
+    <div class="rule-row"><h3>Your notes are files you can read without us</h3><p>Every page is also a .md file and every database a .csv, in a folder you own, updated seconds after you type. If this app disappeared tomorrow, you'd still have everything.</p></div>
+    <div class="rule-row"><h3>Switching takes one upload</h3><p>Export from Notion, upload the .zip. Pages, sub-pages, databases as real tables, images, files and links come across. Anything that can't be converted is kept as text and listed, never dropped.</p></div>
   </div>
 </div></section>
 
 <section id="features"><div class="wrap">
-  <h2 class="center">What you get today</h2>
+  <h2>What you get today</h2>
   <div class="row">
     <div><h3>Every version. Forever.</h3><p>Open History on any page, click a version, see it exactly as it was, and restore it. Restoring adds a new version, so nothing in between is lost either.</p></div>
     <figure class="frame"><img src="img/history.jpg" alt="History panel listing every saved version of a page with a Restore this version button" width="2560" height="1600" loading="lazy"></figure>
@@ -220,27 +207,27 @@
 </div></section>
 
 <section id="switch"><div class="wrap">
-  <h2 class="center">Switch from Notion in three steps</h2>
+  <h2>Switch from Notion in three steps</h2>
   <div class="grid3">
     <div class="card"><div class="num">1</div><h3>Export from Notion</h3><p>Settings, then General, then Export all workspace content. Pick Markdown &amp; CSV (or HTML).</p></div>
     <div class="card"><div class="num">2</div><h3>Upload the .zip</h3><p>Click Import from Notion and pick the file. Your original .zip is kept in your data folder.</p></div>
     <div class="card"><div class="num">3</div><h3>Check what came over</h3><p>You get a count of pages, databases, rows and files, plus a list of anything that needs a look.</p></div>
   </div>
-  <p class="center" style="margin-top:22px"><a class="more" href="notion.html">What comes across, and the full Notion comparison</a></p>
+  <p style="margin-top:22px"><a class="more" href="notion.html">What comes across, and the full Notion comparison</a></p>
 </div></section>
 
 <section id="mack"><div class="wrap intro">
   <div class="note-box">
     <h2>Hey, I'm Mack</h2>
-    <p>I don't code. I built Own Your Notes anyway, with AI. It's the same deal as <a href="https://ownyouremail.io">Own Your Email</a>: open source, and free to run yourself.</p>
+    <p>I built Own Your Notes with AI. It's the same deal as <a href="https://ownyouremail.io">Own Your Email</a>: open source, and free to run yourself.</p>
     <p>Want a tool like this built for your business? <a href="https://macklevine.co">Get in touch</a>.</p>
     <p class="sign">Mack Levine</p>
   </div>
 </div></section>
 
 <section id="pricing"><div class="wrap">
-  <h2 class="center">Free to run yourself</h2>
-  <p class="center sub">Every feature, with no limits we add.</p>
+  <h2>Free to run yourself</h2>
+  <p class="sub">Every feature, with no limits we add.</p>
   <div class="price">
     <div class="card pick"><h3>Run it yourself</h3><div class="big">Free</div><p>Everything, on your machine. Docker or Node.</p><a class="btn main" href="self-host.html">How to self-host</a></div>
     <div class="card"><h3>Hosted <span class="tag">Coming soon</span></h3><div class="big">$8<small>/month</small></div><p>Per person, AI included. We run it with off-site backups, and you can still download your Markdown folder any time.</p><a class="btn" href="#waitlist">Join the waitlist</a><p class="small" style="margin-top:12px;flex:none">Launch week: <a href="#lifetime">$99 once, for life</a></p></div>
@@ -248,7 +235,7 @@
   </div>
 </div></section>
 
-<section id="lifetime"><div class="wrap intro center-box">
+<section id="lifetime"><div class="wrap intro">
   <h2>Launch week: hosted for life, $99 once</h2>
   <p class="muted">For the first 100 people who claim a spot during launch week. Pay once instead of $8 a month: hosted Own Your Notes with off-site backups, for as long as we run it. AI isn't included. Add your own Claude key and pay Anthropic directly, with no markup. Includes 10 GB of uploaded files. If hosted ever closes, you keep your notes as Markdown files plus a database you can run yourself.</p>
   <form class="wl" action="/api/waitlist" method="post" data-waitlist data-done="Your spot is saved. We'll email you when hosted opens.">
@@ -262,7 +249,7 @@
   <p class="small muted">No payment today. When hosted opens, spots go in the order they were claimed, and each gets a $99 payment link by email.</p>
 </div></section>
 
-<section id="waitlist"><div class="wrap intro center-box">
+<section id="waitlist"><div class="wrap intro">
   <h2>Get hosted when it opens</h2>
   <p class="muted">$8 a month per person, or $80 a year. AI included, with a monthly allowance. It opens once enough people sign up to cover the server.</p>
   <form class="wl" action="/api/waitlist" method="post" data-waitlist>
@@ -278,7 +265,7 @@
 
 <section id="self-host"><div class="wrap grid2">
   <div><h2>Open source. Run it yourself.</h2><p class="muted">One container, one folder. Set your password in docker-compose.yml, then start it. The app won't start without a password on a network, so a fresh install can't be left open by accident. Back up the data folder and you have everything.</p>
-  <div class="btns left"><a class="btn main" href="self-host.html">Read the guide</a><a class="btn" href="https://github.com/mlevine93/own-your-notes">View the code on GitHub</a></div></div>
+  <div class="btns"><a class="btn main" href="self-host.html">Read the guide</a><a class="more" href="https://github.com/mlevine93/own-your-notes">View the code on GitHub</a></div></div>
   <pre>git clone https://github.com/mlevine93/own-your-notes.git
 cd own-your-notes
 docker compose up -d --build
@@ -286,19 +273,19 @@ docker compose up -d --build
 # open http://localhost:3000</pre>
 </div></section>
 
-<section id="faq"><div class="wrap intro">
-  <h2 class="center">Questions</h2>
-  <details><summary>What is Own Your Notes?</summary><p>Own Your Notes is a free, open-source notes and databases app, a Notion alternative you run on your own computer or server. It keeps every version of every page with no time limit, writes a plain Markdown copy of your notes to your own disk, and imports your Notion workspace from Notion's export file.</p></details>
-  <details><summary>Is there a block or page limit?</summary><p>No. Own Your Notes adds no block, page or row limits. When you run it yourself, it holds as much as your disk does.</p></details>
-  <details><summary>Is it really free?</summary><p>Yes. The code is AGPL-3.0. Self-hosting costs nothing but your own computer or server.</p></details>
-  <details><summary>What happens to my notes if you stop working on this?</summary><p>You keep the Markdown folder and the database file. Both open without this app.</p></details>
-  <details><summary>Does it import my Notion databases?</summary><p>Yes, as tables with typed columns and your views. Notion's export has no formulas, so from a .zip they arrive as values. Importing straight from your Notion account keeps formulas and rollups as live columns.</p></details>
-  <details><summary>Can my team use it?</summary><p>Yes. Turn on accounts in People, invite your team, and share pages as full, edit, comment or view. Comments, @mentions and live editing work for everyone.</p></details>
+<section id="faq"><div class="wrap">
+  <h2>Questions</h2>
+  <div class="qa"><h3>What is Own Your Notes?</h3><p>Own Your Notes is a free, open-source notes and databases app, a Notion alternative you run on your own computer or server. It keeps every version of every page with no time limit, writes a plain Markdown copy of your notes to your own disk, and imports your Notion workspace from Notion's export file.</p></div>
+  <div class="qa"><h3>Is there a block or page limit?</h3><p>No. Own Your Notes adds no block, page or row limits. When you run it yourself, it holds as much as your disk does.</p></div>
+  <div class="qa"><h3>Is it really free?</h3><p>Yes. The code is AGPL-3.0. Self-hosting costs nothing but your own computer or server.</p></div>
+  <div class="qa"><h3>What happens to my notes if you stop working on this?</h3><p>You keep the Markdown folder and the database file. Both open without this app.</p></div>
+  <div class="qa"><h3>Does it import my Notion databases?</h3><p>Yes, as tables with typed columns and your views. Notion's export has no formulas, so from a .zip they arrive as values. Importing straight from your Notion account keeps formulas and rollups as live columns.</p></div>
+  <div class="qa"><h3>Can my team use it?</h3><p>Yes. Turn on accounts in People, invite your team, and share pages as full, edit, comment or view. Comments, @mentions and live editing work for everyone.</p></div>
 </div></section>
 
 <section class="cta"><div class="wrap">
   <h2>Keep your notes for the next ten years.</h2>
-  <div class="btns"><a class="btn main" href="notion.html">Import from Notion, free</a><a class="btn" href="try/">Try it now</a></div>
+  <div class="btns"><a class="btn main" href="notion.html">Import from Notion, free</a><a class="more" href="try/">Try it now</a></div>
   <p class="small">Your Notion workspace stays where it is. Import a copy and see what comes across.</p>
 </div></section>
 </main>

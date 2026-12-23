@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-// Database automations from the ⚡ Automations panel: a property trigger that sets another value,
+// Database automations from the Automations panel: a property trigger that sets another value,
 // and a schedule run with "Run now". The server runs them; the test checks what it changed.
 
 test('an automation sets Date when Status becomes Done; it can be turned off; a schedule runs now', async ({ page }) => {
@@ -13,7 +13,7 @@ test('an automation sets Date when Status becomes Done; it can be turned off; a 
   const dbId = page.url().split('/p/')[1];
   const db = async () => (await (await page.request.get(`/api/databases/${dbId}`)).json()) as any;
 
-  await page.getByRole('button', { name: '⚡ Automations' }).click();
+  await page.getByRole('button', { name: 'Automations', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Automations' });
   await expect(panel).toContainText('Changes an automation makes never set off another one');
   await panel.getByRole('button', { name: '+ New automation' }).click();
@@ -33,7 +33,7 @@ test('an automation sets Date when Status becomes Done; it can be turned off; a 
   await page.request.patch(`/api/pages/${row.id}`, { data: { props: { status: 'Done' } } });
   await expect.poll(async () => (await db()).rows.find((r: any) => r.id === row.id).props.date ?? '', { timeout: 10_000 }).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
   await panel.getByRole('button', { name: 'Close' }).click();
-  await page.getByRole('button', { name: '⚡ Automations' }).click();
+  await page.getByRole('button', { name: 'Automations', exact: true }).click();
   await expect(panel.getByRole('status')).toContainText('Set Date');
 
   // Off: another row going to Done keeps its empty date.

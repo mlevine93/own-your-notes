@@ -22,6 +22,7 @@
 <meta name="theme-color" content="#f7f5ef">
 <link rel="canonical" href="https://ownyournotes.io/checkup.html">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo-heading.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="application/ld+json">
 {
@@ -103,8 +104,7 @@
 </div></header>
 <main id="main">
 <section class="hero checkup"><div class="wrap">
-  <p class="pill">Free Notion Checkup</p>
-  <h1>How many <span class="hl">blocks</span> does your Notion have?</h1>
+  <h1>How many blocks does your Notion have?</h1>
   <p class="lede">New free one-person workspaces stop at 5,000. Drop in your export to see your number, and what Notion leaves out of the file.</p>
 
   <div id="start">
@@ -155,33 +155,33 @@
 </div></section>
 
 <section id="how"><div class="wrap">
-  <h2 class="center">Get your export in three steps</h2>
+  <h2>Get your export in three steps</h2>
   <div class="grid3">
     <div class="card"><div class="num">1</div><h3>Open Notion's settings</h3><p>On a computer, go to Settings, then General, then Export all workspace content.</p></div>
     <div class="card"><div class="num">2</div><h3>Pick HTML</h3><p>It gives the closest count. Markdown &amp; CSV works too. Leave "Create folders for subpages" on.</p></div>
     <div class="card"><div class="num">3</div><h3>Drop the .zip above</h3><p>Notion may email you the link, and big workspaces can take up to 30 hours. Don't unzip it.</p></div>
   </div>
-  <p class="small center" style="margin-top:18px">Export facts from <a href="https://www.notion.com/help/export-your-content">Notion's export help page</a>, read December 21, 2026.</p>
+  <p class="small" style="margin-top:18px">Export facts from <a href="https://www.notion.com/help/export-your-content">Notion's export help page</a>, read December 21, 2026.</p>
 </div></section>
 
 <section id="limits"><div class="wrap intro">
-  <h2 class="center">Which limit is yours?</h2>
+  <h2>Which limit is yours?</h2>
   <div class="tbl"><table class="stack"><thead><tr><th>Your Notion workspace</th><th>Block limit</th></tr></thead><tbody>
     <tr><td data-l="Your Notion workspace">Free, one person, made on or after November 23, 2026</td><td data-l="Block limit">5,000</td></tr>
     <tr><td data-l="Your Notion workspace">Free, one person, made before that</td><td data-l="Block limit">None</td></tr>
     <tr><td data-l="Your Notion workspace">Free, two or more members</td><td data-l="Block limit">1,000</td></tr>
     <tr><td data-l="Your Notion workspace">Any paid plan</td><td data-l="Block limit">None</td></tr>
   </tbody></table></div>
-  <p class="small center">Deleting blocks doesn't give them back. From Notion's <a href="https://developers.notion.com/reference/workspace-block-limits">block limits</a> and <a href="https://www.notion.com/help/understanding-block-usage">block usage</a> pages, read December 21, 2026.</p>
+  <p class="small">Deleting blocks doesn't give them back. From Notion's <a href="https://developers.notion.com/reference/workspace-block-limits">block limits</a> and <a href="https://www.notion.com/help/understanding-block-usage">block usage</a> pages, read December 21, 2026.</p>
 </div></section>
 
-<section id="faq"><div class="wrap intro">
-  <h2 class="center">Questions</h2>
-  <details><summary>Is my export uploaded anywhere?</summary><p>No. This page reads the file inside your browser. Once the page has loaded you can turn off your wifi and it still works. The share card has counts only, never your page titles or words.</p></details>
-  <details><summary>How do you count blocks?</summary><p>Notion says everything in it is a block: text, images, lists, database rows and pages. An HTML export keeps each block's id, so we count the different ids. A Markdown &amp; CSV export has no ids, so we count paragraphs, headings, list items, to-dos, pictures, tables and their rows, then add your pages, databases and database rows.</p></details>
-  <details><summary>Why is Notion's number different?</summary><p>Ours is an estimate of what's in your export today. Notion counts every block ever added, including ones you've deleted, plus anything that wasn't in the export. To see Notion's own number, open Settings, then Upgrade plan.</p></details>
-  <details><summary>Does the 5,000-block limit apply to me?</summary><p>Only if you're the one member of a free workspace made on or after November 23, 2026. Older free one-person workspaces have no limit. Free workspaces with two or more members get 1,000 blocks. Paid plans have no limit.</p></details>
-  <details><summary>My export came as several files. What do I do?</summary><p>Pick them all at once, or drop them in together. If the parts are inside one .zip, pick that one. Don't unzip anything.</p></details>
+<section id="faq"><div class="wrap">
+  <h2>Questions</h2>
+  <div class="qa"><h3>Is my export uploaded anywhere?</h3><p>No. This page reads the file inside your browser. Once the page has loaded you can turn off your wifi and it still works. The share card has counts only, never your page titles or words.</p></div>
+  <div class="qa"><h3>How do you count blocks?</h3><p>Notion says everything in it is a block: text, images, lists, database rows and pages. An HTML export keeps each block's id, so we count the different ids. A Markdown &amp; CSV export has no ids, so we count paragraphs, headings, list items, to-dos, pictures, tables and their rows, then add your pages, databases and database rows.</p></div>
+  <div class="qa"><h3>Why is Notion's number different?</h3><p>Ours is an estimate of what's in your export today. Notion counts every block ever added, including ones you've deleted, plus anything that wasn't in the export. To see Notion's own number, open Settings, then Upgrade plan.</p></div>
+  <div class="qa"><h3>Does the 5,000-block limit apply to me?</h3><p>Only if you're the one member of a free workspace made on or after November 23, 2026. Older free one-person workspaces have no limit. Free workspaces with two or more members get 1,000 blocks. Paid plans have no limit.</p></div>
+  <div class="qa"><h3>My export came as several files. What do I do?</h3><p>Pick them all at once, or drop them in together. If the parts are inside one .zip, pick that one. Don't unzip anything.</p></div>
 </div></section>
 </main>
 <script type="module" src="checkup.js"></script>
