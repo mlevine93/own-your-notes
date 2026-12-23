@@ -34,29 +34,33 @@
 <main id="main">
 <section class="page-head"><div class="wrap">
   <h1>Set it up on your own computer</h1>
-  <p class="lede">You install Docker (a free program), paste a few commands and pick a password. It takes about five minutes once Docker is installed. Rather not? <a href="pricing.html#waitlist">We can run it for you</a> when that opens.</p>
-  <div class="toc" aria-label="On this page"><a href="#need">What you need</a><a href="#install">Install</a><a href="#import">Import from Notion</a><a href="#data">Your data</a><a href="#update">Updating</a><a href="#https">HTTPS</a><a href="#settings">Settings</a><a href="#node">Without Docker</a></div>
-</div></section>
-
-<section id="need"><div class="wrap intro">
-  <h2>What you need</h2>
-  <ul class="dots">
-    <li>A computer or server with Docker and Docker Compose. Docker Desktop on Mac and Windows includes both.</li>
-    <li>About 600 MB of disk for the app, plus room for your notes.</li>
-    <li>Linux (x64 or arm64), macOS, or Windows with Docker.</li>
-  </ul>
+  <p class="lede">You install Docker (a free program), pick a password and paste one command. It takes about five minutes once Docker is installed. Rather not? <a href="pricing.html#waitlist">We can run it for you</a> when that opens.</p>
+  <div class="toc" aria-label="On this page"><a href="#install">Five steps</a><a href="#help">If it doesn't start</a><a href="#phone">On your phone</a><a href="#import">Import from Notion</a><a href="#data">Where your notes are</a><a href="#update">Updating</a><a href="#servers">For servers</a></div>
 </div></section>
 
 <section id="install"><div class="wrap intro">
-  <h2>Install</h2>
+  <h2>Five steps</h2>
   <ol class="how wide">
-    <li><h3>Get the code</h3><div class="code"><button class="copy" type="button">Copy</button><pre>git clone https://github.com/mlevine93/own-your-notes.git
-cd own-your-notes</pre></div></li>
-    <li><h3>Pick a password</h3><p class="muted">Open <code>docker-compose.yml</code> and replace <code>change-me</code> with a long password of your own. The app refuses to start while the password is still <code>change-me</code>, and refuses to start on a network address with no password at all, so a fresh install can't be left open by accident.</p></li>
-    <li><h3>Start it</h3><div class="code"><button class="copy" type="button">Copy</button><pre>docker compose up -d --build</pre></div><p class="muted">Open <code>http://localhost:3000</code> (or your server's address on port 3000) and sign in with your password.</p></li>
-    <li><h3>Check it's healthy</h3><div class="code"><button class="copy" type="button">Copy</button><pre>docker compose ps          # STATUS says (healthy) after about 30 seconds
-docker compose logs notes  # shows why, if it isn't</pre></div></li>
+    <li><h3>Install Docker</h3><p class="muted">Docker is the program that runs the app. <a href="https://www.docker.com/products/docker-desktop/">Download Docker Desktop</a> for Mac or Windows, install it, then open it and leave it open. It's <a href="https://docs.docker.com/subscription/desktop-license/">free</a> for personal use and small businesses.</p></li>
+    <li><h3>Download Own Your Notes</h3><p class="muted"><a href="https://github.com/mlevine93/own-your-notes/archive/refs/heads/main.zip">Download the .zip</a> and unzip it. You get a folder called <code>own-your-notes-main</code>. Put it somewhere you'll keep it, because your notes will be saved inside.</p></li>
+    <li><h3>Pick a password</h3><p class="muted">In that folder, open <code>docker-compose.yml</code> with any text editor. Replace <code>change-me</code> with a long password of your own and save. The app won't start until you do.</p></li>
+    <li><h3>Start it</h3><p class="muted">Open a terminal in that folder. On Windows, right-click the folder and pick Open in Terminal. On a Mac, right-click it, then Services, then New Terminal at Folder. Paste this and press Enter:</p><div class="code"><button class="copy" type="button">Copy</button><pre>docker compose up -d --build</pre></div><p class="muted">The first start takes a few minutes while it builds.</p></li>
+    <li><h3>Open your notes</h3><p class="muted">Go to <a href="http://localhost:3000">localhost:3000</a> in your browser and sign in with your password. From now on it starts by itself whenever Docker is open.</p></li>
   </ol>
+</div></section>
+
+<section id="help"><div class="wrap intro">
+  <h2>If it doesn't start</h2>
+  <p class="muted">Run these in the same folder. The first says (healthy) about 30 seconds after the app starts. The second shows what went wrong.</p>
+  <div class="code"><button class="copy" type="button">Copy</button><pre>docker compose ps
+docker compose logs notes</pre></div>
+  <p class="muted">Still stuck? <a href="https://github.com/mlevine93/own-your-notes/issues/new">Open an issue on GitHub</a> with what you ran and what it printed.</p>
+</div></section>
+
+<section id="phone"><div class="wrap intro">
+  <h2>Open it on your phone</h2>
+  <p class="muted">While your phone is on the same wifi, open <code>http://</code> followed by your computer's IP address and <code>:3000</code>, like <code>http://192.168.1.20:3000</code>. Your computer has to be on.</p>
+  <p class="muted">To find that address on Windows, open Settings, then Network &amp; internet, then your wifi's properties, and look for IPv4 address. On a Mac, open System Settings, then Wi-Fi, then Details.</p>
 </div></section>
 
 <section id="import"><div class="wrap intro">
@@ -80,16 +84,26 @@ docker compose exec notes node dist/server.js import /tmp/export.zip</pre></div>
       <tr><td data-l="Path"><code>imports/</code></td><td data-l="What it is">Your original Notion .zip files</td></tr>
     </tbody>
   </table></div>
-  <figure class="frame shot"><img src="img/backups.jpg" alt="The Backups and export screen, listing the database, the Markdown copy and the daily snapshots with their folders" width="2560" height="1600" loading="lazy"><figcaption class="cap">Backups and export, in the app. It shows the real paths on your disk.</figcaption></figure>
+  <figure class="frame shot"><img src="img/backups.jpg" alt="The Backups and export screen, listing the database, the Markdown copy and the daily snapshots with their folders" width="2160" height="1400" loading="lazy"><figcaption class="cap">Backups and export, in the app. It shows the real paths on your disk.</figcaption></figure>
   <p class="muted">To back up, copy the <code>data</code> folder anywhere: another disk, Dropbox, a USB stick. For a copy that's guaranteed consistent while the app is running, use the newest file in <code>data/backups/</code>, or make one on demand under Backups and export in the app.</p>
 </div></section>
 
 <section id="update"><div class="wrap intro">
   <h2>Updating</h2>
-  <div class="code"><button class="copy" type="button">Copy</button><pre>cp -r data data-before-update   # cheap insurance
+  <p class="muted">Download the new .zip and unzip it. Copy your <code>data</code> folder and your <code>docker-compose.yml</code> from the old folder into the new one, then start it from there. Keep the old folder until you've checked your notes.</p>
+  <p class="muted">If you used git:</p>
+  <div class="code"><button class="copy" type="button">Copy</button><pre>cp -r data data-before-update
 git pull
 docker compose up -d --build</pre></div>
-  <p class="muted">Database changes between versions run automatically on start.</p>
+</div></section>
+
+<section id="servers"><div class="wrap intro">
+  <h2>For servers</h2>
+  <p class="muted">Everything below is for people running this on a server or changing how it runs. On your own computer you can stop here.</p>
+  <ul class="dots">
+    <li>Linux (x64 or arm64) with Docker and Docker Compose, about 600 MB of disk for the app, plus room for your notes.</li>
+    <li>To get the code with git: <code>git clone https://github.com/mlevine93/own-your-notes.git</code></li>
+  </ul>
 </div></section>
 
 <section id="https"><div class="wrap intro">
@@ -127,7 +141,7 @@ OYN_PASSWORD='something long' npm start</pre></div>
 
 <section id="tested"><div class="wrap intro">
   <h2>How this guide was tested</h2>
-  <p class="muted">Every step was run end to end on December 16, 2026, except the HTTPS examples, which say so.</p>
+  <p class="muted">The Docker setup was run end to end on a Linux machine on December 16, 2026. The Docker Desktop clicks on Windows and Mac, and the HTTPS examples, have not been tested by us yet.</p>
   <ul class="dots">
     <li>The Docker image built from the repo's Dockerfile and run with a data folder mounted.</li>
     <li><code>docker compose up -d</code> with the repo's compose file (password changed): the container reached healthy.</li>
@@ -146,7 +160,7 @@ OYN_PASSWORD='something long' npm start</pre></div>
 </main>
 <footer><div class="wrap">
   <p>Made by Mack Levine. <a href="https://macklevine.co">Get in touch</a></p>
-  <p><a href="pricing.html">Pricing</a><a href="self-host.html">Set it up</a><a href="notion.html">From Notion</a><a href="checkup.html">Notion Checkup</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a><a href="https://ownyouremail.io">Own Your Email</a></p>
+  <p><a href="pricing.html">Pricing</a><a href="self-host.html">Set it up</a><a href="notion.html">From Notion</a><a href="compare.html">Compare</a><a href="checkup.html">Notion Checkup</a><a href="open-source.html">Open source</a><a href="https://github.com/mlevine93/own-your-notes">GitHub</a><a href="https://ownyouremail.io">Own Your Email</a></p>
 </div></footer>
 <script>
 {

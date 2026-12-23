@@ -215,3 +215,17 @@ footer p{margin:0;display:flex;flex-wrap:wrap;gap:6px 18px}
 footer a[aria-current]{color:var(--ink);text-decoration:underline}
 .nb{white-space:nowrap}
 .hero .trust{margin:0 0 22px}
+
+/* Flat color behind the pictures, so the app stands out from the page */
+.stage{margin:0;background:var(--link-tint);padding:28px 28px 0}
+.stage img,.stage video{display:block;width:100%;height:auto;border:1px solid var(--ink);border-bottom:0}
+.stage.gold{background:var(--gold);padding:36px 36px 0}
+.stage.red{background:var(--accent)}
+.stage.narrow{padding-inline:28px}.stage.narrow img{max-width:300px;margin:0 auto}
+.stage-cap{margin:10px 0 0;font-size:14px;color:var(--ink-2)}
+.row.flip>:first-child{order:2}
+.row.flip{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+.founder.photo{display:grid;grid-template-columns:200px minmax(0,1fr);gap:8px 36px;align-items:start}
+.founder.photo img{width:200px;height:200px;object-fit:cover;border:1px solid var(--ink)}
+.stage.shot{margin-top:44px}
+@media(max-width:720px){.stage.zoom img{height:290px;object-fit:cover;object-position:left top}.row.flip{grid-template-columns:minmax(0,1fr)}.row.flip>:first-child{order:0}.stage{padding:16px 16px 0}.stage.gold{padding:20px 20px 0}.stage.narrow{padding-inline:28px}.founder.photo{grid-template-columns:minmax(0,1fr);gap:18px}.founder.photo img{width:140px;height:140px}}

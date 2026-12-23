@@ -112,7 +112,7 @@ await Promise.all([
   const tree = p.locator('ul.tree[role=tree]');
   await p.getByLabel('Page title').first().waitFor({ timeout: 20000 });
   await menu();
-  ok(T('their pages are in the sidebar, no sample ones'), /Habit Tracker/.test(await tree.innerText()) && !/Q1 plan/.test(await tree.innerText()));
+  ok(T('their pages are in the sidebar, no sample ones'), /Habit Tracker/.test(await tree.innerText()) && !/Weekend in Vermont/.test(await tree.innerText()));
   await tree.locator('a', { hasText: 'Habit Tracker' }).first().click();
   await p.locator('th, [role=columnheader]').getByText('Practiced guitar').first().waitFor({ timeout: 10000 });
   await p.waitForTimeout(400);
@@ -162,7 +162,7 @@ await Promise.all([
   await p.waitForLoadState('load');
   await p.locator('.welcome h1').waitFor({ timeout: 20000 });
   await menu();
-  ok(T('Start over goes back to the sample notes'), /Q1 plan/.test(await tree.innerText()) && !/Journal/.test(await tree.innerText()));
+  ok(T('Start over goes back to the sample notes'), /Weekend in Vermont/.test(await tree.innerText()) && !/Journal/.test(await tree.innerText()));
 
   // Straight to the import with no file handed over.
   await p.goto(`${base}/try/?import`);
