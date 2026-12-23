@@ -1,5 +1,5 @@
 // Retakes the website's pictures from the real app: site/img history, phone, calendar, board, backups, page, import (jpg), the hero
-// video with its poster, and the two share images. Run after a look change: npm run build && npx tsx scripts/site-shots.ts
+// video with its poster, and the share images (img/share). Run after a look change: npm run build && npx tsx scripts/site-shots.ts
 // Needs ffmpeg. Notes shown are the demo's sample pages and the public Notion export in test/fixtures.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -122,24 +122,48 @@ if (want('import')) {
   await srv.stop();
 }
 
-// 3. Share images (1200x630), in the site's own heading font
+// 3. Share images (1200x630), one per page. Red so a shared link stands out in a white or black feed, one big headline
+// that still reads at phone size, one real picture. The bottom left stays empty: X lays the page title over it.
 if (want('cards')) {
   const font = fs.readFileSync('site/fonts/archivo-heading.woff2').toString('base64');
-  const card = (h1: string, sub: string, brand: string, extra = '') => `<!doctype html><style>
+  const logo = fs.readFileSync('site/favicon.svg', 'utf8').replace(/#101820/g, '#fff');
+  const src = (name: string) => `data:image/jpeg;base64,${fs.readFileSync(path.join(img, name)).toString('base64')}`;
+  // width = how wide the whole picture is drawn; left/top = where its corner sits inside the frame (negative crops it); hide = pixels left off its top.
+  const pic = (name: string, width: number, left = 0, top = 0, hide = 0) => `<div class="pic"><img src="${src(name)}" style="width:${width}px;left:${left}px;top:${top}px;clip-path:inset(${hide}px 0 0 0)"></div>`;
+  const card = (h1: string, art: string, size = 76) => `<!doctype html><style>
 @font-face{font-family:H;src:url(data:font/woff2;base64,${font})}
-body{margin:0;width:1200px;height:630px;box-sizing:border-box;border:2px solid #101820;background:#f7f5ef;color:#101820;padding:60px 70px;font:500 31px/1.4 "Segoe UI",system-ui,sans-serif;display:flex;flex-direction:column}
-.b{display:flex;align-items:center;gap:18px;font-weight:800;font-size:34px}.l{width:52px;height:52px;box-sizing:border-box;border-radius:14px;background:#aa0000;border:2px solid #101820;display:grid;align-content:center;gap:5px;padding:0 9px}
-.l i{height:6px;border-radius:3px;background:#fff}.l i:nth-child(2){background:#b3995d}.l i:nth-child(3){width:70%}
-h1{font:800 78px/1.1 H;margin:auto 0}p{margin:0;color:#5a5448}.bar{height:34px;border:3px solid #101820;background:#f1e9d6;margin-bottom:26px}.bar i{display:block;height:100%;width:61%;background:#aa0000;border-right:3px solid #101820}</style>
-<div class="b"><span class="l"><i></i><i></i><i></i></span>${brand}</div><h1>${h1}</h1>${extra}<p>${sub}</p>`;
+*{box-sizing:border-box;margin:0}body{position:relative;overflow:hidden;width:1200px;height:630px;background:#aa0000;color:#fff}
+.b{position:absolute;left:64px;top:54px;display:flex;align-items:center;gap:18px;font:800 36px H}.b svg{width:64px;height:64px}
+h1{position:absolute;left:64px;top:174px;width:600px;font:800 ${size}px/1.06 H;letter-spacing:-.01em}
+.fold{position:absolute;right:0;bottom:0;width:120px;height:120px;background:#b3995d;clip-path:polygon(0 0,100% 0,0 100%);z-index:2}
+.cut{position:absolute;right:0;bottom:0;width:120px;height:120px;background:#aa0000;clip-path:polygon(100% 0,100% 100%,0 100%);z-index:2}
+.pic{position:absolute;left:690px;top:54px;right:0;bottom:0;background:#f7f5ef;border:3px solid #101820;border-width:3px 0 0 3px;overflow:hidden}.pic img{position:absolute}
+.pic pre{padding:60px 0 0 44px;font:700 38px/1.75 ui-monospace,Menlo,Consolas,monospace;color:#101820}.pic pre i{font-style:normal;color:#aa0000}
+.pic pre.src{padding:26px 0 0 26px;font-size:19px;line-height:1.7;font-weight:500}.num{padding:62px 0 0 48px;color:#101820;font:800 130px/1 H}.num small{display:block;text-wrap:balance;width:400px;font-size:38px;line-height:1.2;margin-top:14px}.bar{height:46px;margin:34px 70px 0 48px;border:3px solid #101820;background:#f1e9d6}.bar i{display:block;width:61%;height:100%;background:#aa0000}</style>
+<div class="b">${logo}Own Your Notes</div><h1>${h1}</h1>${art}<i class="cut"></i><i class="fold"></i>`;
+  // Compare: its own table, as a phone shows it. Open source: the start of the function that saves every page.
+  const c = await browser.newPage({ viewport: { width: 390, height: 900 }, deviceScaleFactor: 2 });
+  await c.goto('file://' + path.resolve('site/compare.html'));
+  await c.evaluate(() => document.fonts.ready);
+  const versus = (await c.locator('table.stack').first().screenshot()).toString('base64');
+  const lines = fs.readFileSync('src/server/store.ts', 'utf8').split('\n');
+  const from = lines.findIndex((l) => /^  save\(/.test(l));
+  const code = lines.slice(from, from + 17).map((l) => l.slice(2).replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('\n');
   const p = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+  fs.mkdirSync(path.join(img, 'share'), { recursive: true });
   for (const [file, html] of [
-    ['og.png', card('Your notes, docs<br>and to-dos in<br>one free app.', 'ownyournotes.io', 'Own Your Notes', `<style>h1{font-size:60px}.pic{position:absolute;left:660px;top:78px;width:640px;height:480px;border:2px solid #101820;overflow:hidden}.pic img{position:absolute;width:1080px;left:-310px;top:-190px}body{position:relative;overflow:hidden}.band{position:absolute;left:760px;top:0;right:0;bottom:0;background:#b3995d;z-index:-1}</style><div class="band"></div><div class="pic"><img src="data:image/jpeg;base64,${fs.readFileSync(path.join(img, 'hero.jpg')).toString('base64')}"></div>`)],
-    ['og-checkup.png', card('How many blocks does your Notion have?', 'New free one-person workspaces stop at 5,000. Check yours free, nothing uploaded.', 'Notion Checkup, by Own Your Notes', '<div class="bar"><i></i></div>')],
+    ['home', card('Your notes,<br>docs and<br>to-dos in one<br>free app.', pic('hero.jpg', 1200, -356, -112, 141))],
+    ['try', card('Try it in your<br>browser.<br>No signup.', pic('list.jpg', 1160, 0, 6), 84)],
+    ['pricing', card('Free if you<br>run it. $8 a<br>month if<br>we do.', pic('phone.jpg', 520, 0, -186), 84)],
+    ['notion', card('Bring your<br>Notion with<br>you, in one<br>upload.', pic('import.jpg', 830, 24, 60), 80)],
+    ['compare', card('Notion and Own Your Notes, feature by feature.', `<div class="pic"><img src="data:image/png;base64,${versus}" style="width:470px;left:20px;top:20px"></div>`, 70)],
+    ['self-host', card('Set it up on your own computer.', '<div class="pic"><pre><i>$</i> docker compose\n  up -d --build\n\n<i>&gt;</i> localhost:3000</pre></div>', 84)],
+    ['open-source', card('Every line that touches your notes is public.', `<div class="pic"><pre class="src">${code}</pre></div>`, 74)],
+    ['checkup', card('How many blocks does your Notion have?', '<div class="pic"><div class="num">5,000<small>blocks, and a new free solo Notion is full</small></div><div class="bar"><i></i></div></div>', 78)],
   ]) {
     await p.setContent(html);
-    await p.evaluate(() => document.fonts.ready);
-    await p.screenshot({ path: path.join(img, file) });
+    await p.evaluate(() => Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode())]));
+    await p.screenshot({ path: path.join(img, 'share', file + '.png') });
   }
 }
 await browser.close();

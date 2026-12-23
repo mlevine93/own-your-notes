@@ -4,6 +4,10 @@
   "installCommand": "npm ci",
   "buildCommand": "node scripts/build-site.mjs",
   "outputDirectory": "dist/site",
+  "redirects": [
+    { "source": "/img/og.png", "destination": "/img/share/home.png", "permanent": true },
+    { "source": "/img/og-checkup.png", "destination": "/img/share/checkup.png", "permanent": true }
+  ],
   "headers": [
     { "source": "/try/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] }
   ]
