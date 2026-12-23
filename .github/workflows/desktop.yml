@@ -26,7 +26,7 @@ jobs:
       matrix:
         include:
           - name: macos-universal
-            os: macos-latest
+            os: macos-15-intel # macos-latest (Apple silicon) waited out its queue on 2026-12-23; this builds both kinds
             target: universal-apple-darwin
             rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
           - name: windows-x64
@@ -147,14 +147,22 @@ jobs:
 
   draft:
     needs: [build, try-it]
-    if: ${{ !cancelled() && inputs.draft_tag != '' && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && inputs.draft_tag != '' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: all
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.from_run != '' }}
+        with:
+          path: all
+          pattern: own-your-notes-*
+          run-id: ${{ inputs.from_run }}
+          github-token: ${{ github.token }}
       # Fixed names, so the website can link to releases/latest/download/<name> and never needs a new link.
       - name: Put the installers on the draft release
         env:
@@ -163,10 +171,10 @@ jobs:
           TAG: ${{ inputs.draft_tag }}
         run: |
           mkdir out
-          find all/own-your-notes-windows-x64 -name '*.exe' -exec cp {} out/Own-Your-Notes-Windows.exe \;
-          find all/own-your-notes-macos-universal -name '*.dmg' -exec cp {} out/Own-Your-Notes-Mac.dmg \;
-          find all/own-your-notes-linux-x64 -name '*.AppImage' -exec cp {} out/Own-Your-Notes-Linux.AppImage \;
-          find all/own-your-notes-linux-x64 -name '*.deb' -exec cp {} out/Own-Your-Notes-Linux.deb \;
+          find all/own-your-notes-windows-x64 -name '*-setup.exe' -exec cp {} out/Own-Your-Notes-Windows.exe \; || true
+          find all/own-your-notes-macos-universal -name '*.dmg' -exec cp {} out/Own-Your-Notes-Mac.dmg \; || true
+          find all/own-your-notes-linux-x64 -name '*.AppImage' -exec cp {} out/Own-Your-Notes-Linux.AppImage \; || true
+          find all/own-your-notes-linux-x64 -name '*.deb' -exec cp {} out/Own-Your-Notes-Linux.deb \; || true
           (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
           (cd all && zip -qr ../out/test-screenshots.zip try-*)
           if gh release view "$TAG" --json isDraft --jq .isDraft > state 2>/dev/null; then

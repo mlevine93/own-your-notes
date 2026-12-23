@@ -20,6 +20,8 @@ const ok = (cond, what) => { console.log(cond ? 'ok  ' : 'FAIL', what); if (!con
 const until = async (what, fn, ms = 60_000) => {
   const start = Date.now();
   while (Date.now() - start < ms) { if (await fn()) return ok(true, `${what} (${((Date.now() - start) / 1000).toFixed(1)}s)`); await sleep(250); }
+  screen('timed-out.png');
+  console.log(ps(`Get-CimInstance Win32_Process | Where-Object { $_.Name -match 'own-your|webview' } | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }; Get-Content '${path.join(data, 'logs', 'desktop-server.log')}' -Tail 20 -ErrorAction SilentlyContinue`).stdout);
   throw new Error(`timed out: ${what}`);
 };
 const ps = (script) => spawnSync('powershell', ['-NoProfile', '-Command', script], { encoding: 'utf8' });
@@ -29,6 +31,9 @@ const screen = (name) => {
 };
 const running = () => /own-your-notes/i.test(execFileSync('tasklist', { encoding: 'utf8' }));
 
+// WebView2 ignores the environment variable when the app runs as administrator, as it does on GitHub's machines.
+// The policy key works there too.
+ps(`New-Item 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments' -Force | New-ItemProperty -Name 'own-your-notes.exe' -Value '--remote-debugging-port=9333' -Force`);
 async function open() {
   spawn(exe, { detached: true, stdio: 'ignore', env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333' } }).unref();
   let browser;
