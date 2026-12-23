@@ -712,13 +712,13 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
       {showWelcome && (
         <section className="welcome" aria-labelledby="welcome-h">
           <h1 id="welcome-h">
-            {DEMO && (window as any).__oynDemo?.imported ? 'Your Notion notes, opened here' : DEMO ? 'A working copy of Own Your Notes' : canImport ? 'Write a page, or bring your Notion over' : 'Write your first page'}
+            {DEMO && (window as any).__oynDemo?.imported ? 'Your Notion notes, opened here' : DEMO ? 'Have a look around' : canImport ? 'Write a page, or bring your Notion over' : 'Write your first page'}
           </h1>
           <p className="lede">
             {DEMO && (window as any).__oynDemo?.imported
               ? 'These are your Notion notes, open in a working copy of Own Your Notes. They are kept only in this browser.'
               : DEMO
-              ? 'Your notes, docs and to-dos in one free app. This copy has a few sample pages, so click anything.'
+              ? 'This is the real app with a few sample notes in it. Click anything, change anything.'
               : 'Pages and databases like Notion, kept on your own computer or server. Every page is also saved as a plain Markdown file you can open without this app.'}
           </p>
           {guide && (
@@ -732,7 +732,7 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
               <button className={guide ? 'btn-secondary' : 'btn-primary'} onClick={onNew}>Write a page</button>
             </li>
             <li>
-              <div><h3>Try a database</h3><p className="muted">One list of items you can see as a table, a board or a calendar.</p></div>
+              <div><h3>{DEMO ? 'Try a list' : 'Try a database'}</h3><p className="muted">One list of items you can see as a table, a board or a calendar.</p></div>
               {sampleDb ? (
                 <button className="btn-secondary" onClick={() => open(sampleDb.id)}>Open {sampleDb.title || 'the sample database'}</button>
               ) : (
@@ -747,7 +747,7 @@ function Home({ tree, onNew, onNewDb, canImport }: { tree: TreeItem[]; onNew: ()
             )}
             {DEMO && (
               <li>
-                <div><h3>Keep it for real</h3><p className="muted">Run it free on your own computer, or join the waitlist for hosted. Both add backups, plain Markdown copies and syncing between your devices.</p></div>
+                <div><h3>Want to keep it?</h3><p className="muted">Run it free on your own computer, or join the waitlist and we'll run it for you when that opens.</p></div>
                 <a className="btn-secondary" href={GET_URL} target="_blank" rel="noopener">Get Own Your Notes</a>
               </li>
             )}

@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://ownyournotes.io/</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://ownyournotes.io/notion.html</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://ownyournotes.io/checkup.html</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://ownyournotes.io/pricing.html</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://ownyournotes.io/self-host.html</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://ownyournotes.io/open-source.html</loc><lastmod>2026-12-21</lastmod></url>
-  <url><loc>https://ownyournotes.io/try/</loc><lastmod>2026-12-20</lastmod></url>
+  <url><loc>https://ownyournotes.io/</loc><lastmod>2026-12-23</lastmod></url>
+  <url><loc>https://ownyournotes.io/notion.html</loc><lastmod>2026-12-23</lastmod></url>
+  <url><loc>https://ownyournotes.io/compare.html</loc><lastmod>2026-12-23</lastmod></url>
+  <url><loc>https://ownyournotes.io/checkup.html</loc><lastmod>2026-12-23</lastmod></url>
+  <url><loc>https://ownyournotes.io/pricing.html</loc><lastmod>2026-12-23</lastmod></url>
+  <url><loc>https://ownyournotes.io/self-host.html</loc><lastmod>2026-12-23</lastmod></url>
+  <url><loc>https://ownyournotes.io/open-source.html</loc><lastmod>2026-12-23</lastmod></url>
+  <url><loc>https://ownyournotes.io/try/</loc><lastmod>2026-12-23</lastmod></url>
 </urlset>

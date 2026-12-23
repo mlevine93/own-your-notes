@@ -69,13 +69,13 @@ await check('settings', async () => {
 
 await check('ask', async () => {
   await p.getByRole('button', { name: /Ask your notes/ }).click();
-  await p.getByLabel('Question').fill('What is in the Q1 plan?');
+  await p.getByLabel('Question').fill('What is in the Weekend in Vermont page?');
   await p.getByLabel('Question').press('Enter');
   const turn = p.locator('.ask-turn').last();
   await turn.locator('a.cite').first().waitFor(T);
   const answer = await turn.locator('.ask-text').innerText();
   const sources = await turn.locator('.ask-sources').innerText();
-  if (!answer.includes('From your notes: Q1 plan')) throw new Error('answer was: ' + answer);
+  if (!answer.includes('From your notes: Weekend in Vermont')) throw new Error('answer was: ' + answer);
   await turn.locator('a.cite').first().click();
   await p.locator('.doc .bn-editor').waitFor(T);
   return { answer, sources, opened: await p.getByLabel('Page title').inputValue() };
@@ -83,7 +83,7 @@ await check('ask', async () => {
 
 await check('askSearchTool', async () => {
   await p.getByRole('button', { name: /Ask your notes/ }).click();
-  await p.getByLabel('Question').fill('search for habits');
+  await p.getByLabel('Question').fill('search for cider');
   await p.getByLabel('Question').press('Enter');
   const turn = p.locator('.ask-turn').last();
   await turn.locator('a.cite').first().waitFor(T);
@@ -110,12 +110,12 @@ await check('rewriteSelection', async () => {
 });
 
 await check('fillColumn', async () => {
-  await p.locator('ul.tree[role=tree] a', { hasText: 'Content calendar' }).click();
+  await p.locator('ul.tree[role=tree] a', { hasText: 'House projects' }).click();
   await p.getByRole('tab', { name: 'Table' }).click(T);
   await p.getByRole('button', { name: 'Edit column Status' }).click(T);
   await p.getByRole('button', { name: /Fill with AI/ }).click();
   const dlg = p.getByRole('dialog', { name: 'Fill with AI' });
-  await dlg.getByLabel('What should go in this column?').fill('Where the post is');
+  await dlg.getByLabel('What should go in this column?').fill('Where the job stands');
   await dlg.getByLabel(/Only rows where it/).uncheck();
   await dlg.getByRole('button', { name: 'Fill' }).click();
   await dlg.locator('.fill-progress').getByText(/(\d+) of \1 rows filled/).waitFor(T);

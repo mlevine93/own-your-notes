@@ -10,52 +10,37 @@ const bullet = (text: string): Block => ({ type: 'bulletListItem', content: [t(t
 
 export function seed(store: Store) {
   const welcome = store.create({ title: 'Start here', cover: 'color:sand' });
-  const plan = store.create({ title: 'Q1 plan' });
+  const plan = store.create({ title: 'Weekend in Vermont' });
   store.setFavorite(plan.id, true);
   const mention = (pageId: string, title: string) => ({ type: 'mention', props: { pageId, title } });
   store.save(welcome.id, {
     baseRev: 1,
     clientId: 'seed',
     content: [
-      { type: 'callout', props: { icon: '💡', tone: 'yellow' }, content: [t('This is a preview of Own Your Notes that runs entirely in your browser. Everything you change is kept on this device only.')], children: [] },
-      head('Try these'),
-      todo('Type / on an empty line to add headings, to-dos, toggles, quotes or code'),
-      todo('Open the Content calendar and drag a card to another column'),
-      todo('Switch the Content calendar to its Calendar view'),
-      todo('Open Q1 plan, then History, and restore an older version'),
-      { type: 'checkListItem', props: { checked: false }, content: [t('Type @ and a page name to link to it. This links to '), mention(plan.id, 'Q1 plan'), t(': rename that page and this link follows.')], children: [] },
-      todo('Hover the title to add an icon or a cover to any page'),
-      todo('Pick Dark at the bottom of the sidebar'),
-      todo('Type /callout for a highlighted note like the one above'),
-      todo('Type /equation for math. Click the one below to edit it'),
-      { type: 'equation', props: { latex: '\\text{Yield on cost} = \\frac{\\text{NOI}}{\\text{Total cost}}' }, children: [] } as Block,
-      todo('Type /2 columns to put blocks side by side, like these two'),
-      {
-        type: 'columns',
-        props: {},
-        children: [
-          { type: 'column', props: { width: 1 }, children: [para(t('This is the left column. Drag blocks into it or out of it.'))] },
-          { type: 'column', props: { width: 1 }, children: [para(t('And this is the right one. On a phone the columns stack.'))] },
-        ],
-      } as Block,
-      todo('Drag a page in the sidebar above or below another to reorder it, or onto it to put it inside'),
-      todo('Tap Favorite at the top of a page to pin it to the top of the sidebar'),
-      todo('Make a new page and start it from the Meeting notes template'),
-      todo('Tap Search in the sidebar (or press Ctrl+K) and look for "habits"'),
-      todo('Move a page to Trash, then bring it back'),
-      head('Not in this preview'),
-      para(t('The Markdown folder, backups and live editing between devices need the self-hosted app, because they run on your own computer or server.')),
+      { type: 'callout', props: { icon: '👋', tone: 'yellow' }, content: [t('This is the real app, running in your browser with a few sample notes. Change anything you like. It stays on this device.')], children: [] },
+      head('Five things to try'),
+      todo('Tick this box'),
+      todo('Click New page and write something'),
+      todo('Open House projects and drag a card to Done'),
+      { type: 'checkListItem', props: { checked: false }, content: [t('Open '), mention(plan.id, 'Weekend in Vermont'), t(', click History and bring back an older version')], children: [] },
+      todo('Click Search and look for "cider"'),
+      head('When you want more'),
+      bullet('Type / on an empty line for headings, to-dos, pictures, tables and more'),
+      bullet('Type @ and a page name to link to that page'),
+      bullet('Hover a page title to add an icon or a cover'),
+      bullet('Look at House projects as a table or a calendar'),
+      bullet('Start a new page from the Meeting notes template'),
+      head('What the demo leaves out'),
+      para(t('Backups, sharing with other people and using it on more than one device. Those come with the app itself.')),
     ],
   });
 
+  // A trip, written in three sittings, so History has something to show.
+  const steps = [bullet('Friday: drive up after work, dinner in town'), bullet('Saturday: hike in the morning, cider in the afternoon'), bullet('Sunday: big breakfast, home by 4')];
   const versions: Block[][] = [
-    [head('Goals'), bullet('Move the team wiki out of Notion'), bullet('Weekly review every Friday')],
-    [head('Goals'), bullet('Move the team wiki out of Notion'), bullet('Weekly review every Friday'), head('This week'), todo('Export the Notion workspace', true), todo('Import it and check the databases')],
-    [
-      head('Goals'), bullet('Move the team wiki out of Notion'), bullet('Weekly review every Friday'), bullet('Write every day, even badly'),
-      head('This week'), todo('Export the Notion workspace', true), todo('Import it and check the databases', true), todo('Share the board with the team'),
-      para(t('Notes stay as plain Markdown in the data folder, so nothing is stuck in an app.')),
-    ],
+    [para(t('Leave early Saturday and skip the traffic?')), head('The plan'), ...steps.slice(0, 2)],
+    [head('The plan'), ...steps, head('Pack'), todo('Hiking boots'), todo('Rain jackets')],
+    [head('The plan'), ...steps, head('Pack'), todo('Hiking boots', true), todo('Rain jackets', true), todo('Phone chargers'), todo('Snacks for the drive')],
   ];
   let rev = 1;
   versions.forEach((content, i) => {
@@ -63,12 +48,12 @@ export function seed(store: Store) {
     if (r.ok) rev = r.rev;
   });
 
-  const db = store.create({ title: 'Content calendar', kind: 'database' });
+  const db = store.create({ title: 'House projects', kind: 'database' });
   const schema: Column[] = [
     ...(store.get(db.id).schema ?? []),
-    { id: 'status', name: 'Status', type: 'select', options: ['Idea', 'Drafting', 'Editing', 'Published'] },
+    { id: 'status', name: 'Status', type: 'select', options: ['To do', 'Doing', 'Done'] },
+    { id: 'room', name: 'Room', type: 'select', options: ['Kitchen', 'Bathroom', 'Bedroom', 'Outside'] },
     { id: 'due', name: 'Due', type: 'date' },
-    { id: 'tags', name: 'Tags', type: 'multi_select', options: ['Guide', 'Story', 'Update'] },
   ];
   store.setSchema(db.id, schema);
   const now = new Date();
@@ -76,31 +61,44 @@ export function seed(store: Store) {
     const x = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
     return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
   };
-  const rows: [string, string, string | null, string[]][] = [
-    ['How we moved off Notion in an afternoon', 'Published', day(-10), ['Story']],
-    ['Self-hosting on a small server', 'Editing', day(2), ['Guide']],
-    ['Five habits for a tidy workspace', 'Drafting', day(5), ['Guide']],
-    ['Year in review', 'Drafting', day(12), ['Story']],
-    ['Board view tips', 'Idea', null, ['Guide']],
-    ['What changed this month', 'Idea', null, ['Update']],
-    ['Keeping notes for ten years', 'Idea', null, ['Story']],
+  const rows: [string, string, string, string | null][] = [
+    ['Fix the leaky faucet', 'To do', 'Kitchen', day(2)],
+    ['Clean the gutters', 'To do', 'Outside', day(5)],
+    ['New shower curtain', 'To do', 'Bathroom', null],
+    ['Paint the bedroom', 'Doing', 'Bedroom', day(3)],
+    ['Hang the shelves', 'Doing', 'Kitchen', day(-1)],
+    ['Replace the porch light', 'Done', 'Outside', day(-6)],
   ];
-  for (const [title, status, due, tags] of rows) store.create({ parentId: db.id, title, props: { status, due, tags } });
+  for (const [title, status, room, due] of rows) store.create({ parentId: db.id, title, props: { status, room, due } });
   store.setViews(db.id, [
     { id: 'board', name: 'Board', type: 'board', groupBy: 'status' },
     { id: 'table', name: 'Table', type: 'table' },
     { id: 'cal', name: 'Calendar', type: 'calendar', dateCol: 'due' },
   ]);
 
-  const reading = store.create({ title: 'Reading notes' });
-  store.save(reading.id, {
+  const books = store.create({ title: 'Books to read' });
+  store.save(books.id, {
     baseRev: 1,
     clientId: 'seed',
     content: [
-      para(t('A normal page with pages inside it. Add one with / then "Page inside".')),
-      head('Ideas worth keeping'),
-      bullet('Write things down the day you learn them'),
-      bullet('Small habits beat big plans'),
+      head('Next up'),
+      todo('Project Hail Mary, Andy Weir'),
+      todo('The Overstory, Richard Powers'),
+      head('Finished'),
+      todo('Atomic Habits, James Clear', true),
+    ],
+  });
+  const recipes = store.create({ title: 'Recipes' });
+  store.save(recipes.id, {
+    baseRev: 1,
+    clientId: 'seed',
+    content: [
+      head('Sunday pancakes'),
+      bullet('2 cups flour'),
+      bullet('2 eggs'),
+      bullet('1 and 1/2 cups milk'),
+      bullet('1 tablespoon baking powder'),
+      para(t('Whisk it, let it sit five minutes, then cook on medium until it bubbles.')),
     ],
   });
   store.create({

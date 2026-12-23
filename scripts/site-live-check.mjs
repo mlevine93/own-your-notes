@@ -5,7 +5,7 @@ import { chromium } from '@playwright/test';
 const U = (process.argv[2] || 'https://ownyournotes.io').replace(/\/$/, '');
 const testEmail = process.argv[3];
 const fails = []; const fail = (m) => { fails.push(m); console.log('FAIL', m); };
-for (const p of ['/', '/notion.html', '/self-host.html', '/pricing.html', '/open-source.html', '/style.css', '/img/board.jpg', '/favicon.svg', '/try/']) {
+for (const p of ['/', '/notion.html', '/compare.html', '/checkup.html', '/self-host.html', '/pricing.html', '/open-source.html', '/style.css', '/img/hero.jpg', '/favicon.svg', '/try/']) {
   const r = await fetch(U + p); if (r.status !== 200) fail(`${p} -> ${r.status}`);
 }
 { const r = await fetch(U + '/no-such-page'); if (r.status !== 404 || !(await r.text()).includes("doesn't exist")) fail('404 page not served'); }
@@ -18,7 +18,7 @@ const b = await chromium.launch({ executablePath: process.env.CHROME_PATH || '/u
 for (const vp of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
   const p = await b.newPage({ viewport: vp }); const errs = [];
   p.on('pageerror', (e) => errs.push(String(e))); p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
-  await p.goto(U + '/'); await p.getByRole('link', { name: 'Try it now, no signup' }).click();
+  await p.goto(U + '/'); await p.getByRole('link', { name: 'Try it now, no signup' }).first().click();
   await p.getByText('Recently edited').waitFor({ timeout: 30000 }).catch(() => fail(`demo ${vp.width}: didn't open`));
   if (errs.length) fail(`demo ${vp.width}: ${errs.join('; ')}`);
   await p.close();
@@ -26,9 +26,9 @@ for (const vp of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
 if (testEmail) {
   const p = await b.newPage();
   await p.goto(U + '/pricing.html#waitlist');
-  await p.locator('form[data-waitlist] input[type=email]').fill(testEmail);
-  await p.locator('form[data-waitlist] button').click();
-  await p.locator('.wl-msg.ok').waitFor({ timeout: 15000 }).catch(async () => fail(`signup: ${await p.locator('.wl-msg').textContent()}`));
+  await p.locator('#wl-email').fill(testEmail);
+  await p.locator('#waitlist form button').click();
+  await p.locator('#waitlist .wl-msg.ok').waitFor({ timeout: 15000 }).catch(async () => fail(`signup: ${await p.locator('#waitlist .wl-msg').textContent()}`));
   const again = await post({ email: testEmail, source: 'check' }); if (again.status !== 200) fail(`repeat signup -> ${again.status} ${await again.text()}`);
 }
 await b.close();

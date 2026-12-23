@@ -6,7 +6,8 @@ Not published anywhere yet. Publishing, a domain, and making the repo public all
 | Page | What it covers |
 |---|---|
 | `index.html` | Home, for anyone who takes notes: what it does, two ways to get it, waitlist, bringing Notion over, FAQ. Plain words only: no Markdown, AGPL, "self-host" or "hosted" |
-| `notion.html` | Switch from Notion: steps, what comes across, full feature comparison with Have / Partial / Missing |
+| `notion.html` | Switch from Notion: steps, what comes across, a short comparison and what is missing |
+| `compare.html` | Full feature comparison with Notion: Have / Partial / Missing, with sources |
 | `self-host.html` | The self-hosting guide (same content as docs/SELF-HOSTING.md) with Copy buttons |
 | `pricing.html` | Free on your own computer, $8 a month when we run it (waitlist, launch-week lifetime spot), price questions |
 | `open-source.html` | AGPL in plain English, data formats, how it's tested, what it's built on |
@@ -15,7 +16,7 @@ Not published anywhere yet. Publishing, a domain, and making the repo public all
 
 ## Rules for editing
 - Every claim about Notion links to Notion's own page. Re-check them before launch (last checked 2026-12-16).
-- Statuses on notion.html must match docs/NOTION-COMPARISON.md. Never mark something Have without a test.
+- Statuses on compare.html must match docs/NOTION-COMPARISON.md. Never mark something Have without a test.
 - No invented numbers, users, testimonials or prices.
 - Own Your family look: style.css follows ownyouremail.io's landing.css (layout, type, spacing, components) with only the colors swapped (49ers red and gold, colors only). No shadows or gradients.
 - No slop: the check fails on banned words (seamless, leverage, unlock, solution and the rest of Mack's slop list) and on em dashes.
@@ -30,8 +31,8 @@ Loads every page on desktop and a 390px phone: no console errors, images load, i
 no sideways scrolling, buttons 44px+ on phones, no slop words or em dashes, Copy buttons copy, FAQ opens, unknown paths get the 404 page.
 
 ## Screenshots
-`img/` holds real app screenshots with sample notes: `npm run build && node scripts/site-shots.mjs /tmp/shots`,
-then copy board, calendar, history, import and phone .jpg files into `site/img/`.
+`img/` holds real app screenshots with the demo's sample notes. Retake them with `npm run build && npx tsx scripts/site-shots.ts`
+(add part names to redo only some: `sample`, `import`, `cards`). `img/mack.jpg` is Mack's own photo.
 
 ## Deploying
 Hosted on Vercel (Mack's Pro team), project `own-your-notes`, connected to this repo: every push to main deploys.
