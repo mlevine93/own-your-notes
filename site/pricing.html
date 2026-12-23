@@ -22,6 +22,7 @@
 <meta name="theme-color" content="#f7f5ef">
 <link rel="canonical" href="https://ownyournotes.io/pricing.html">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/archivo-heading.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script type="application/ld+json">
 {
@@ -85,8 +86,7 @@
 </div></header>
 <main id="main">
 <section class="page-head"><div class="wrap">
-  <span class="pill">Pricing</span>
-  <h1><span class="hl">Free</span> to run yourself. Always.</h1>
+  <h1>Free to run yourself. Always.</h1>
   <p class="lede">The whole app is open source. You only pay if you want someone else to run it, or a license to build on it without the AGPL.</p>
 </div></section>
 
@@ -98,7 +98,7 @@
   </div>
 </div></section>
 
-<section id="lifetime"><div class="wrap intro center-box">
+<section id="lifetime"><div class="wrap intro">
   <h2>Launch week: hosted for life, $99 once</h2>
   <p class="muted">For the first 100 people who claim a spot during launch week. Pay once instead of $8 a month: hosted Own Your Notes with off-site backups, for as long as we run it. AI isn't included. Add your own Claude key and pay Anthropic directly, with no markup. Includes 10 GB of uploaded files. If hosted ever closes, you keep your notes as Markdown files plus a database you can run yourself.</p>
   <form class="wl" action="/api/waitlist" method="post" data-waitlist data-done="Your spot is saved. We'll email you when hosted opens.">
@@ -112,7 +112,7 @@
   <p class="small muted">No payment today. When hosted opens, spots go in the order they were claimed, and each gets a $99 payment link by email.</p>
 </div></section>
 
-<section id="waitlist"><div class="wrap intro center-box">
+<section id="waitlist"><div class="wrap intro">
   <h2>Want us to run it for you?</h2>
   <p class="muted">Hosted Own Your Notes is $8 a month per person, or $80 a year. AI included, with a monthly allowance. It opens once enough people sign up to cover the server. Leave your email and you'll hear from us once, when it's ready.</p>
   <form class="wl" action="/api/waitlist" method="post" data-waitlist>
@@ -140,13 +140,13 @@
   </table></div>
 </div></section>
 
-<section><div class="wrap intro">
+<section><div class="wrap">
   <h2>Questions</h2>
-  <details><summary>Why is self-hosting free?</summary><p>Your notes should never depend on a company staying in business. Free self-hosting is the guarantee: if we ever stop, you keep running it.</p></details>
-  <details><summary>What does self-hosting actually cost me?</summary><p>Nothing if you run it on a computer you already have. On a rented server, whatever that server costs you.</p></details>
-  <details><summary>When will the hosted version launch?</summary><p>As soon as enough people join the <a href="#waitlist">waitlist</a> to cover the server. There's no date yet, and we won't make one up.</p></details>
-  <details><summary>Is AI really included in hosted?</summary><p>Yes, with a monthly allowance per person. On the free self-hosted version you can use AI with your own Claude key.</p></details>
-  <details><summary>Do I need a commercial license?</summary><p>Not to use it, for yourself or your company. Only if you change the code and offer it to others without sharing your changes. <a href="open-source.html#license">What the AGPL means</a>.</p></details>
+  <div class="qa"><h3>Why is self-hosting free?</h3><p>Your notes should never depend on a company staying in business. Free self-hosting is the guarantee: if we ever stop, you keep running it.</p></div>
+  <div class="qa"><h3>What does self-hosting actually cost me?</h3><p>Nothing if you run it on a computer you already have. On a rented server, whatever that server costs you.</p></div>
+  <div class="qa"><h3>When will the hosted version launch?</h3><p>As soon as enough people join the <a href="#waitlist">waitlist</a> to cover the server. There's no date yet, and we won't make one up.</p></div>
+  <div class="qa"><h3>Is AI really included in hosted?</h3><p>Yes, with a monthly allowance per person. On the free self-hosted version you can use AI with your own Claude key.</p></div>
+  <div class="qa"><h3>Do I need a commercial license?</h3><p>Not to use it, for yourself or your company. Only if you change the code and offer it to others without sharing your changes. <a href="open-source.html#license">What the AGPL means</a>.</p></div>
 </div></section>
 
 <section class="cta"><div class="wrap">

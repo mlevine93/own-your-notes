@@ -3,20 +3,20 @@
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
 
 const CSS = `
-:root { --ink:#101820; --ink-2:#4a505c; --line:#e2dfd7; --canvas:#fbfaf7; --surface:#fff; --accent:#ff7849; --accent-dark:#f0612f; --bad:#b42318; --focus:#1f4fd8; --radius:14px;
-  --font:"Inter","Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif; }
+:root { --ink:#101820; --ink-2:#5a5448; --line:#ddd8cc; --canvas:#f7f5ef; --surface:#fff; --accent:#ff7849; --accent-dark:#f0612f; --bad:#b42318; --focus:#006778; --radius:14px;
+  --font:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--canvas); color:var(--ink); font:17px/1.6 var(--font); -webkit-font-smoothing:antialiased; }
 main { max-width:520px; margin:0 auto; padding:56px 22px 72px; }
-h1 { font-size:clamp(30px,5vw,40px); line-height:1.12; letter-spacing:-.025em; margin:0 0 10px; font-weight:850; }
+h1 { font-size:clamp(30px,5vw,40px); line-height:1.12; margin:0 0 10px; font-weight:850; }
 p { margin:0 0 14px; } .sub { color:var(--ink-2); margin-bottom:26px; } .small { font-size:14px; color:var(--ink-2); }
 a { color:inherit; text-underline-offset:3px; }
 :focus-visible { outline:3px solid var(--focus); outline-offset:3px; border-radius:4px; }
 .box { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:24px; }
 label { display:block; font-weight:650; font-size:15px; margin:0 0 6px; }
 .field { margin-bottom:18px; }
-input { width:100%; font:inherit; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:var(--surface); color:var(--ink); }
-.addr { display:flex; align-items:center; border:1px solid var(--line); border-radius:10px; background:var(--surface); }
+input { width:100%; font:inherit; padding:11px 12px; border:1px solid #8f8a7d; border-radius:10px; background:var(--surface); color:var(--ink); }
+.addr { display:flex; align-items:center; border:1px solid #8f8a7d; border-radius:10px; background:var(--surface); }
 .addr input { border:0; flex:1; min-width:0; }
 .addr span { padding:0 12px 0 2px; color:var(--ink-2); white-space:nowrap; font-size:15px; }
 .hint { font-size:14px; color:var(--ink-2); margin-top:6px; min-height:1.4em; } .hint.bad, .error { color:var(--bad); }

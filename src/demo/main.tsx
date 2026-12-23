@@ -11,7 +11,7 @@ async function start() {
     openId = await importScreen(root);
     history.replaceState(null, '', location.pathname); // a reload opens the notes, not the import
   }
-  root.innerHTML = '<p style="padding:48px;font:16px system-ui;color:#4a5361">Opening the preview…</p>';
+  root.innerHTML = '<p style="padding:48px;font:16px system-ui;color:#5a5448">Opening the preview…</p>';
   (window as any).__oynDemo = await startBackend();
   if (openId) (await import('../web/router')).navigate(`/p/${openId}`);
   await import('../web/main');

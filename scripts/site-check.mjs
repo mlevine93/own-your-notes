@@ -11,7 +11,7 @@ import { handleWaitlist } from '../api/_waitlist.js';
 const root = path.resolve('site');
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (shots) fs.mkdirSync(shots, { recursive: true });
-const types = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain', '.xml': 'application/xml', '.mp4': 'video/mp4' };
+const types = { '.woff2': 'font/woff2', '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain', '.xml': 'application/xml', '.mp4': 'video/mp4' };
 // The real waitlist rules run here against an in-memory stand-in for Vercel Blob.
 const kv = new Map();
 const store = { has: async (k) => kv.has(k), add: async (k, v) => { kv.set(k, JSON.stringify(v)); } };
@@ -88,7 +88,7 @@ for (const f of pages) {
   if (canon.length !== 1 || canon[0] !== urlFor(f)) fail(`${f}: canonical should be ${urlFor(f)}, found ${canon.join(', ') || 'none'}`);
   const og = src.match(/<meta property="og:url" content="([^"]+)">/);
   if (og && og[1] !== urlFor(f)) fail(`${f}: og:url ${og[1]} differs from canonical`);
-  const visible = [...src.matchAll(/<details><summary>([\s\S]*?)<\/summary><p>([\s\S]*?)<\/p><\/details>/g)].map((m) => [strip(m[1]), strip(m[2])]);
+  const visible = [...src.matchAll(/<div class="qa"><h3>([\s\S]*?)<\/h3><p>([\s\S]*?)<\/p><\/div>/g)].map((m) => [strip(m[1]), strip(m[2])]);
   for (const [, json] of src.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) {
     let data; try { data = JSON.parse(json); } catch (e) { fail(`${f}: structured data is not valid JSON (${e.message})`); continue; }
     slop(`${f} structured data`, JSON.stringify(data, null, 1));
@@ -154,9 +154,13 @@ for (const [label, opts] of [['desktop', { viewport: { width: 1280, height: 800 
       if (got !== want) fail(`${f}: Copy button ${i + 1} copied ${JSON.stringify(got)}`);
       if ((await btn.textContent()) !== 'Copied') fail(`${f}: Copy button ${i + 1} didn't say Copied`);
     }
-    // FAQ toggles open.
-    const det = p.locator('details summary').first();
-    if (await det.count()) { await det.click(); if (!(await p.locator('details').first().evaluate((d) => d.open))) fail(`${f}: FAQ didn't open`); await det.click(); }
+    // Answers sit in the open: no accordion, and every answer is on screen without a click.
+    if (await p.locator('details').count()) fail(`${f}: has an accordion`);
+    const hiddenAnswers = await p.locator('.qa p').evaluateAll((ps) => ps.filter((e) => !e.getBoundingClientRect().height).length);
+    if (hiddenAnswers) fail(`${label} ${f}: ${hiddenAnswers} answers hidden`);
+    // Template signs from the Own Your style: no pill above the headline, no highlighted word, our own heading font.
+    if (await p.locator('.pill, .hl').count()) fail(`${f}: has a pill or a highlighted word`);
+    if (!(await p.evaluate(async () => { await document.fonts.ready; return document.fonts.check('800 40px "Archivo Heading"') && [...document.fonts].some((x) => x.status === 'loaded'); }))) fail(`${label} ${f}: heading font didn't load`);
     // Waitlist form: a real signup is stored once, the success message shows, the hidden honeypot stays hidden.
     const forms = p.locator('form[data-waitlist]');
     for (let i = 0; i < await forms.count(); i++) {

@@ -123,7 +123,7 @@ const tally = (r: Checkup) => [many(r.pages, 'page'), many(r.databases, 'databas
 /** The card people share. Counts only: no page titles, names or words from the notes. */
 function draw(r: Checkup) {
   const c = canvas.getContext('2d')!;
-  const font = (w: number, px: number) => (c.font = `${w} ${px}px Inter, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif`);
+  const font = (w: number, px: number) => (c.font = `${w} ${px}px "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif`);
   const box = (x: number, y: number, w: number, h: number, rad: number, fill: string, line?: number) => {
     c.beginPath();
     c.roundRect(x, y, w, h, rad);
@@ -134,7 +134,7 @@ function draw(r: Checkup) {
   c.textBaseline = 'alphabetic';
   c.textAlign = 'left';
   box(0, 0, 1200, 630, 0, '#f7f5ef');
-  box(24, 24, 1152, 582, 28, '#ffffff', 4);
+  box(24, 24, 1152, 582, 0, '#ffffff', 4);
   // Brand mark
   box(72, 70, 52, 52, 14, '#006778', 2);
   box(82, 82, 32, 6, 3, '#ffffff');
@@ -146,12 +146,12 @@ function draw(r: Checkup) {
 
   const big = num(r.blocks);
   let px = 168;
-  do font(850, px); while (c.measureText(big).width > 760 && (px -= 8));
+  do c.font = `800 ${px}px "Archivo Heading", "Segoe UI", system-ui, sans-serif`; while (c.measureText(big).width > 760 && (px -= 8));
   c.fillText(big, 68, 300);
   const w = c.measureText(big).width;
   font(750, 44);
   c.fillText(r.blocks === 1 ? 'block' : 'blocks', 68 + w + 24, 260);
-  c.fillStyle = '#4a5361';
+  c.fillStyle = '#5a5448';
   c.fillText('in my Notion', 68 + w + 24, 300 + 6);
 
   // The bar runs to the cap; past it, the cap is a mark part-way along.
@@ -179,14 +179,14 @@ function draw(r: Checkup) {
   font(750, 34);
   const s = share(r.blocks);
   c.fillText(s.endsWith('%') ? `${s} of the 5,000 in a new free solo Notion` : `${s} the 5,000 in a new free solo Notion`, 72, 462);
-  c.fillStyle = '#4a5361';
+  c.fillStyle = '#5a5448';
   font(600, 28);
   c.fillText(tally(r), 72, 508);
   font(700, 26);
   c.fillStyle = '#006778';
   c.fillText(`Check yours: ${PAGE.replace(/^https?:\/\//, '')}`, 72, 566);
   font(500, 22);
-  c.fillStyle = '#4a5361';
+  c.fillStyle = '#5a5448';
   c.textAlign = 'right';
   c.fillText('Estimated from an export', 1128, 566);
   canvas.setAttribute('aria-label', `Share card: ${big} blocks in my Notion, ${s} of the 5,000 in a new free solo Notion. ${tally(r)}.`);

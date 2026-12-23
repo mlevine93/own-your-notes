@@ -371,7 +371,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
         )}
         {!offline && !DEMO && (
           <button className={panel === 'automations' ? 'btn-quiet tb-btn on' : 'btn-quiet tb-btn'} aria-expanded={panel === 'automations'} onClick={() => togglePanel('automations')}>
-            ⚡ Automations
+            Automations
           </button>
         )}
         {!offline && !DEMO && (
