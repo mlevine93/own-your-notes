@@ -10,6 +10,7 @@ The app isn't code-signed yet, so the first time you open it your computer will 
 
 Also in this version:
 
+- A new logo.
 - Notion import keeps every digit in zip codes, long ids and phone numbers.
 - Ask AI, Replace selection changes only the words you selected.
 - On a slow computer, words typed right after pressing Enter in a page title no longer end up in the title.

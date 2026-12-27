@@ -125,8 +125,8 @@ widget open. Browser tests: `e2e/quick.spec.ts`.
 Unit tests: `test/exit-with-stdin.test.ts` (server side) and `cargo test` in `desktop/src-tauri` (address
 checks, auto sign-in script, download names, Windows paths).
 
-Tested on Windows and macOS (Dec 23, 2026, version 0.1.2) by the workflow's `try` jobs, on clean GitHub machines, through the real
-window: Windows x64, Windows on Arm (the x64 app) and Intel Mac. Install, first run, write a page, close right after typing,
+Tested on Windows and macOS (Dec 27, 2026, version 0.1.2) by the workflow's `try` jobs, on clean GitHub machines, through the real
+window: Windows x64, Windows on Arm (the x64 app), Intel Mac, and Apple Silicon Mac (macOS 15 and 26). Install, first run, write a page, close right after typing,
 reopen, install again on top, uninstall. The notes were there after every step. `desktop/scripts/smoke-windows.mjs` and
 `smoke-mac.sh` hold the steps. The same run records the warnings an unsigned app gets: SmartScreen's blue box on Windows and
 "Not Opened" on a Mac. On Windows on Arm the installer asks people to close the app before updating instead of closing it.
