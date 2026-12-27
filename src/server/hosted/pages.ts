@@ -25,7 +25,7 @@ input { width:100%; font:inherit; padding:11px 12px; border:1px solid #8f8a7d; b
 .btn { display:inline-block; width:100%; background:var(--accent); color:#fff; font:800 18px var(--font); text-decoration:none; text-align:center; padding:14px 24px; border:2px solid var(--ink); border-radius:12px; cursor:pointer; }
 .btn:hover { background:var(--accent-dark); } .btn[disabled] { opacity:.6; cursor:wait; }
 .mark { display:inline-flex; align-items:center; gap:10px; font-weight:800; font-size:18px; margin-bottom:36px; text-decoration:none; }
-.mark i { width:26px; height:26px; border-radius:7px; background:#aa0000; border:1px solid var(--ink); display:inline-block; }
+.mark i { width:28px; height:28px; background:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 64 64%22%3E%3Crect x=%221%22 y=%221%22 width=%2262%22 height=%2262%22 rx=%2215%22 fill=%22%23aa0000%22 stroke=%22%23101820%22 stroke-width=%222%22/%3E%3Cg%3E%3Cpath d=%22M18 11h28a6 6 0 0 1 6 6v20L36 53H18a6 6 0 0 1-6-6V17a6 6 0 0 1 6-6z%22 fill=%22%23fff%22/%3E%3Cpath d=%22M52 37H40a4 4 0 0 0-4 4v12z%22 fill=%22%23b3995d%22/%3E%3Cpath d=%22M21 23h22M21 33h11%22 fill=%22none%22 stroke=%22%23aa0000%22 stroke-width=%225.5%22 stroke-linecap=%22round%22/%3E%3C/g%3E%3C/svg%3E") center/contain no-repeat; display:inline-block; }
 `;
 
 const shell = (title: string, body: string, script = '') => `<!doctype html>

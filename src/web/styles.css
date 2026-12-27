@@ -79,10 +79,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .lbl { display: grid; gap: 6px; font-weight: 600; font-size: 14px; margin-bottom: 14px; }
 
 /* logo */
-.logo { width: 26px; height: 26px; border-radius: 7px; background: var(--brand); border: 1px solid var(--ink); display: inline-grid; align-content: center; gap: 2px; padding: 0 5px; flex: none; }
-.logo i { display: block; height: 3px; border-radius: 2px; background: #fff; }
-.logo i:nth-child(2) { background: var(--gold); }
-.logo i:nth-child(3) { width: 70%; }
+.logo { width: 28px; height: 28px; flex: none; }
 .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 18px; color: var(--ink); }
 .brand:hover { text-decoration: none; color: var(--ink); }
 

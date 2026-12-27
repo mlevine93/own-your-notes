@@ -35,8 +35,7 @@ section+section{padding-top:0}
 header{position:sticky;top:0;z-index:5;background:rgba(247,245,239,.94);border-bottom:1px solid var(--line)}
 header .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;padding-top:12px;padding-bottom:12px}
 .brand{display:inline-flex;align-items:center;gap:10px;font-weight:800;font-size:18px;text-decoration:none;flex:none}
-.logo{width:26px;height:26px;border-radius:7px;background:var(--accent);border:1px solid var(--ink);display:inline-grid;align-content:center;gap:2px;padding:0 5px;flex:none}
-.logo i{display:block;height:3px;border-radius:2px;background:#fff}.logo i:nth-child(2){background:var(--gold)}.logo i:nth-child(3){width:70%}
+.logo{width:28px;height:28px;background:url(favicon.svg) center/contain no-repeat;flex:none}
 header nav{display:flex;align-items:center;gap:4px 22px;overflow-x:auto}
 header nav a{flex:none;color:var(--ink-2);text-decoration:none;font-size:15px;font-weight:600;padding:6px 0;white-space:nowrap}
 header nav a:hover,header nav a[aria-current]{color:var(--ink);text-decoration:underline}

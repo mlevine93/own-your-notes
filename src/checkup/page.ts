@@ -136,10 +136,20 @@ function draw(r: Checkup) {
   box(0, 0, 1200, 630, 0, '#f7f5ef');
   box(24, 24, 1152, 582, 0, '#ffffff', 4);
   // Brand mark
-  box(72, 70, 52, 52, 14, '#aa0000', 2);
-  box(82, 82, 32, 6, 3, '#ffffff');
-  box(82, 93, 32, 6, 3, '#b3995d');
-  box(82, 104, 22, 6, 3, '#ffffff');
+  // (the drawing in site/favicon.svg, on its 64-unit grid)
+  c.save();
+  c.translate(72, 70);
+  c.scale(52 / 64, 52 / 64);
+  box(1, 1, 62, 62, 15, '#aa0000', 2);
+  c.fillStyle = '#ffffff';
+  c.fill(new Path2D('M18 11h28a6 6 0 0 1 6 6v20L36 53H18a6 6 0 0 1-6-6V17a6 6 0 0 1 6-6z'));
+  c.fillStyle = '#b3995d';
+  c.fill(new Path2D('M52 37H40a4 4 0 0 0-4 4v12z'));
+  c.lineWidth = 5.5;
+  c.lineCap = 'round';
+  c.strokeStyle = '#aa0000';
+  c.stroke(new Path2D('M21 23h22M21 33h11'));
+  c.restore();
   c.fillStyle = '#101820';
   font(800, 32);
   c.fillText('Notion Checkup', 142, 107);

@@ -11,7 +11,7 @@ import { handleWaitlist } from '../api/_waitlist.js';
 const root = path.resolve('site');
 const shots = process.argv[2] ? path.resolve(process.argv[2]) : null;
 if (shots) fs.mkdirSync(shots, { recursive: true });
-const types = { '.woff2': 'font/woff2', '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.txt': 'text/plain', '.xml': 'application/xml', '.mp4': 'video/mp4' };
+const types = { '.woff2': 'font/woff2', '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.png': 'image/png', '.ico': 'image/x-icon', '.txt': 'text/plain', '.xml': 'application/xml', '.mp4': 'video/mp4' };
 // The real waitlist rules run here against an in-memory stand-in for Vercel Blob.
 const kv = new Map();
 const store = { has: async (k) => kv.has(k), add: async (k, v) => { kv.set(k, JSON.stringify(v)); } };
@@ -99,6 +99,26 @@ for (const f of pages) {
     }
   }
 }
+// Shared links: every page (and the demo) has its own 1200x630 picture, under 300 KB because some chat apps skip bigger ones,
+// with the full set of tags. The tab, Apple and .ico icons exist.
+const seen = new Map();
+for (const [f, file] of [...indexable.map((f) => [f, path.join(root, f)]), ['try/', path.join(demo, 'index.html')]]) {
+  const src = fs.readFileSync(file, 'utf8');
+  const tag = (k) => src.match(new RegExp(`<meta (?:property|name)="${k}" content="([^"]+)"`))?.[1];
+  for (const k of ['og:title', 'og:description', 'og:url', 'og:type', 'og:site_name', 'og:image:alt', 'twitter:title', 'twitter:description', 'twitter:image:alt']) if (!tag(k)) fail(`${f}: no ${k}`);
+  if (tag('twitter:card') !== 'summary_large_image') fail(`${f}: twitter:card is not summary_large_image`);
+  const image = tag('og:image') || '';
+  if (image !== tag('twitter:image')) fail(`${f}: og:image and twitter:image differ`);
+  if (seen.has(image)) fail(`${f}: same share picture as ${seen.get(image)}`);
+  seen.set(image, f);
+  const png = path.join(root, image.slice(SITE.length));
+  if (!image.startsWith(SITE + 'img/share/') || !fs.existsSync(png)) { fail(`${f}: share picture ${image} is not in site/img/share`); continue; }
+  const b = fs.readFileSync(png), size = `${b.readUInt32BE(16)}x${b.readUInt32BE(20)}`;
+  if (size !== '1200x630' || `${tag('og:image:width')}x${tag('og:image:height')}` !== size) fail(`${f}: share picture is ${size}, not 1200x630 as tagged`);
+  if (b.length > 300_000) fail(`${f}: share picture is ${Math.round(b.length / 1000)} KB, over 300`);
+}
+for (const f of pages) for (const [, href] of fs.readFileSync(path.join(root, f), 'utf8').matchAll(/<link rel="(?:icon|apple-touch-icon)" href="([^"]+)"/g)) if (!fs.existsSync(path.join(root, href))) fail(`${f}: icon ${href} is missing`);
+for (const f of ['favicon.ico', 'favicon.svg', 'apple-touch-icon.png']) if (!fs.existsSync(path.join(root, f))) fail(`site/${f} is missing (run scripts/make-icons.mjs)`);
 const llms = fs.existsSync(path.join(root, 'llms.txt')) ? fs.readFileSync(path.join(root, 'llms.txt'), 'utf8') : '';
 if (!llms.startsWith('# Own Your Notes')) fail('llms.txt missing');
 slop('llms.txt', llms);
