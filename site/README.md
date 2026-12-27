@@ -34,6 +34,11 @@ no sideways scrolling, buttons 44px+ on phones, no slop words or em dashes, Copy
 `img/` holds real app screenshots with the demo's sample notes. Retake them with `npm run build && npx tsx scripts/site-shots.ts`
 (add part names to redo only some: `sample`, `import`, `cards`). `img/mack.jpg` is Mack's own photo.
 
+## Logo and share pictures
+The logo is `src/web/public/favicon.svg`. After a change, copy the drawing into `Logo()` in src/web/App.tsx, then run `node scripts/make-icons.mjs`
+(writes `favicon.svg`, `favicon.ico` and `apple-touch-icon.png` here) and `node desktop/scripts/make-icons.mjs`.
+Every page has its own share picture in `img/share/`, made by `site-shots.ts cards`. A new page needs one: site-check.mjs fails without it.
+
 ## Deploying
 Hosted on Vercel (Mack's Pro team), project `own-your-notes`, connected to this repo: every push to main deploys.
 Settings live in `vercel.json`: build `node scripts/build-site.mjs` (site/ + the in-browser demo at /try/), output `dist/site`.
