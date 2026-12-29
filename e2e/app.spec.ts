@@ -3,6 +3,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { offlineCount } from './offline-copy';
 
 // Each checkout's browser tests use their own data folder (see playwright.config.ts).
 const DATA = `.data-e2e-${process.env.OYN_E2E_PORT || process.env.E2E_PORT || 3917}`;
@@ -433,24 +434,7 @@ test('offline: pages never opened on this device can still be read', async ({ pa
   await expect(page.locator('.side-new')).toBeVisible();
   // the app copies every page in the background; wait until it has them all
   const count = await page.evaluate(() => fetch('/api/tree').then((r) => r.json()).then((t) => t.length));
-  await expect
-    .poll(
-      () =>
-        page.evaluate(
-          () =>
-            new Promise<number>((ok) => {
-              const r = indexedDB.open('oyn-offline');
-              r.onsuccess = () => {
-                const q = r.result.transaction('pages').objectStore('pages').count();
-                q.onsuccess = () => ok(q.result);
-                q.onerror = () => ok(0);
-              };
-              r.onerror = () => ok(0);
-            }),
-        ),
-      { timeout: 20_000 },
-    )
-    .toBeGreaterThanOrEqual(count);
+  await expect.poll(() => offlineCount(page, 'pages'), { timeout: 20_000 }).toBeGreaterThanOrEqual(count);
   await context.setOffline(true);
   await page.locator('ul.tree[role=tree] a', { hasText: 'Underwriting math' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Can’t reach the server' })).toBeVisible();
@@ -622,7 +606,15 @@ test('reorder pages by dragging above another, Move up/down, and favorites', asy
   await expect(top.last()).toContainText('Reorder me');
   // drop on the top edge of the first page: it goes above it, not inside it
   const src = top.filter({ hasText: 'Reorder me' });
-  await src.dragTo(top.first(), { targetPosition: { x: 60, y: 3 } });
+  // Step by step, not dragTo: with a list longer than the sidebar, dragTo scrolls to the target before the
+  // drag has begun, and Chrome then picks up whichever page has scrolled under the pressed mouse.
+  await src.hover();
+  const at = (await src.boundingBox())!;
+  await page.mouse.down();
+  await page.mouse.move(at.x + at.width / 2 + 10, at.y + at.height / 2, { steps: 5 });
+  await top.first().hover({ position: { x: 60, y: 3 } });
+  await top.first().hover({ position: { x: 62, y: 3 } });
+  await page.mouse.up();
   await expect(top.first()).toContainText('Reorder me');
   await expect(page.locator('.crumbs')).not.toContainText('/');
   // Move down from the page menu (the phone-friendly way)

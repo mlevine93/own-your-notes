@@ -3,6 +3,7 @@
 import { test, expect, type Page, type BrowserContext } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { offlineCopy } from './offline-copy';
 
 const shots = process.env.PWA_SHOTS_DIR;
 const shot = async (page: Page, name: string) => {
@@ -127,23 +128,10 @@ test('a page never opened on this device reads offline, picture included', async
   // Wait until both the page (IndexedDB) and its picture (service worker) are on the device.
   await expect
     .poll(
-      () =>
-        page.evaluate(
-          ({ id, url }) =>
-            new Promise<boolean>((ok) => {
-              const r = indexedDB.open('oyn-offline');
-              r.onsuccess = () => {
-                const g = r.result.transaction('pages').objectStore('pages').get(id);
-                g.onsuccess = async () => {
-                  const pic = await caches.match(url);
-                  ok(!!g.result && JSON.stringify(g.result.value.content).includes('dot.png') && !!pic);
-                };
-                g.onerror = () => ok(false);
-              };
-              r.onerror = () => ok(false);
-            }),
-          { id: p.id, url: file.url },
-        ),
+      async () => {
+        const copy = await offlineCopy(page, 'pages', p.id);
+        return JSON.stringify(copy?.value.content ?? '').includes('dot.png') && (await page.evaluate(async (u) => !!(await caches.match(u)), file.url));
+      },
       { timeout: 30_000 },
     )
     .toBe(true);

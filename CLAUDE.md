@@ -4,7 +4,7 @@ Open-source Notion alternative. Mack's priorities, in order: never lose notes, e
 effortless writing, features people actually use, beautiful on desktop + mobile, free easy self-hosting,
 cheaper hosted version, distribution built in.
 
-Run `.claude/skills/verify/SKILL.md` before every commit. Progress and next steps live in
+Run `.claude/skills/verify/SKILL.md` before every commit. Pull requests run the same checks on GitHub (.github/workflows/checks.yml). Progress and next steps live in
 /mnt/project-files/own-your-notes/PROGRESS.md (the project's shared folder), not here.
 
 ## Rules that must not change
@@ -33,7 +33,7 @@ Run `.claude/skills/verify/SKILL.md` before every commit. Progress and next step
 - **OAuth is built in (src/server/api/oauth.ts)** because claude.ai and ChatGPT custom connectors only take OAuth (DCR or client metadata documents) or no auth; ChatGPT can't send API keys. Personal tokens are for Claude Code, Desktop and scripts. Only token hashes are stored. Claude requires a 401 with `WWW-Authenticate: Bearer resource_metadata=...` to start sign-in.
 - **AI uses the person's own Claude key** (src/server/ai.ts): no cost to us, key in data/ai.json (0600), never sent to a browser. Notes go to Claude marked as data, not instructions. Before AI changes words in the editor, /api/ai/checkpoint ends the current version so the old words are always in History. Tests use test/fake-anthropic.ts (OYN_ANTHROPIC_BASE_URL); the SDK needs dangerouslyAllowBrowser because jsdom (Markdown converter) puts a fake window on the server.
 - **Per-person Claude keys (src/server/aikeys.ts)**: once accounts are on, each person can save their own key; their requests use it first, then the server key if the admin shares it (ai.json `shared`, default on). Personal keys are AES-256-GCM encrypted in the ai_keys table with a secret kept outside the database (OYN_SECRET_KEY or data/ai-keys.secret, not data/secret.key, which signs cookies), so snapshots and exports never expose them.
-- **Offline reading is IndexedDB (src/web/offline.ts), not the service worker**: it also works on plain-http installs. The service worker (src/web/sw.ts) only keeps the app, assets and uploaded files, and handles Share to Notes; it never stores /api answers.
+- **Offline reading is IndexedDB (src/web/offline.ts), not the service worker**: it also works on plain-http installs. The service worker (src/web/sw.ts) only keeps the app, assets and uploaded files, and handles Share to Notes; it never stores /api answers. Pages are copied four at a time (ingroups.ts): under the browser's six connections per server, so opening a page never waits behind the copy. Tests read that copy through e2e/offline-copy.ts, because opening the database before the app has made it leaves an empty one the app can't use.
 - **Desktop app = Tauri shell + the same Node server as a sidecar** (desktop/): random per-launch password on 127.0.0.1, window signs itself in.
 - **License: AGPL-3.0, plus a commercial license** (Mack approved 2026-12-16). Outside contributions come in under CLA.md (contributor license agreement).
 

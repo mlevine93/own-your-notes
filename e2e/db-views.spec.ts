@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
+import { offlineCopy } from './offline-copy';
 
 // List, Gallery, Timeline and Chart views of a database: what they show, what you can do in them,
 // and that their settings survive a reload. Databases are created in the app; their columns and
@@ -368,20 +369,7 @@ test('phone: tap a calendar entry to move it to another day, or open it', async 
 test('offline: a database opens from this device’s copy, and changed values are sent when the connection is back', async ({ page, context }) => {
   const id = await seedDatabase(page, 'Site visits', [{ id: 'done', name: 'Done', type: 'checkbox' }, { id: 'note', name: 'Note', type: 'text' }], [{ title: 'Elm St', props: { note: 'roof' } }, { title: 'Oak Ave' }]);
   // Opening it keeps a copy on this device.
-  const kept = () =>
-    page.evaluate(
-      (id) =>
-        new Promise<number>((ok) => {
-          const r = indexedDB.open('oyn-offline');
-          r.onsuccess = () => {
-            const q = r.result.transaction('meta').objectStore('meta').get('db:' + id);
-            q.onsuccess = () => ok(q.result?.value?.rows?.length ?? 0);
-            q.onerror = () => ok(0);
-          };
-          r.onerror = () => ok(0);
-        }),
-      id,
-    );
+  const kept = async () => (await offlineCopy(page, 'meta', 'db:' + id))?.value?.rows?.length ?? 0;
   await expect.poll(kept, { timeout: 20_000 }).toBe(2);
   // Someone else changes the note while this device is still online: it must survive this device's offline edit.
   const rows = await (await page.request.get(`/api/databases/${id}`)).json();
@@ -405,20 +393,7 @@ test('offline: a database opens from this device’s copy, and changed values ar
 
 test('offline: a row added with no connection is made on the server once the connection is back', async ({ page, context }) => {
   const id = await seedDatabase(page, 'Field log', [{ id: 'unit', name: 'Unit', type: 'text' }], [{ title: 'Roof check', props: { unit: '1' } }]);
-  const kept = () =>
-    page.evaluate(
-      (id) =>
-        new Promise<number>((ok) => {
-          const r = indexedDB.open('oyn-offline');
-          r.onsuccess = () => {
-            const q = r.result.transaction('meta').objectStore('meta').get('db:' + id);
-            q.onsuccess = () => ok(q.result?.value?.rows?.length ?? 0);
-            q.onerror = () => ok(0);
-          };
-          r.onerror = () => ok(0);
-        }),
-      id,
-    );
+  const kept = async () => (await offlineCopy(page, 'meta', 'db:' + id))?.value?.rows?.length ?? 0;
   await expect.poll(kept, { timeout: 20_000 }).toBe(1);
   await page.goto('/');
   await expect(page.locator('.side-new')).toBeVisible();
