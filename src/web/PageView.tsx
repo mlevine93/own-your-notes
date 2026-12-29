@@ -891,7 +891,7 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment, rowC
       const el = titleRef.current;
       const nl = early.indexOf('\n');
       const head = nl < 0 ? early : early.slice(0, nl);
-      const rest = nl < 0 ? '' : early.slice(nl + 1).replace(/\n/g, ' ');
+      const rest = nl < 0 ? '' : early.slice(nl + 1);
       if (early && el && canEdit(page)) {
         // Put the letters in the box right now (not on the next render), so the very next key lands after them.
         el.value = head;
@@ -1002,8 +1002,6 @@ function Editor({ page, tree, onTreeChange, onSaveState, onLive, onComment, rowC
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
-            // The page body may still be opening (it appears once the live copy has loaded): move the
-            // cursor there as soon as it does. Until then, typing stays in the title, so nothing is lost.
             if (titleRef.current) toBody(titleRef.current);
           }
           titleDown(e);
@@ -1542,24 +1540,56 @@ function LocalEditor({ page, tree, onTreeChange, onSaveState, onComment }: { pag
 const RANK = { view: 1, comment: 2, edit: 3, full: 4 } as const;
 /** Copies saved before accounts have no role: they were always yours to edit. */
 /**
- * After Enter in the title: the page body may still be opening (it appears once the live copy has loaded), so
- * move the cursor there as soon as it does. Until then, typing stays in the title, so nothing is lost.
- * `text` (typed before the page was ready) goes into the body, or onto the title if the body never opens.
+ * After Enter in the title: the page body may still be opening (it appears once the live copy has loaded). What's
+ * typed until then is kept and put in the body, so a quick typist's first line doesn't end up in the title.
+ * `text` was typed before the page was ready. If the body never opens, or the cursor goes elsewhere, it all goes
+ * onto the end of the title, so nothing is lost.
  */
+let waitingForBody = false;
 function toBody(title: HTMLTextAreaElement, text = '') {
+  if (waitingForBody) return;
   const until = Date.now() + 5000;
+  let kept = text;
+  const keep = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    if (e.key === 'Backspace' && kept) kept = kept.slice(0, -1);
+    else if (e.key === 'Enter') kept += '\n';
+    else if (e.key.length === 1) kept += e.key;
+    else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  const done = () => {
+    waitingForBody = false;
+    title.removeEventListener('keydown', keep, true);
+  };
   const move = () => {
     const body = document.querySelector('.doc .bn-editor') as HTMLElement | null;
     if (body) {
+      done();
       body.focus();
-      if (text) document.execCommand('insertText', false, text);
-    } else if (Date.now() < until && document.activeElement === title) requestAnimationFrame(move);
-    else if (text) {
+      void typeLines(body, kept);
+    } else if (Date.now() < until && title.isConnected && document.activeElement === title) requestAnimationFrame(move);
+    else {
+      done();
+      const rest = kept.replace(/\n/g, ' ').trim();
+      if (!rest || !title.isConnected) return;
       title.focus();
-      document.execCommand('insertText', false, ' ' + text);
+      document.execCommand('insertText', false, ' ' + rest);
     }
   };
+  waitingForBody = true;
+  title.addEventListener('keydown', keep, true);
   move();
+}
+
+/** Type kept text into the editor, with Enter between lines. It all happens before the next real key arrives. */
+async function typeLines(body: HTMLElement, text: string) {
+  for (const [i, line] of text.split('\n').entries()) {
+    if (i) body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true }));
+    if (line) document.execCommand('insertText', false, line);
+    await null; // lets the editor read the change (its MutationObserver runs first) before the next Enter
+  }
 }
 
 /** Your access lets you change the page (whether or not Lock page is on). */

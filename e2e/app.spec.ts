@@ -369,6 +369,7 @@ test('math: block and inline equations, kept after reload and in the Markdown fi
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Underwriting math');
   await page.getByLabel('Page title').press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('Cap rate is ');
   await page.keyboard.type('/inline equation');
   await page.getByRole('option', { name: /^Inline equation/ }).click();
@@ -408,6 +409,7 @@ test('table of contents lists the headings, follows edits, and jumps to a headin
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Investment memo');
   await page.getByLabel('Page title').press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('/table of contents');
   await page.getByRole('option', { name: /^Table of contents/ }).click();
   const toc = editor(page).getByRole('navigation', { name: 'Table of contents' });
@@ -450,6 +452,7 @@ test('columns: put blocks side by side, kept after reload and in the Markdown fi
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Pros and cons');
   await page.getByLabel('Page title').press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('/2 columns');
   await page.getByRole('option', { name: /^2 columns/ }).click();
   const cols = editor(page).locator('.oyn-column');
@@ -486,6 +489,7 @@ test('synced block: same content on two pages, edit on either, Unsync keeps a co
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Lease rules A');
   await page.getByLabel('Page title').press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('/Synced block');
   await page.getByRole('option', { name: /^Synced block/ }).click();
   const synced = editor(page).locator('.synced');
@@ -500,6 +504,7 @@ test('synced block: same content on two pages, edit on either, Unsync keeps a co
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Lease rules B');
   await page.getByLabel('Page title').press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('/synced pets');
   await page.getByRole('option', { name: /^Synced: Pets allowed/ }).click();
   const syncedB = editor(page).locator('.synced');
@@ -643,6 +648,7 @@ test('templates: save a page as one, start a new page from it; duplicate a page'
   await page.getByRole('button', { name: 'New page' }).first().click();
   await page.getByLabel('Page title').fill('Weekly review');
   await page.getByLabel('Page title').press('Enter');
+  await expect(editor(page)).toBeFocused();
   await page.keyboard.type('Wins this week');
   await waitSaved(page);
   await page.getByRole('button', { name: 'More' }).click();
