@@ -49,6 +49,9 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
   const [rows, setRows] = useState<Row[]>([]);
   const [related, setRelated] = useState<DbInfo[]>([]);
   const [title, setTitle] = useState('');
+  // Which database is on screen. Until it has arrived there is nothing to click: "+ Add view" pressed that
+  // early would save a list with only the new view, and the views already there would be gone.
+  const [loadedId, setLoadedId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [editCol, setEditCol] = useState<Column | null>(null);
   const [editView, setEditView] = useState<View | null>(null);
@@ -83,6 +86,7 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
     setRelated(d.related ?? []);
     setCellComments(d.comments ?? {});
     setTitle(d.page.title);
+    setLoadedId(id);
     return { waiting, added };
   };
   const load = () =>
@@ -327,6 +331,13 @@ export function DatabaseView({ id, tree, onTreeChange, inline = false, startView
     reload: () => { void load(); onTreeChange(); },
     comments: cellComments,
   });
+
+  if (loadedId !== id)
+    return (
+      <section className={inline ? 'db inline' : 'db'} aria-label="Database" aria-busy={!err}>
+        {err ? <div className="error-banner" role="alert">{err}</div> : <div className="loading">Loading…</div>}
+      </section>
+    );
 
   return (
     <section className={inline ? 'db inline' : 'db'} aria-label={inline ? `Database ${title || 'Untitled'}` : 'Database'} {...cellReporter}>

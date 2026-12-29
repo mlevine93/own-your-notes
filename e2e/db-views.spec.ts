@@ -343,6 +343,25 @@ test('a big database draws 100 rows at a time; totals still count every row; a n
   await expect(page.locator('.list-row')).toHaveCount(201);
 });
 
+// GitHub's slow machine, 2026-12-29: "+ Add view" could be pressed before the database had arrived. The new
+// view had no date column, and saving it replaced every view the database already had.
+test('adding a view while the database is still loading keeps the views it already has', async ({ page }) => {
+  const id = await seedDatabase(page, 'Slow start', [{ id: 'on', name: 'On', type: 'date' }], [{ title: 'Inspection', props: { on: day(0) } }]);
+  await addView(page, 'List');
+  const views = async () => ((await (await page.request.get(`/api/databases/${id}`)).json()).page.views as { name: string }[]).map((v) => v.name);
+  await expect.poll(views).toEqual(['Table', 'List']);
+  await page.route(`**/api/databases/${id}`, async (r) => {
+    await new Promise((ok) => setTimeout(ok, 1500));
+    await r.continue();
+  });
+  await page.reload();
+  await expect(page.locator('.db')).toContainText('Loading');
+  await page.getByRole('button', { name: '+ Add view' }).click();
+  await page.getByRole('menuitem', { name: 'Calendar', exact: true }).click();
+  await expect(page.locator('.cal-item', { hasText: 'Inspection' })).toBeVisible();
+  await expect.poll(views).toEqual(['Table', 'List', 'Calendar']);
+});
+
 test('phone: tap a calendar entry to move it to another day, or open it', async ({ page: desk, browser }) => {
   const id = await seedDatabase(desk, 'Visits', [{ id: 'on', name: 'On', type: 'date' }], [{ title: 'Dentist', props: { on: `${day(0)}T09:30` } }]);
   await desk.getByRole('button', { name: '+ Add view' }).click();

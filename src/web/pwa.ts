@@ -79,6 +79,9 @@ export async function applyUpdate() {
   if (!w) return location.reload();
   await Promise.race([flushMeta().catch(() => undefined), new Promise((r) => setTimeout(r, 3000))]);
   w.postMessage({ type: 'SKIP_WAITING' });
+  // Chrome sometimes leaves the new version waiting although it was told to take over (12 of 93 tries on a
+  // busy computer, and it stays that way). Leaving the page is what frees it, so reload anyway.
+  window.setTimeout(() => location.reload(), 3000);
 }
 
 export async function promptInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
