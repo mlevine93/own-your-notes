@@ -6,6 +6,7 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { api, clientId, pending } from './api';
 import { closeOfflineCopy } from './offline';
+import { forgetRecordings } from './recorder';
 import { sendRowEdit, allWaiting } from './db/rowqueue';
 
 const del = (name: string) =>
@@ -63,6 +64,8 @@ export async function forgetThisDevice(): Promise<{ removed: number; kept: numbe
     const ok = await sendRowEdit(rowId).then(() => true, () => false);
     if (!ok) kept++;
   }
+  // Recordings that haven't reached their page yet stay; they upload when the page is opened again.
+  kept += await forgetRecordings();
   // The reading copy only holds what the server already has.
   await closeOfflineCopy();
   await del('oyn-offline');

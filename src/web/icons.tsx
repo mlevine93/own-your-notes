@@ -17,4 +17,5 @@ export const ClockIcon = () => <Icon><circle cx="8" cy="8" r="6" /><path d="M8 4
 export const CalloutIcon = () => <Icon><path d="M2 3h12v10H2zM5 6.5h6M5 9.5h4" /></Icon>;
 export const FrameIcon = () => <Icon><path d="M2 3h12v10H2zM6.5 5.8v4.4L10 8z" /></Icon>;
 export const BookmarkIcon = () => <Icon><path d="M4 2h8v12l-4-3.2L4 14z" /></Icon>;
+export const MicIcon = () => <Icon><path d="M6 2.5h4v6H6zM3.5 7.5V11h9V7.5M8 11v3" /></Icon>;
 export const PenIcon = () => <Icon><path d="M3 13l.7-3L11 2.7 13.3 5 6 12.3zM9.3 4.4l2.3 2.3" /></Icon>;

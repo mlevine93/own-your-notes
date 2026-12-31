@@ -8,7 +8,10 @@ const at = (p: string) => path.resolve('src/demo', p);
 const browserFiles: Plugin = {
   name: 'oyn-browser-files',
   enforce: 'pre',
-  resolveId: (id, from) => (id === '../files.js' && from?.endsWith('/server/import/notion.ts') ? at('import/files.ts') : undefined),
+  resolveId: (id, from) =>
+    id === '../files.js' && from?.endsWith('/server/import/notion.ts') ? at('import/files.ts')
+    : id === './transcribe' && from?.endsWith('/web/recording.tsx') ? at('no-transcribe.ts')
+    : undefined,
 };
 
 export default defineConfig({

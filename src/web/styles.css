@@ -964,3 +964,20 @@ td.cell-here { outline: 2px solid var(--here); outline-offset: -2px; position: r
 .tint-pick { width: auto; background: var(--tint, var(--surface)); }
 .color-rules { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 8px; }
 .color-rule { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+/* Recording block: record or upload sound, then its words and summary below it. */
+.recording { width: 100%; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: grid; gap: 10px; }
+.recording p { margin: 0; }
+.recording a { color: var(--link); }
+.rec-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.rec-row:empty { display: none; }
+.rec-row strong { font-variant-numeric: tabular-nums; font-size: 18px; }
+.rec-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--mark); }
+.rec-meter { flex: 1 1 80px; max-width: 220px; height: 6px; background: var(--tag); }
+.rec-meter span { display: block; height: 100%; background: var(--gold); }
+.rec-check { display: flex; gap: 8px; align-items: flex-start; }
+.rec-options { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.rec-options select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--field); border-radius: 8px; padding: 4px 8px; min-height: 34px; }
+.rec-player { margin: 0; display: grid; gap: 4px; }
+.rec-player audio { width: 100%; max-width: 520px; }
+.rec-latest { max-height: 3.2em; overflow: hidden; }

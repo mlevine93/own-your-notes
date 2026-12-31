@@ -10,6 +10,7 @@ import { mentionConfig, personMentionConfig } from '../shared/mention';
 import { api, type PersonInfo, type TreeItem } from './api';
 import { dateMention } from './datemention';
 import { embed, bookmark } from './embed';
+import { recording } from './recording';
 
 // Current titles of every page, fed from the sidebar tree, so a mention shows the live title.
 let titles = new Map<string, string>();
@@ -83,6 +84,6 @@ export const personMention = createReactInlineContentSpec(personMentionConfig, {
 });
 
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced(), embed: embed(), bookmark: bookmark() },
+  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced(), embed: embed(), bookmark: bookmark(), recording: recording() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention, person: personMention, math, datemention: dateMention },
 });

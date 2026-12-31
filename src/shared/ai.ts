@@ -20,6 +20,11 @@ export const WRITE_ACTIONS: Record<string, { label: string; prompt: string; need
   actions: { label: 'Find action items', prompt: 'List the action items in the text as a Markdown checklist ("- [ ] ..."), with owner and due date when the text says them. If there are none, say "No action items found."', needsText: true },
   translate: { label: 'Translate', prompt: 'Translate the text into {lang}. Keep the formatting.', needsText: true },
   continue: { label: 'Continue writing', prompt: 'Continue writing from where the text ends, in the same voice and language. Write only the continuation (one or two paragraphs).', needsText: true },
+  // The recording block's summary (src/web/recording.tsx), not in the Ask AI menu.
+  recording: { label: 'Summarize a recording', prompt: `The text is a transcript of a recording, made by speech recognition, so some words and names may be misheard. Write its notes in the transcript's language:
+- First a "## Summary" heading, then 3 to 7 short bullet points: what was discussed, what was decided, and the facts that matter (names, numbers, dates).
+- Then, only if someone said they or someone else will do something, a "## To-dos" heading and a Markdown checklist ("- [ ] ..."), one line each, with who and by when if it was said.
+Use only what was said. Don't guess who is speaking. If a key name or number looks misheard, add "(check)" after it.`, needsText: true },
   custom: { label: 'Ask AI to write', prompt: '{instruction}', needsText: false },
 };
 
