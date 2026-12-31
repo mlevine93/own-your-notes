@@ -210,8 +210,12 @@ jobs:
           [ "v$(node -p "require('./package.json').version")" = "$TAG" ] || { echo "$TAG isn't this version."; exit 1; }
           [ -f "docs/release-notes-$TAG.md" ] || { echo "No release notes for $TAG."; exit 1; }
           gh api "repos/$GH_REPO/actions/runs/$FROM" --jq '"path=\(.path)\nsha=\(.head_sha)"' | tee -a "$GITHUB_OUTPUT" | grep -q '^path=.github/workflows/desktop.yml' || { echo "Not a Desktop apps run."; exit 1; }
-          bad=$(gh api "repos/$GH_REPO/actions/runs/$FROM/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .name] | join(", ")')
-          [ -z "$bad" ] || { echo "These didn't pass in that run: $bad"; exit 1; }
+          # GitHub sometimes has no Apple Silicon machine and cancels that job, so one of those passing is enough. Nothing may fail.
+          gh api "repos/$GH_REPO/actions/runs/$FROM/jobs?per_page=100" --jq '.jobs[] | "\(.conclusion) \(.name)"' | tee jobs.txt
+          if grep -vE '^(success|skipped|cancelled) ' jobs.txt; then echo "These didn't pass in that run."; exit 1; fi
+          for job in macos-universal windows-x64 linux-x64 'try windows-x64' 'try windows-arm' 'try mac-intel' 'try mac-apple-silicon.*'; do
+            grep -qE "^success $job\$" jobs.txt || { echo "Not passed in that run: $job"; exit 1; }
+          done
       - uses: actions/download-artifact@v4
         with:
           path: all
