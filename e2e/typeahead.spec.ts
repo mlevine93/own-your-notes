@@ -44,3 +44,30 @@ test('title, Enter and the first line, all typed before the page is ready, land 
   await expect(page.getByLabel('Page title')).toHaveValue('Fast start');
   await expect(body).toContainText('first line and more');
 });
+
+// Desktop app test 2026-12-23: on a slow computer, Enter in the title and then typing put the first line's
+// letters in the title ("Trip to MaineBook the cabin"), because the page body wasn't open yet.
+test('typing after Enter in the title waits for the page body, line breaks included', async ({ page }) => {
+  await page.goto('/');
+  // Hold the live connection back, so the body surely opens after the typing.
+  await page.routeWebSocket(/\/collab/, async (ws) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    ws.connectToServer();
+  });
+  await page.getByRole('button', { name: 'New page' }).first().click();
+  const title = page.getByLabel('Page title');
+  await title.fill('Trip to Maine');
+  const body = page.locator('.doc .bn-editor:not(.synced .bn-editor)');
+  await expect(body).toHaveCount(0); // still opening: otherwise this test shows nothing
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Book the cabix');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('n');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Pack boots');
+  await expect(body).toContainText('Pack boots');
+  await page.keyboard.type(' and socks');
+  await expect(title).toHaveValue('Trip to Maine');
+  await expect(body.locator('.bn-block-content').nth(0)).toHaveText('Book the cabin');
+  await expect(body.locator('.bn-block-content').nth(1)).toHaveText('Pack boots and socks');
+});
