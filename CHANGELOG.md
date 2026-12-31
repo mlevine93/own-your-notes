@@ -7,6 +7,8 @@ Before 1.0, a minor version (0.2, 0.3...) can include changes that need a step w
 
 ## 0.1.2
 
+- Databases: pressing Add view while a database is still loading no longer removes its other views.
+- The Reload button on "New version ready" always reloads. Pages copy for offline reading faster.
 - Windows and Mac app: the first release with a normal download. Open it, pick Keep notes on this computer, and write.
   No Docker and no account. It isn't code-signed yet, so Windows and macOS ask first; the download page shows what to click.
 - Desktop app: the Help menu shows the version and opens the download page. The app never checks for updates by itself.

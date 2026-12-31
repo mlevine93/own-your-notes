@@ -1,6 +1,7 @@
 # Builds the desktop installers (macOS universal .dmg, Windows .exe, Linux .deb/.rpm/.AppImage).
-# Manual only: Actions tab -> "Desktop apps" -> Run workflow. Nothing is published: the installers are
-# attached to the run, and, if you type a tag, to a DRAFT release only people who can edit this repo can see.
+# Manual only: Actions tab -> "Desktop apps" -> Run workflow. The installers are attached to the run and, if you type
+# a tag, to a DRAFT release only people who can edit this repo can see. Nothing goes public unless Publish is ticked,
+# which needs a finished run's number: it releases those exact installers. Only Mack ticks it.
 # After building, each Windows and Mac installer is installed and used on a clean machine (desktop/scripts/smoke-*).
 # The installers are NOT code-signed yet (see desktop/README.md for what signing needs).
 name: Desktop apps
@@ -14,13 +15,17 @@ on:
       from_run:
         description: "Skip building and try the installers of this earlier run (its number). Empty: build new ones."
         default: ""
+      publish:
+        description: "Make it public: release from_run's installers under draft_tag, for everyone to download."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
-    if: ${{ inputs.from_run == '' }}
+    if: ${{ inputs.from_run == '' && !inputs.publish }}
     strategy:
       fail-fast: false
       matrix:
@@ -104,7 +109,7 @@ jobs:
   # The Windows installer is x64; Windows on Arm runs it through emulation, so that is tested too.
   try-it:
     needs: build
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.publish }}
     strategy:
       fail-fast: false
       matrix:
@@ -112,7 +117,6 @@ jobs:
           - { name: windows-x64, os: windows-latest, artifact: own-your-notes-windows-x64 }
           - { name: windows-arm, os: windows-11-arm, artifact: own-your-notes-windows-x64 }
           - { name: mac-apple-silicon, os: macos-15, artifact: own-your-notes-macos-universal }
-          - { name: mac-apple-silicon-14, os: macos-14, artifact: own-your-notes-macos-universal }
           - { name: mac-apple-silicon-26, os: macos-26, artifact: own-your-notes-macos-universal }
           - { name: mac-intel, os: macos-15-intel, artifact: own-your-notes-macos-universal }
     name: try ${{ matrix.name }}
@@ -149,7 +153,7 @@ jobs:
 
   draft:
     needs: [build, try-it]
-    if: ${{ !cancelled() && inputs.draft_tag != '' }}
+    if: ${{ !cancelled() && inputs.draft_tag != '' && !inputs.publish }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -185,3 +189,55 @@ jobs:
           else
             gh release create "$TAG" out/* --draft --target "$GITHUB_SHA" --title "$TAG" --notes "Draft. Not published."
           fi
+
+  publish:
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the run being released
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.draft_tag }}
+          FROM: ${{ inputs.from_run }}
+        run: |
+          [ -n "$TAG" ] && [ -n "$FROM" ] || { echo "Fill in the tag and the run number."; exit 1; }
+          [ "v$(node -p "require('./package.json').version")" = "$TAG" ] || { echo "$TAG isn't this version."; exit 1; }
+          [ -f "docs/release-notes-$TAG.md" ] || { echo "No release notes for $TAG."; exit 1; }
+          gh api "repos/$GH_REPO/actions/runs/$FROM" --jq '"path=\(.path)\nsha=\(.head_sha)"' | tee -a "$GITHUB_OUTPUT" | grep -q '^path=.github/workflows/desktop.yml' || { echo "Not a Desktop apps run."; exit 1; }
+          bad=$(gh api "repos/$GH_REPO/actions/runs/$FROM/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .name] | join(", ")')
+          [ -z "$bad" ] || { echo "These didn't pass in that run: $bad"; exit 1; }
+      - uses: actions/download-artifact@v4
+        with:
+          path: all
+          pattern: own-your-notes-*
+          run-id: ${{ inputs.from_run }}
+          github-token: ${{ github.token }}
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.draft_tag }}
+          SHA: ${{ steps.run.outputs.sha }}
+        run: |
+          mkdir out
+          find all/own-your-notes-windows-x64 -name '*-setup.exe' -exec cp {} out/Own-Your-Notes-Windows.exe \;
+          find all/own-your-notes-macos-universal -name '*.dmg' -exec cp {} out/Own-Your-Notes-Mac.dmg \;
+          find all/own-your-notes-linux-x64 -name '*.AppImage' -exec cp {} out/Own-Your-Notes-Linux.AppImage \;
+          find all/own-your-notes-linux-x64 -name '*.deb' -exec cp {} out/Own-Your-Notes-Linux.deb \;
+          [ "$(ls out | wc -l)" = 4 ] || { echo "An installer is missing:"; ls out; exit 1; }
+          (cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          tail -n +3 "docs/release-notes-$TAG.md" > notes.md
+          if gh release view "$TAG" --json isDraft --jq .isDraft > state 2>/dev/null; then
+            [ "$(cat state)" = true ] || { echo "$TAG is already published. Not touching it."; exit 1; }
+            gh release upload "$TAG" out/* --clobber
+            gh release delete-asset "$TAG" test-screenshots.zip --yes || true
+          else
+            gh release create "$TAG" out/* --draft --target "$SHA" --title "$TAG" --notes "Draft. Not published."
+          fi
+          gh release edit "$TAG" --target "$SHA" --title "Own Your Notes ${TAG#v}" --notes-file notes.md --prerelease=false --latest --draft=false

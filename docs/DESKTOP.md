@@ -96,8 +96,8 @@ the arm64 and x64 builds with `lipo`), the server bundled into one file with esb
 only two packages that can't be bundled (jsdom, better-sqlite3 with just the prebuilt addon for the target).
 
 All three platforms: GitHub, Actions tab, **Desktop apps**, Run workflow. It builds a universal macOS .dmg, a
-Windows installer (.exe, NSIS) and Linux .deb/.rpm/.AppImage, and attaches them to the run. It never publishes a
-release. The installers are not code-signed (see `desktop/README.md`).
+Windows installer (.exe, NSIS) and Linux .deb/.rpm/.AppImage, and attaches them to the run. It publishes a
+release only when Publish is ticked (see `desktop/README.md`). The installers are not code-signed.
 
 After building, the workflow installs each installer on a clean Windows and Mac machine and uses it through the
 real window (`desktop/scripts/smoke-windows.mjs`, `smoke-mac.sh`). Type a tag to also put the installers on a draft

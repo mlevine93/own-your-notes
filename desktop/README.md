@@ -13,7 +13,7 @@ npm run desktop:build   # installers for this computer, in desktop/src-tauri/tar
 - `ui/`: the app's own pages (first-run chooser, "Opening your notes…", error screen). Plain HTML/JS, no build step.
 - `scripts/prepare-sidecar.mjs`: stages the Node runtime (`src-tauri/binaries/`) and the bundled server (`src-tauri/server/`). Both are git-ignored and rebuilt on every build.
 - `scripts/make-icons.mjs`: makes every icon size from `src/web/public/favicon.svg`. The output in `src-tauri/icons/` is committed.
-- `../.github/workflows/desktop.yml`: builds all three platforms on GitHub, by hand only (workflow_dispatch). Installers are uploaded as run artifacts and, if asked, to a draft release. It never publishes.
+- `../.github/workflows/desktop.yml`: builds all three platforms on GitHub, by hand only (workflow_dispatch). Installers are uploaded as run artifacts and, if asked, to a draft release. It publishes only when Mack ticks Publish.
 
 - `scripts/smoke-windows.mjs`, `scripts/smoke-mac.sh`: install the finished installer on a clean GitHub machine and use it (first run, write, quit, reopen, update, uninstall).
 
@@ -38,4 +38,4 @@ Free signing for open source (SignPath Foundation) isn't open to us: its [terms]
 
 1. Set the version in `package.json`, `desktop/package.json`, `desktop/src-tauri/Cargo.toml`, `tauri.conf.json` and the lock files.
 2. Actions tab, **Desktop apps**, Run workflow on `main`, with the tag (like `v0.1.2`). It builds, tries every installer, and puts them on a draft release only we can see.
-3. Publish the draft. The website's buttons point at `releases/latest/download/...`, so they pick it up by themselves.
+3. When every test passed, Mack runs it again with the same tag, that run's number and Publish ticked. It releases those exact installers with `docs/release-notes-<tag>.md` as the text. The website's buttons point at `releases/latest/download/...`, so they pick it up by themselves.
