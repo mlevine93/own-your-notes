@@ -1,10 +1,11 @@
 // A copy of every page in this browser (IndexedDB), so notes can be read with no connection.
-// Pages are copied in the background after the sidebar loads, oldest change first, one at a time.
+// Pages are copied in the background after the sidebar loads, newest change first, a few at a time.
 // Editing offline still goes through the live document's own copy (y-indexeddb in PageView);
 // this copy is only for reading pages that were never opened on this device.
 // Databases are kept too (schema, views and every row's values), so they open with no connection.
 import { api, type Page, type TreeItem } from './api';
 import { fileUrls } from './swlogic';
+import { inGroups } from './ingroups';
 
 const DB = 'oyn-offline';
 const PAGES = 'pages';
@@ -151,17 +152,19 @@ export async function keepAll(tree: TreeItem[], onProgress?: (done: number, tota
     // Newest first: recently edited pages are the ones most likely to be needed offline.
     stale.sort((a, b) => b.t.updated_at - a.t.updated_at);
     let done = 0;
-    for (const { t, gen } of stale) {
+    // Four at a time: one at a time took about a minute per 1,000 pages, nearly all of it pauses. It stays
+    // under the six connections a browser opens to one server, so opening a page never waits behind it.
+    await inGroups(stale, 4, 50, async ({ t, gen }) => {
       try {
         // Keep the name of this device's live copy if the page was opened here before.
         const p = await api.pageCopy(t.id);
         await keepPage(gen ? { ...p, gen } : p);
       } catch (e) {
-        if (unreachable(e)) break; // offline now: try again next time
+        if (unreachable(e)) return false; // offline now: try again next time
       }
       onProgress?.(++done, stale.length);
-      await new Promise((r) => setTimeout(r, 50)); // stay out of the way of the editor
-    }
+      return true;
+    });
     await keepPictures(tree);
     // Databases: their rows and values, copied again when any row changed or was added or removed.
     for (const t of tree) {

@@ -1,0 +1,56 @@
+# Runs on every pull request: type check, wording check, unit tests, and the browser tests in Chrome.
+# Needs no secrets and publishes nothing, so it is safe for pull requests from forks too.
+name: Checks
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Type check and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run check:slop
+      - run: npm test
+
+  browser:
+    name: Browser tests (${{ matrix.part }} of 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Uses the Google Chrome that comes with GitHub's Ubuntu machines. No retries: a test that only
+      # passes the second time should be looked at.
+      - run: npx playwright test --shard=${{ matrix.part }}/3
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results-${{ matrix.part }}
+          path: test-results/
+          if-no-files-found: ignore
