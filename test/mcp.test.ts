@@ -151,6 +151,9 @@ describe('MCP connector', () => {
     const q = await call(client, 'query_database', { database_id: dbId, filter: { Status: 'Read' } });
     expect(q.data.rows.map((r: any) => r.values.Name)).toEqual(['Dune']);
     expect(q.data.columns.map((c: any) => c.name)).toEqual(['Name', 'Status', 'Rating']);
+    const n = await call(client, 'query_database', { database_id: dbId, where: [{ column: 'Rating', op: 'gt', value: 4 }], calculate: [{ column: 'Rating', fn: 'sum' }], group_by: 'Status', limit: 0 });
+    expect(n.data).toMatchObject({ total: 1, rows: [], next_offset: null, totals: { 'sum of Rating': 5 }, groups: [{ value: 'Read', rows: 1 }] });
+    expect((await call(client, 'query_database', { database_id: dbId, where: [{ column: 'Pages', op: 'gt', value: 4 }] })).text).toContain('No column called "Pages"');
     const u = await call(client, 'update_database_row', { row_id: r2.data.id, values: { Status: 'Read', Rating: 4 } });
     expect(u.data.values).toMatchObject({ Name: 'Emma', Status: 'Read', Rating: 4 });
     const f = await call(client, 'fetch', { id: dbId });

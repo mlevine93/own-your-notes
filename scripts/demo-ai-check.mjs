@@ -20,11 +20,17 @@ await ctx.addInitScript(() => {
     let ans;
     if (text.includes('Reply with the single word')) ans = 'ready';
     else if (opts.tools) {
-      const m = text.match(/Question: search for (\w+)/);
-      const extra = m ? await opts.tools[0].execute({ query: m[1] }) : '';
-      const notes = [...(text + extra).matchAll(/<note n="(\d+)" title="([^"]+)"/g)];
-      const last = m ? notes[notes.length - 1] : notes[0];
-      ans = last ? `From your notes: ${last[2]} [${last[1]}].` : 'Your notes don’t say.';
+      const tool = (n) => opts.tools.find((t) => t.name === n);
+      const q = text.match(/Question: (.*)/)[1];
+      if (q.startsWith('count ')) {
+        const hit = JSON.parse((await tool('search_notes').execute({ query: q.slice(6) })).split('\n').find((l) => l.includes('"kind":"database"')));
+        ans = await tool('query_database').execute({ database_id: hit.id, group_by: 'Status' });
+      } else {
+        const hits = (await tool('search_notes').execute({ query: (q.match(/search for (\w+)/) || q.match(/in the (\w+)/))[1] })).split('\n').filter((l) => l.startsWith('{'));
+        const got = hits.length ? await tool('open_note').execute({ id: JSON.parse(hits[0]).id }) : '';
+        const n = got.match(/<note n="(\d+)" title="([^"]+)"/);
+        ans = n ? `From your notes: ${n[2]} [${n[1]}].` : 'Your notes don’t say.';
+      }
     } else if (text.includes('<text>')) {
       const t = text.match(/<text>\n([\s\S]*?)\n<\/text>/)[1];
       ans = text.includes('Fix spelling') ? t.replace(/teh/g, 'the') : 'AI wrote: ' + t;
@@ -88,6 +94,17 @@ await check('askSearchTool', async () => {
   const turn = p.locator('.ask-turn').last();
   await turn.locator('a.cite').first().waitFor(T);
   return await turn.locator('.ask-text').innerText();
+});
+
+await check('askCounts', async () => {
+  await p.getByRole('button', { name: /Ask your notes/ }).click();
+  await p.getByLabel('Question').fill('count House');
+  await p.getByLabel('Question').press('Enter');
+  const text = p.locator('.ask-turn').last().locator('.ask-text');
+  await text.getByText('Rows that match:').waitFor(T);
+  const t = await text.innerText();
+  if (!/Rows that match: [1-9]/.test(t) || !t.includes('Groups (')) throw new Error(t);
+  return t.slice(0, 200);
 });
 
 await check('rewriteSelection', async () => {

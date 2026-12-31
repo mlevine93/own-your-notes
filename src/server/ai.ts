@@ -8,9 +8,10 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { Context, Hono } from 'hono';
 import { Forbidden } from './access.js';
 import { Store, BadRequest, NotFound, type Column } from './store.js';
-import { ASK_SYSTEM, WRITE_SYSTEM, FILL_SYSTEM, REFUSED, keywords, rankPages, writeRequest, fillMessage, isEmptyValue, valueSchema, WRITE_ACTIONS } from '../shared/ai.js';
+import { ASK_SYSTEM, WRITE_SYSTEM, FILL_SYSTEM, REFUSED, writeRequest, fillMessage, isEmptyValue, valueSchema, WRITE_ACTIONS } from '../shared/ai.js';
+import { ASK_TOOLS, askDay, askHistory, askMessage, askTools, dayText } from '../shared/ask.js';
 
-export { keywords, valueSchema, WRITE_ACTIONS };
+export { valueSchema, WRITE_ACTIONS };
 import { Notes } from './api/notes.js';
 import { AiKeys } from './aikeys.js';
 import { pageText } from './api/mcp.js';
@@ -342,6 +343,8 @@ export class Ai {
 
 // ---------- routes ----------
 
+const ASK_TURNS = 10; // requests to Claude for one question, at most
+
 type Line = Record<string, unknown>;
 
 /** A streamed answer: one JSON object per line. */
@@ -388,17 +391,6 @@ export function explainAi(e: unknown): string {
   console.error(e);
   return 'Something went wrong with AI. Your notes were not changed.';
 }
-
-/** Pages most likely to hold the answer. */
-export function retrieve(store: Store, question: string, viewable: (id: string) => boolean, limit = 8): string[] {
-  return rankPages((w, n) => store.search(w, n) as { id: string }[], question, (id) => {
-    const r = store.row(id);
-    return !!r && !r.deleted_at && !(r as { template?: number }).template && viewable(id);
-  }, limit);
-}
-
-const PER_PAGE = 24_000; // characters of one page given to Claude
-const TOTAL = 160_000; // characters of notes per question
 
 /**
  * `access` (when accounts exist) limits AI to what the person asking can open: notes they can't see
@@ -462,95 +454,68 @@ export function aiRoutes(app: Hono, ai: Ai, access?: AiAccess) {
 
   // ----- ask your notes -----
   app.post('/api/ai/ask', async (c) => {
-    const b = (await c.req.json().catch(() => ({}))) as { question?: unknown; pageId?: unknown; history?: unknown };
+    const b = (await c.req.json().catch(() => ({}))) as { question?: unknown; pageId?: unknown; history?: unknown; today?: unknown };
     const question = typeof b.question === 'string' ? b.question.trim() : '';
     if (!question || question.length > 4000) throw new BadRequest('Ask a question (up to 4,000 characters).');
     const { client, base, allow, record } = ai.session(caller(c));
     const notes = ai.notes((id, need) => can(c, id, need), (id) => canList(c, id));
-    const pageId = typeof b.pageId === 'string' ? b.pageId : null;
-    const history = Array.isArray(b.history)
-      ? (b.history as { q?: unknown; a?: unknown }[]).slice(-6).filter((h) => typeof h.q === 'string' && typeof h.a === 'string')
-      : [];
+    const pageId = typeof b.pageId === 'string' && can(c, b.pageId) ? b.pageId : null;
+    const now = askDay(b.today);
 
     return ndjson(async (send, signal) => {
-      const sources: { n: number; id: string; title: string }[] = [];
-      let budget = TOTAL;
-      const add = async (id: string): Promise<string | null> => {
-        if (!can(c, id)) return null;
-        const have = sources.find((s) => s.id === id);
-        if (have) return `(Already given as note ${have.n}.)`;
-        let p: Record<string, unknown>;
-        try {
-          p = await notes.get(id, { rowLimit: 50 });
-        } catch {
-          return null;
-        }
-        const n = sources.length + 1;
-        const title = String(p.title || 'Untitled');
-        sources.push({ n, id, title });
-        send({ type: 'sources', sources });
-        let text = pageText(p);
-        const room = Math.max(2000, Math.min(PER_PAGE, budget));
-        if (text.length > room) text = text.slice(0, room) + '\n[…cut, the page is longer]';
-        budget -= text.length;
-        return `<note n="${n}" title="${title.replace(/"/g, '“')}">\n${text}\n</note>`;
-      };
-
-      const ids = [...(pageId ? [pageId] : []), ...retrieve(ai.store, question + ' ' + history.map((h) => h.q).join(' '), (id) => canList(c, id))];
-      const blocks: string[] = [];
-      for (const id of [...new Set(ids)]) {
-        if (budget <= 0) break;
-        const t = await add(id);
-        if (t) blocks.push(t);
-      }
-
-      const messages: Anthropic.Beta.BetaMessageParam[] = [];
-      for (const h of history) messages.push({ role: 'user', content: String(h.q) }, { role: 'assistant', content: String(h.a) });
-      messages.push({
-        role: 'user',
-        content:
-          (blocks.length ? `Notes that may help:\n\n${blocks.join('\n\n')}\n\n` : 'No notes matched the question by keyword. Use search_notes to look.\n\n') +
-          (pageId ? `The person is looking at note 1 right now.\n\n` : '') +
-          `Question: ${question}`,
-      });
-
-      const tools: Anthropic.Beta.BetaTool[] = [
+      const { open, run } = askTools(
         {
-          name: 'search_notes',
-          description: 'Full-text search of all the person’s notes. Returns note numbers, titles and a snippet; matching notes are added in full to the conversation.',
-          input_schema: { type: 'object', properties: { query: { type: 'string', description: 'A few keywords' } }, required: ['query'], additionalProperties: false },
-          strict: true,
+          databases: () => notes.databases(),
+          search: (q) => notes.search(q, 20),
+          open: async (id) => {
+            const p = await notes.get(id, { rowLimit: 50 });
+            return { title: String(p.title), text: pageText(p) };
+          },
+          query: async (id, q) => ({ title: notes.database(id).title, ...notes.query(id, q, now) }),
         },
+        send,
+      );
+      const messages: Anthropic.Beta.BetaMessageParam[] = [
+        ...askHistory(b.history),
+        { role: 'user', content: askMessage(question, dayText(now), pageId ? await open(pageId) : null) },
       ];
 
-      for (let turn = 0; turn < 5; turn++) {
+      for (let turn = 1; turn <= ASK_TURNS; turn++) {
         allow();
         const stream = client.beta.messages.stream(
-          { ...base('medium'), max_tokens: 32000, system: ASK_SYSTEM, messages, tools },
+          {
+            ...base('medium'),
+            max_tokens: 32000,
+            system: ASK_SYSTEM,
+            messages,
+            tools: ASK_TOOLS,
+            // Each turn sends everything before it again; cached, that costs a tenth.
+            cache_control: { type: 'ephemeral' },
+            // The last turn has to answer with what it found.
+            ...(turn === ASK_TURNS ? { tool_choice: { type: 'none' as const } } : {}),
+          },
           { signal },
         );
-        stream.on('text', (t) => send({ type: 'text', text: t }));
+        let said = false;
+        stream.on('text', (t) => ((said = true), send({ type: 'text', text: t })));
         const msg = await stream.finalMessage();
         record(msg);
-        if (msg.stop_reason === 'refusal') {
-          send({ type: 'text', text: (turn || msg.content.some((x) => x.type === 'text') ? '\n\n' : '') + REFUSED });
-          return;
-        }
+        if (msg.stop_reason === 'refusal') return send({ type: 'text', text: (said ? '\n\n' : '') + REFUSED });
+        if (msg.stop_reason === 'max_tokens') return send({ type: 'text', text: '\n\n[Stopped: the answer reached its length limit.]' });
         if (msg.stop_reason !== 'tool_use') return;
+        // Words before a lookup ("Let me check…") aren't the answer.
+        if (said) send({ type: 'text', text: '', replace: true });
         messages.push({ role: 'assistant', content: msg.content as Anthropic.Beta.BetaContentBlockParam[] });
         const results: Anthropic.Beta.BetaToolResultBlockParam[] = [];
         for (const block of msg.content) {
           if (block.type !== 'tool_use') continue;
-          const q = String((block.input as { query?: unknown })?.query ?? '').slice(0, 200);
-          send({ type: 'status', text: `Searching your notes for “${q}”` });
-          const found = retrieve(ai.store, q, (id) => canList(c, id), 5);
-          const parts: string[] = [];
-          for (const id of found) {
-            if (budget <= 0) break;
-            const t = await add(id);
-            if (t) parts.push(t);
+          try {
+            results.push({ type: 'tool_result', tool_use_id: block.id, content: await run(block.name, (block.input ?? {}) as Record<string, unknown>) });
+          } catch (e) {
+            // A wrong id or column name: Claude reads why and tries again.
+            if (!(e instanceof NotFound || e instanceof BadRequest)) throw e;
+            results.push({ type: 'tool_result', tool_use_id: block.id, content: e.message, is_error: true });
           }
-          results.push({ type: 'tool_result', tool_use_id: block.id, content: parts.length ? parts.join('\n\n') : 'No notes matched.' });
         }
         messages.push({ role: 'user', content: results });
       }

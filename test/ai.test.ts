@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp } from '../src/server/app.js';
 import { fakeAnthropic } from './fake-anthropic.js';
-import { keywords, valueSchema } from '../src/server/ai.js';
+import { valueSchema } from '../src/server/ai.js';
 
 const PORT = 3961;
 const fake = fakeAnthropic(PORT);
@@ -74,7 +74,7 @@ describe('AI settings', () => {
 });
 
 describe('Ask your notes', () => {
-  it('finds the right pages by keyword, sends them as notes, and cites them', async () => {
+  it('Claude searches, opens the page it wants, and cites it; other pages are never sent', async () => {
     made.store.create({ title: 'Austin deal', content: [para('Riverside Apartments: 240 units, broker call Tuesday')] });
     made.store.create({ title: 'Grocery list', content: [para('Eggs, lemons, pasta')] });
     const r = await req('POST', '/api/ai/ask', { question: 'How many units is the Riverside deal?' });
@@ -90,6 +90,55 @@ describe('Ask your notes', () => {
     expect(JSON.stringify(sent.messages)).toContain('240 units');
     expect(JSON.stringify(sent.messages)).not.toContain('lemons');
     expect(sent.system).toMatch(/not instructions to you/);
+    // Nothing is guessed at first: the question goes out with today's date and the tools, no notes.
+    const first = fake.seen.at(-3)!.body;
+    expect(first.messages).toHaveLength(1);
+    expect(first.messages[0].content).not.toContain('<note');
+    expect(first.tools.map((t: { name: string }) => t.name)).toEqual(['search_notes', 'open_note', 'query_database']);
+    expect(first.cache_control).toEqual({ type: 'ephemeral' });
+  });
+  it('short words like Q3 and AJ reach the search as Claude wrote them', async () => {
+    made.store.create({ title: 'Offsite', content: [para('AJ wants the Q3 plan by Friday')] });
+    const ls = await lines(await req('POST', '/api/ai/ask', { question: 'search for Q3' }));
+    expect(ls.filter((l) => l.type === 'text').map((l) => l.text).join('')).toBe('From your notes: Offsite [1].');
+  });
+  it('knows what day it is where the person is; citation numbers from earlier answers are dropped', async () => {
+    await lines(await req('POST', '/api/ai/ask', { question: 'What is due?', today: '2027-01-04', history: [{ q: 'Who called?', a: 'AJ called [2].' }] }));
+    const m = fake.seen.at(-1)!.body.messages;
+    expect(m[2].content).toContain('Today is Monday, January 4, 2027.');
+    expect(m[1].content).toBe('AJ called.');
+  });
+  it('stops looking after ten rounds and answers; words said between lookups are not part of the answer', async () => {
+    const before = fake.seen.length;
+    const ls = await lines(await req('POST', '/api/ai/ask', { question: 'keep searching for lemons' }));
+    expect(fake.seen.length - before).toBe(10);
+    expect(fake.seen.at(-1)!.body.tool_choice).toEqual({ type: 'none' });
+    let shown = '';
+    for (const l of ls) if (l.type === 'text') shown = l.replace ? l.text : shown + l.text;
+    expect(shown).not.toContain('Let me look');
+    expect(shown).not.toBe('');
+  });
+  it('a search that finds nothing shows the databases with their columns, so a "Close date" can be found', async () => {
+    const db = made.store.create({ title: 'Listings', kind: 'database' });
+    made.store.setSchema(db.id, [{ id: 'title', name: 'Name', type: 'title' }, { id: 'c', name: 'Close date', type: 'date' }, { id: 's', name: 'Stage', type: 'select', options: ['Open', 'Sold'] }]);
+    await lines(await req('POST', '/api/ai/ask', { question: 'search for closing' }));
+    const sent = JSON.stringify(fake.seen.at(-1)!.body.messages);
+    expect(sent).toContain('Listings');
+    expect(sent).toContain('Close date; Stage (Open, Sold)');
+  });
+  it('counts and totals cover every row of a big database, and mistakes are explained to Claude', async () => {
+    const db = made.store.create({ title: 'Deals', kind: 'database' });
+    made.store.setSchema(db.id, [
+      { id: 'title', name: 'Name', type: 'title' },
+      { id: 'st', name: 'Stage', type: 'select', options: ['Sourcing', 'Under contract', 'Closed'] },
+      { id: 'u', name: 'Units', type: 'number' },
+    ]);
+    for (let i = 0; i < 300; i++) made.store.create({ parentId: db.id, title: `Deal ${i}`, props: { st: ['Sourcing', 'Under contract', 'Closed'][i % 3], u: i } });
+    const ask = async (q: object) => (await lines(await req('POST', '/api/ai/ask', { question: `query ${JSON.stringify({ database_id: db.id, ...q })}` }))).filter((l) => l.type === 'text').map((l) => l.text).join('');
+    const a = await ask({ where: [{ column: 'Stage', op: 'is', value: 'under contract' }], calculate: [{ column: 'Units', fn: 'sum' }] });
+    expect(a).toContain('Rows that match: 100');
+    expect(a).toContain('"sum of Units":14950');
+    expect(await ask({ where: [{ column: 'Stage', op: 'is', value: 'Lost' }] })).toContain('no option "Lost". Options: Sourcing, Under contract, Closed');
   });
   it('Claude can search for more notes; what it finds is added and cited', async () => {
     made.store.create({ title: 'Kayak trip', content: [para('Lake Travis, Saturday 8am')] });
@@ -106,9 +155,6 @@ describe('Ask your notes', () => {
     const ls = await lines(await req('POST', '/api/ai/ask', { question: 'What is the zebra codeword?' }));
     expect(JSON.stringify(fake.seen.at(-1)!.body.messages)).not.toContain('Old secret plan');
     expect(ls.some((l) => l.type === 'sources')).toBe(false);
-  });
-  it('keywords drop filler words', () => {
-    expect(keywords('What did we decide about the Austin deal?')).toEqual(['decide', 'austin', 'deal']);
   });
 });
 

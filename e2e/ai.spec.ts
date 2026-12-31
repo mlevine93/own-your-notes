@@ -106,6 +106,20 @@ test('Ask your notes: the answer cites the right page, and the citation opens it
   await expect(editor(page)).toContainText('240 units');
 });
 
+test('Ask your notes: a count comes from every row of the database, and Sources lists only what is cited', async ({ page }) => {
+  const db = await create(page, { title: 'Offers', kind: 'database' });
+  await page.request.put(`/api/databases/${db.id}/schema`, { data: { schema: [{ id: 'title', name: 'Name', type: 'title' }, { id: 'u', name: 'Units', type: 'number' }] } });
+  for (let i = 0; i < 60; i++) await create(page, { parentId: db.id, title: `Offer ${i}`, props: { u: i } });
+  await page.goto('/ask');
+  const box = page.getByLabel('Question');
+  await box.fill(`query ${JSON.stringify({ database_id: db.id, where: [{ column: 'Units', op: 'ge', value: 5 }], calculate: [{ column: 'Units', fn: 'sum' }] })}`);
+  await box.press('Enter');
+  const turn = page.locator('.ask-turn').last();
+  await expect(turn.locator('.ask-text')).toContainText('Rows that match: 55', { timeout: 15_000 });
+  await expect(turn.locator('.ask-text')).toContainText('"sum of Units":1760');
+  await expect(turn.locator('.ask-sources')).toHaveCount(0); // the stand-in read the database but cited nothing
+});
+
 test('Ask AI about this page starts from that page', async ({ page }) => {
   const p = await create(page, { title: 'Lake trip', content: [para('Kayaks at 8am')] });
   await page.goto(`/p/${p.id}`);

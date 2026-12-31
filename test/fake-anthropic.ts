@@ -8,7 +8,7 @@ const textOf = (c: unknown): string =>
   typeof c === 'string' ? c : Array.isArray(c) ? c.map((b: any) => (b.type === 'text' ? b.text : b.type === 'tool_result' ? textOf(b.content) : '')).join('\n') : '';
 
 /** What the fake Claude answers: plain text, or a tool call. */
-export function reply(body: any): { text?: string; tool?: { name: string; input: unknown } } {
+export function reply(body: any): { text?: string; tools?: { name: string; input: unknown }[] } {
   const msgs: any[] = body.messages ?? [];
   const last = msgs[msgs.length - 1];
   const lastText = textOf(last?.content);
@@ -35,10 +35,23 @@ export function reply(body: any): { text?: string; tool?: { name: string; input:
   if (/^Reply with the single word: ready/.test(lastText)) return { text: 'ready' };
 
   if (String(body.system ?? '').includes("answer questions using the person's own notes")) {
-    const askedToSearch = lastText.match(/search for (\w+)/i);
-    const searched = msgs.some((m) => Array.isArray(m.content) && m.content.some((b: any) => b.type === 'tool_result'));
-    if (askedToSearch && !searched && body.tools?.length) return { tool: { name: 'search_notes', input: { query: askedToSearch[1] } } };
-    const notes = [...all.matchAll(/<note n="(\d+)" title="([^"]*)">/g)].map((m) => `${m[2]} [${m[1]}]`);
+    // Works like Claude does: search, open what turned up, then answer citing the notes it has read.
+    const question = (lastText.match(/Question: ([\s\S]*)$/) ?? all.match(/Question: ([\s\S]*)$/) ?? [])[1]?.split('\n')[0] ?? '';
+    const steps = msgs.filter((m) => Array.isArray(m.content) && m.content.some((b: any) => b.type === 'tool_result'));
+    const has = (name: string) => body.tool_choice?.type !== 'none' && body.tools?.some((t: any) => t.name === name);
+    // "query {json}": run exactly this database question, and answer with what came back.
+    const query = question.match(/query (\{.*\})/);
+    if (query && !steps.length && has('query_database')) return { tools: [{ name: 'query_database', input: JSON.parse(query[1]) }] };
+    if (query) return { text: `It says: ${textOf(steps.at(-1)?.content)}` };
+    const loop = /keep searching/.test(question);
+    if (has('search_notes') && ((!steps.length && !/<note n=/.test(lastText)) || loop)) {
+      const asked = question.match(/search for (\w+)/i)?.[1];
+      const longest = (question.match(/\w+/g) ?? []).reverse().sort((a, b) => b.length - a.length)[0] ?? 'notes';
+      return { text: loop ? 'Let me look.' : undefined, tools: [{ name: 'search_notes', input: { query: asked ?? longest } }] };
+    }
+    const found = [...lastText.split('Or look in a database')[0].matchAll(/^\{"id":"([^"]+)"/gm)].map((m) => m[1]);
+    if (steps.length === 1 && found.length && has('open_note')) return { tools: found.slice(0, 3).map((id) => ({ name: 'open_note', input: { id } })) };
+    const notes = [...all.matchAll(/<note n="(\d+)" title="([^"]*)"/g)].map((m) => `${m[2]} [${m[1]}]`);
     return { text: notes.length ? `From your notes: ${notes.join(', ')}.` : 'Your notes don’t say.' };
   }
 
@@ -83,10 +96,11 @@ export function fakeAnthropic(port: number) {
         return res.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }));
       }
       const r = reply(body);
-      const content = r.tool
-        ? [{ type: 'tool_use', id: 'toolu_' + seen.length, name: r.tool.name, input: r.tool.input }]
-        : [{ type: 'text', text: r.text ?? '' }];
-      const stop = r.tool ? 'tool_use' : 'end_turn';
+      const content = [
+        ...(r.text !== undefined || !r.tools ? [{ type: 'text' as const, text: r.text ?? '' }] : []),
+        ...(r.tools ?? []).map((t, i) => ({ type: 'tool_use' as const, id: `toolu_${seen.length}_${i}`, name: t.name, input: t.input })),
+      ];
+      const stop = r.tools ? 'tool_use' : 'end_turn';
       const message = { id: 'msg_' + seen.length, type: 'message', role: 'assistant', model: body.model, content, stop_reason: stop, stop_sequence: null, usage: { ...usage } };
       if (!body.stream) {
         res.setHeader('Content-Type', 'application/json');
@@ -95,17 +109,19 @@ export function fakeAnthropic(port: number) {
       res.setHeader('Content-Type', 'text/event-stream');
       const ev = (type: string, data: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
       ev('message_start', { message: { ...message, content: [], stop_reason: null, usage: { ...usage, output_tokens: 0 } } });
-      if (r.tool) {
-        ev('content_block_start', { index: 0, content_block: { type: 'tool_use', id: (content[0] as { id: string }).id, name: r.tool.name, input: {} } });
-        ev('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(r.tool.input) } });
-      } else {
-        ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
-        // A few pieces, so the browser shows the answer growing.
-        const t = r.text ?? '';
-        const step = Math.max(1, Math.ceil(t.length / 4));
-        for (let i = 0; i < t.length; i += step) ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: t.slice(i, i + step) } });
-      }
-      ev('content_block_stop', { index: 0 });
+      content.forEach((block, index) => {
+        if (block.type === 'tool_use') {
+          ev('content_block_start', { index, content_block: { type: 'tool_use', id: block.id, name: block.name, input: {} } });
+          ev('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } });
+        } else {
+          ev('content_block_start', { index, content_block: { type: 'text', text: '' } });
+          // A few pieces, so the browser shows the answer growing.
+          const t = block.text;
+          const step = Math.max(1, Math.ceil(t.length / 4));
+          for (let i = 0; i < t.length; i += step) ev('content_block_delta', { index, delta: { type: 'text_delta', text: t.slice(i, i + step) } });
+        }
+        ev('content_block_stop', { index });
+      });
       ev('message_delta', { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: usage.output_tokens } });
       ev('message_stop', {});
       res.end();
