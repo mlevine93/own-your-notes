@@ -11,7 +11,7 @@ import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import yazl from 'yazl';
 import { openDb } from './db.js';
 import { Store, NotFound, BadRequest, type Column } from './store.js';
-import { Files } from './files.js';
+import { byteRange, Files } from './files.js';
 import { Mirror, Snapshots } from './mirror.js';
 import { extractNotionExport } from './import/unzip.js';
 import { importNotionFolder, type ImportReport } from './import/notion.js';
@@ -731,11 +731,16 @@ export function createApp(opts: AppOptions) {
   const sendFile = (c: Context, id: string, cache: string) => {
     const f = files.get(id);
     if (!f || !fs.existsSync(f.path)) return c.text('Not found', 404);
-    const stream = Readable.toWeb(fs.createReadStream(f.path)) as ReadableStream;
     const safeInline = /^(image\/(png|jpeg|gif|webp)|video\/|audio\/|application\/pdf)/.test(f.mime);
-    return c.body(stream, 200, {
+    // Players ask for parts of a sound or video, to jump around in it. Safari won't play one without this.
+    const part = byteRange(c.req.header('range'), f.size);
+    if (part === 'bad') return c.body(null, 416, { 'Content-Range': `bytes */${f.size}` });
+    const stream = Readable.toWeb(fs.createReadStream(f.path, part ? { start: part.start, end: part.end } : {})) as ReadableStream;
+    return c.body(stream, part ? 206 : 200, {
       'Content-Type': safeInline ? f.mime : 'application/octet-stream',
-      'Content-Length': String(f.size),
+      'Content-Length': String(part ? part.end - part.start + 1 : f.size),
+      'Accept-Ranges': 'bytes',
+      ...(part ? { 'Content-Range': `bytes ${part.start}-${part.end}/${f.size}` } : {}),
       'Content-Disposition': `${safeInline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
       'Cache-Control': cache,
       'X-Content-Type-Options': 'nosniff',
@@ -917,7 +922,7 @@ export function createApp(opts: AppOptions) {
   // ----- web app -----
   if (opts.webDir && fs.existsSync(opts.webDir)) {
     const webRoot = path.resolve(opts.webDir);
-    const types: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+    const types: Record<string, string> = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm', '.woff2': 'font/woff2', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
     app.get('*', (c) => {
       const rel = decodeURIComponent(c.req.path);
       let file = path.resolve(webRoot, '.' + rel);

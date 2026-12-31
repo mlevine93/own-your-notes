@@ -37,7 +37,7 @@ describe('service worker routing', () => {
     expect(storable({ ok: true, status: 200, type: 'basic', redirected: true })).toBe(false);
   });
   it('precaches the app but not 20 languages', () => {
-    const list = precacheList(['index.html', 'assets/index-C0bOcmE-.js', 'assets/index-CpY-aFAx.css', 'assets/emoji-data--_4QR-dW.js', 'assets/en-BGdzE27X-TW1aad9S.js', 'assets/de-CakHBokE-Bc7uuGiX.js', 'assets/zh-tw-AbCdEfGh-IjKlMnOp.js', 'favicon.svg', 'manifest.webmanifest', 'icons/icon-192.png', 'sw.js']);
+    const list = precacheList(['index.html', 'assets/index-C0bOcmE-.js', 'assets/index-CpY-aFAx.css', 'assets/emoji-data--_4QR-dW.js', 'assets/en-BGdzE27X-TW1aad9S.js', 'assets/de-CakHBokE-Bc7uuGiX.js', 'assets/zh-tw-AbCdEfGh-IjKlMnOp.js', 'favicon.svg', 'manifest.webmanifest', 'icons/icon-192.png', 'sw.js', 'assets/ort-wasm-simd-threaded-qh98TCA_.wasm', 'assets/transcribe.worker-GLI__pWo.js']);
     expect(list).toEqual(['/', '/assets/emoji-data--_4QR-dW.js', '/assets/en-BGdzE27X-TW1aad9S.js', '/assets/index-C0bOcmE-.js', '/assets/index-CpY-aFAx.css', '/favicon.svg', '/icons/icon-192.png', '/manifest.webmanifest']);
   });
 });

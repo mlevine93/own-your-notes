@@ -17,6 +17,7 @@ import { InstallApp, NewPageRoute, ShareScreen, StandaloneBack, UpdateBanner } f
 import { usePwa } from './pwa';
 import { CHANGES_CHANNEL, QuickCapture } from './Quick';
 import { TableIcon } from './icons';
+import { RecordingBar } from './recording';
 
 export function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -312,6 +313,7 @@ function Shell({ session, onSession }: { session: Session; onSession: () => void
           {(path.startsWith('/p/') || save.s !== 'saved') && <SaveBadge s={save.s} info={save.info} />}
         </header>
         {!DEMO && <UpdateBanner />}
+        {!DEMO && <RecordingBar />}
         {main}
       </main>
       {searchOpen && <Search onClose={() => setSearchOpen(false)} />}

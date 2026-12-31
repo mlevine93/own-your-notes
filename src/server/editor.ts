@@ -10,6 +10,7 @@ import { dbBlockConfig } from '../shared/dbblock.js';
 import { columnsConfig, columnConfig } from '../shared/columns.js';
 import { syncedConfig } from '../shared/synced.js';
 import { embedConfig, bookmarkConfig } from '../shared/embed.js';
+import { recordingConfig, clock } from '../shared/recording.js';
 import { dateMentionConfig, whenPlain } from '../shared/when.js';
 
 const mention = createInlineContentSpec(mentionConfig, {
@@ -118,6 +119,16 @@ const linkBlock = (label: string, url: string) => {
 };
 const embed = createBlockSpec(embedConfig, { render: (block) => linkBlock(block.props.caption, block.props.url) });
 const bookmark = createBlockSpec(bookmarkConfig, { render: (block) => linkBlock(block.props.title, block.props.url) });
+// A recording: a link to its sound file. One that isn't on the server yet says so.
+const recording = createBlockSpec(recordingConfig, {
+  render: (block) => {
+    const { url, seconds } = block.props;
+    if (url) return linkBlock(`Recording${seconds ? ` (${clock(seconds)})` : ''}`, url);
+    const p = getDocument().createElement('p');
+    if (block.props.rid) p.textContent = 'Recording (not uploaded yet)';
+    return { dom: p as unknown as HTMLElement };
+  },
+});
 
 // Columns: plain divs on the server; in Markdown the columns' blocks simply follow one another.
 const frame = (cls: string) => () => {
@@ -134,7 +145,7 @@ const synced = createBlockSpec(syncedConfig, {
 });
 
 export const schema = BlockNoteSchema.create({
-  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced(), database: database(), embed: embed(), bookmark: bookmark() },
+  blockSpecs: { ...defaultBlockSpecs, callout: callout(), equation: equation(), toc: toc(), columns: columns(), column: column(), synced: synced(), database: database(), embed: embed(), bookmark: bookmark(), recording: recording() },
   inlineContentSpecs: { ...defaultInlineContentSpecs, mention, person, math, datemention },
 });
 

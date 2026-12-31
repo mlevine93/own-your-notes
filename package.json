@@ -56,6 +56,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@huggingface/transformers": "^4.4.0",
     "@playwright/test": "^1.66.0",
     "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
     "@types/better-sqlite3": "^9.6.0",

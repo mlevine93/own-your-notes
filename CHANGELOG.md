@@ -5,6 +5,11 @@ Before 1.0, a minor version (0.2, 0.3...) can include changes that need a step w
 
 ## Unreleased
 
+- Recording (type /record in a page): record your microphone, or your microphone plus a call's sound from a browser tab,
+  or upload a recording. The words are written on your own device by Whisper, an open-source speech-to-text model, with the
+  time of each part. With a Claude key, Claude then writes a summary and a to-do list from the words. The sound is saved on
+  the device every two seconds while recording, so a crash or a lost connection keeps what was said. No speaker names yet.
+- Uploaded sound and video: jumping to any point now works, including in Safari (the server sends the part asked for).
 - Website: Notion Checkup, a free page that counts the blocks in a Notion export and shows what the export leaves out.
   It runs in the browser and uploads nothing.
 - Browser demo: opens a Notion export from the Checkup (pages, databases, pictures and files), kept in that browser only.

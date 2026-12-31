@@ -41,6 +41,8 @@ export function precacheList(files: string[]): string[] {
     if (!f.startsWith('assets/')) return /^(favicon\.svg|manifest\.webmanifest|icons\/.+\.png)$/.test(f);
     if (f.endsWith('.map')) return false;
     const name = f.slice('assets/'.length);
+    // The speech-to-text engine (15 MB) is only fetched, and then kept, by people who use it.
+    if (f.endsWith('.wasm') || name.startsWith('transcribe.worker')) return false;
     if (/^[a-z]{2}(-[A-Za-z]{2,4})?-[\w-]{8}-[\w-]{8}\.js$/.test(name) && !name.startsWith('en-')) return false;
     return true;
   });
@@ -54,7 +56,8 @@ export function fileUrls(page: { cover?: string | null; content?: any[] }): stri
   add(page.cover);
   const walk = (blocks: any[] | undefined) => {
     for (const b of blocks ?? []) {
-      add(b?.props?.url);
+      // An hour of sound is about 20 MB: recordings aren't copied to every device. Their words are.
+      if (b?.type !== 'recording') add(b?.props?.url);
       walk(b?.children);
     }
   };

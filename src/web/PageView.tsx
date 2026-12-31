@@ -34,7 +34,8 @@ import { ROLE_TEXT, ShareButton } from './Team';
 import { LiveContext } from './follow';
 import { setSyncedView } from './synced';
 import { useEditorAi, AiButton } from './EditorAi';
-import { BookmarkIcon, CalloutIcon, FrameIcon, LockIcon, TableIcon } from './icons';
+import { useLostRecordings } from './recording';
+import { BookmarkIcon, CalloutIcon, FrameIcon, LockIcon, MicIcon, TableIcon } from './icons';
 
 type Props = { id: string; tree: TreeItem[]; onTreeChange: () => void; onSaveState: (s: SaveState, info?: string) => void };
 
@@ -1131,6 +1132,7 @@ function LiveEditor({ page, tree, live, onTreeChange, onComment }: { page: Page;
   });
 
   useNotionKeys(editor);
+  useLostRecordings(editor, page.id, canEdit(page));
   const ai = useEditorAi(editor, page.id);
   const slashItems = makeSlashItems(editor, page, tree, onTreeChange, ai.slashItem);
 
@@ -1162,6 +1164,19 @@ function makeSlashItems(editor: any, page: Page, tree: TreeItem[], onTreeChange:
         icon: <CalloutIcon />,
         onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'callout' } as never),
       },
+      // The preview keeps notes in the browser's small storage, which a recording would fill.
+      ...(DEMO
+        ? []
+        : [
+            {
+              title: 'Recording',
+              subtext: 'Record a talk or a call, get the words and a summary',
+              aliases: ['record', 'recording', 'transcribe', 'transcript', 'transcription', 'meeting', 'meeting notes', 'voice', 'dictate', 'mic', 'call'],
+              group: 'Embeds',
+              icon: <MicIcon />,
+              onItemClick: () => insertOrUpdateBlockForSlashMenu(editor, { type: 'recording' } as never),
+            },
+          ]),
       {
         title: 'Embed',
         subtext: 'YouTube, Figma, Loom, Google Docs, Miro, any page',

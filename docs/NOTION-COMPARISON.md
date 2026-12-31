@@ -7,7 +7,7 @@ Last updated: 2026-12-19, 22:40 UTC (reminders, embeds and bookmarks, automation
 
 No bot joins the call. Notion Notetaker (renamed from AI Meeting Notes on [Dec 1, 2026](https://www.notion.com/releases/2026-12-01)) records what your own device hears: in the desktop app that is your microphone plus the computer's sound, so it works with Zoom, Meet, Teams or anything else without adding a participant. In a browser or on a phone it only hears the microphone. It writes a transcript, a summary and action items into a Notion page, can prompt you when a calendar meeting starts, labels speakers in Zoom and Google Meet (Meet needs a Chrome extension), and asks you to get consent. It is Business ($20/seat yearly) or Enterprise only, with a 10 hours a day limit per person ([help](https://www.notion.com/help/ai-meeting-notes), [add-on](https://www.notion.com/help/install-the-notion-notetaker-add-on)). Notion Calendar separately has a one-click "join" button for video calls ([all features](https://www.notion.com/product/all-features)).
 
-Own Your Notes has nothing for meetings today: no recording, no transcription, no calendar join button.
+Own Your Notes records too (since Dec 31, 2026): `/record` in a page takes the microphone, plus a call's sound when the call is in a browser tab, or an uploaded file. The transcript is made on the person's own device (Whisper), and Claude writes the summary and to-dos with the person's key. Not there yet: speaker names, sound from desktop call apps on a Mac, noticing that a meeting started, and a calendar join button.
 
 ## 1. Never losing notes
 
@@ -118,7 +118,7 @@ Every entry on Notion's [all-features page](https://www.notion.com/product/all-f
 
 | Notion feature | What Notion does | Own Your Notes | Status |
 |---|---|---|---|
-| Notion Notetaker (meeting transcription, summary, action items) | Records device audio (no bot), transcript + summary + action items in a page, speaker labels, consent message, custom summary instructions, upload a recording to transcribe ([help](https://www.notion.com/help/ai-meeting-notes), [3.6](https://www.notion.com/sv/releases/2026-07-01)). Business+ | Nothing | Missing |
+| Notion Notetaker (meeting transcription, summary, action items) | Records device audio (no bot), transcript + summary + action items in a page, speaker labels, consent message, custom summary instructions, upload a recording to transcribe ([help](https://www.notion.com/help/ai-meeting-notes), [3.6](https://www.notion.com/sv/releases/2026-07-01)). Business+ | `/record`: microphone plus a call in a browser tab, or an uploaded recording. Transcript with times made on the device, summary and to-dos by Claude with the person's key, every plan. No speaker names or custom summary instructions | Partial (browser tests; real speech model checked in Chrome, not on real phones, Safari or the desktop app) |
 | Meeting detection, one-click video join | Desktop app notices a call starting and offers to transcribe; Calendar joins Zoom/Meet in one click | Nothing | Missing |
 | Notion Calendar (separate app) | Google and iCloud calendars in one app, Notion databases on the calendar, scheduling/booking links, time zones, menu-bar countdown ([guide](https://www.notion.com/en-gb/help/guides/getting-started-with-notion-calendar)) | Calendar view of a database only; no Google/iCloud sync, no booking links | Missing (database calendar view: Have, section 4) |
 | Notion Mail (separate app) | Gmail inbox with views, AI auto-labels, AI drafts, scheduling, save emails to pages, multiple accounts ([help](https://www.notion.com/help/category/notion-mail/all), [3.2](https://notion.com/releases/2026-01-20)) | Nothing. Email is only used to send invites and notices | Missing |
@@ -200,4 +200,4 @@ Ranked by how much everyday Notion users lean on them. There's no public usage d
 4. **Automations with triggers.** Built 2026-12-19 (automations PR): row added, property edited/set to, schedule; set, add row, notify, webhook, Slack. Multiple triggers, conditions and "edit pages elsewhere" still open.
 5. **Forms.** Free on every Notion plan and the usual way teams collect requests into a database. Built 2026-12-19 (forms PR): public link, questions from properties, answers become rows. File/person questions and conditional logic still open.
 
-Not in the top 5 on purpose: meeting transcription. It's Notion's headline launch, but it's Business-only, needs an audio transcription service (Claude doesn't take audio), and calls-into-notes is already crowded. Worth a look later as a "record locally, your own key" feature, not before the five above.
+Meeting transcription was left out of the top 5 on Dec 19; it was built on Dec 31, 2026 as local recording (see section 8a).

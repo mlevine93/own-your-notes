@@ -17,6 +17,15 @@ export function mimeFor(name: string) {
   return MIME[path.extname(name).toLowerCase()] ?? 'application/octet-stream';
 }
 
+/** One "Range: bytes=…" part of a file. Null: send it all. 'bad': the part is outside the file. */
+export function byteRange(header: string | undefined, size: number): { start: number; end: number } | 'bad' | null {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? '');
+  if (!m || (!m[1] && !m[2])) return null; // no range, or several at once: the whole file is a valid answer
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  return start >= size || start > end ? 'bad' : { start, end };
+}
+
 export type FileRow = { id: string; sha256: string; name: string; mime: string; size: number; page_id: string | null };
 
 export class Files {

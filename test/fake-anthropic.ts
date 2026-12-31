@@ -46,6 +46,7 @@ export function reply(body: any): { text?: string; tool?: { name: string; input:
   const req = (lastText.match(/Request: ([\s\S]*)$/) ?? [])[1]?.trim() ?? '';
   const text = (lastText.match(/<text>\n([\s\S]*?)\n<\/text>/) ?? [])[1] ?? '';
   if (/^Fix spelling/.test(req)) return { text: text.replace(/teh/g, 'the') };
+  if (/^The text is a transcript/.test(req)) return { text: `## Summary\n\n- They talked about ${text.split('\n')[0].replace(/^\S+ /, '').slice(0, 40)}\n\n## To-dos\n\n- [ ] Ana sends the rent roll by Friday` };
   if (/^Summarize/.test(req)) return { text: `- Short summary of ${text.split('\n')[0].slice(0, 40)}` };
   return { text: `AI wrote: ${req}${text ? ` | ${text.slice(0, 60)}` : ''}` };
 }

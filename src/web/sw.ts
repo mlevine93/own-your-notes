@@ -77,12 +77,14 @@ async function cacheFirst(req: Request, cacheName: string): Promise<Response> {
   const cache = await caches.open(cacheName);
   const key = new URL(req.url).pathname;
   const hit = await cache.match(key);
-  if (hit) return hit;
+  // A player asking for part of a sound or video: the server sends just that part.
+  if (hit && !req.headers.has('range')) return hit;
   try {
     const res = await fetch(req);
     if (storable(res)) await cache.put(key, res.clone());
     return res;
   } catch {
+    if (hit) return hit;
     return new Response('Offline, and this file isn’t saved on this device yet.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
   }
 }
