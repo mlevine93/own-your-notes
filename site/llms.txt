@@ -2,9 +2,10 @@
 
 > Own Your Notes is a free notes app for pages, to-dos, lists and plans that you run on your own computer or server. It is open source (AGPL-3.0) and an alternative to Notion. It keeps every version of every page with no time limit, writes a plain Markdown copy of your notes to your own disk, and imports a Notion workspace from Notion's export file.
 
-Facts, as of December 21, 2026:
+Facts, as of December 23, 2026:
 
-- Self-hosting is free, with every feature. It runs as one Docker container (or Node.js) with one data folder.
+- Free app for Windows and Mac (also Linux): download, open, write. No account and no Docker. Notes stay in a folder on that computer. It is for one computer; sharing and phone access need a server.
+- Self-hosting on a server is free, with every feature. It runs as one Docker container (or Node.js) with one data folder.
 - Version history has no time limit. Edits from one device are grouped into one version every 10 minutes, and restoring a version adds a new version.
 - Every page is also a .md file and every database a .csv file in the data folder, updated seconds after a change. A full database backup is saved there every day, and the last 14 are kept.
 - Deleted pages stay in the trash until someone types DELETE, and a backup is taken first.
@@ -19,6 +20,7 @@ Facts, as of December 21, 2026:
 ## Pages
 
 - [Home](https://ownyournotes.io/): what it is, where your notes are kept, how to get it, FAQ
+- [Download](https://ownyournotes.io/download.html): the Windows and Mac app, what to click the first time, where notes are kept, updating
 - [Switch from Notion](https://ownyournotes.io/notion.html): import steps and a short comparison with Notion
 - [Compare](https://ownyournotes.io/compare.html): every feature side by side with Notion, with sources
 - [Notion Checkup](https://ownyournotes.io/checkup.html): free tool that estimates how many blocks a Notion export has and what the export leaves out, read in the browser with nothing uploaded

@@ -158,6 +158,7 @@ h1{position:absolute;left:64px;top:174px;width:600px;font:800 ${size}px/1.06 H;l
     ['notion', card('Bring your<br>Notion with<br>you, in one<br>upload.', pic('import.jpg', 830, 24, 60), 80)],
     ['compare', card('Notion and Own Your Notes, feature by feature.', `<div class="pic"><img src="data:image/png;base64,${versus}" style="width:470px;left:20px;top:20px"></div>`, 70)],
     ['self-host', card('Set it up on your own computer.', '<div class="pic"><pre><i>$</i> docker compose\n  up -d --build\n\n<i>&gt;</i> localhost:3000</pre></div>', 84)],
+    ['download', card('A free notes<br>app for<br>Windows<br>and Mac.', pic('page.jpg', 1160, 0, 6), 84)],
     ['open-source', card('Every line that touches your notes is public.', `<div class="pic"><pre class="src">${code}</pre></div>`, 74)],
     ['checkup', card('How many blocks does your Notion have?', '<div class="pic"><div class="num">5,000<small>blocks, and a new free solo Notion is full</small></div><div class="bar"><i></i></div></div>', 78)],
   ]) {
